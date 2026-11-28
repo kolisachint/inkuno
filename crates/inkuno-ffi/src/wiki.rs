@@ -3,9 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use inkuno_logic::wiki::{self, Anchor};
+use inkuno_logic::{
+    pending::{self, Entry},
+    wiki::{self, Anchor},
+};
 
-use crate::text::offset_utf16;
+use crate::{changes::PendingEntry, text::offset_utf16};
 
 /// What a link points at inside its note (see `inkuno_logic::wiki::Anchor`).
 #[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
@@ -113,9 +116,124 @@ pub fn rewrite_links(
     )
 }
 
+/// What a rename does to one note that may link to the renamed note (see `relink_note`).
+#[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
+pub enum NoteRelink {
+    /// No link of the note changes.
+    Unchanged,
+    /// A link to rewrite is inside a pending change, or on a line that places one: the rename is
+    /// refused, as the desktop refuses it, and the note is left as it is.
+    Refused,
+    /// The note's own text with its links rewritten. Its pending changes keep their place: the
+    /// list beside the note stays as it is.
+    Rewritten { base: String },
+}
+
+/// A rename's rewrite of the links of one note, checked against its pending changes as the desktop
+/// checks it (`pending::rewrite_refused`, `sidecar::rewrite_unplaces`). `base` is the note's file,
+/// `pending` the changes beside it; the other arguments are those of `rewrite_links`.
+#[uniffi::export]
+#[allow(clippy::too_many_arguments)]
+pub fn relink_note(
+    base: String,
+    pending: Vec<PendingEntry>,
+    linker: String,
+    old: String,
+    new: String,
+    wiki: bool,
+    moved_from: Option<String>,
+    moved_to: Option<String>,
+) -> NoteRelink {
+    let known: Vec<Entry> = pending.into_iter().map(Entry::from).collect();
+    let rewrite = |text: &str| {
+        rewrite_links(
+            text.to_string(),
+            linker.clone(),
+            old.clone(),
+            new.clone(),
+            wiki,
+            moved_from.clone(),
+            moved_to.clone(),
+        )
+    };
+    // The text the note shows: its file with its changes composed in (`sidecar::display`).
+    let shown = match known.is_empty() || pending::has_pending(&base) {
+        true => base.clone(),
+        false => pending::compose(&base, &known),
+    };
+    let Some(fresh) = rewrite(&shown) else {
+        return NoteRelink::Unchanged;
+    };
+    let fresh_base = rewrite(&base).unwrap_or_else(|| base.clone());
+    // A change placed by the file and no longer placed after the rewrite: its context held a link.
+    let unplaces = pending::placed(&base, &known)
+        .into_iter()
+        .zip(pending::placed(&fresh_base, &known))
+        .any(|(before, after)| before && !after);
+    match pending::rewrite_refused(&shown, &fresh) || unplaces {
+        true => NoteRelink::Refused,
+        false => NoteRelink::Rewritten { base: fresh_base },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(old: &str, new: &str, before: &str, after: &str) -> PendingEntry {
+        PendingEntry {
+            id: 1,
+            author: "agent".into(),
+            at: 0,
+            old: old.into(),
+            new: new.into(),
+            before: before.into(),
+            after: after.into(),
+            orphan_since: None,
+            created: None,
+            run: None,
+        }
+    }
+
+    fn relink(base: &str, pending: Vec<PendingEntry>) -> NoteRelink {
+        relink_note(
+            base.into(),
+            pending,
+            "Journal.md".into(),
+            "Old".into(),
+            "New".into(),
+            true,
+            Some("Old.md".into()),
+            Some("New.md".into()),
+        )
+    }
+
+    #[test]
+    fn a_relink_rewrites_the_file_and_refuses_a_link_in_a_pending_change() {
+        assert_eq!(relink("no link\n", vec![]), NoteRelink::Unchanged);
+        assert_eq!(
+            relink("See [[Old]].\n", vec![]),
+            NoteRelink::Rewritten {
+                base: "See [[New]].\n".into()
+            }
+        );
+        // A change far from the link keeps its place: the link is rewritten.
+        let far = entry("b\n", "c\n", "a\n", "");
+        assert_eq!(
+            relink("[[Old]]\n\nx\n\na\nb\n", vec![far]),
+            NoteRelink::Rewritten {
+                base: "[[New]]\n\nx\n\na\nb\n".into()
+            }
+        );
+        // The link is in the change's added text, or in the text it removes: refused.
+        let added = entry("", "see [[Old]]\n", "a\n", "b\n");
+        assert_eq!(relink("a\nb\n", vec![added]), NoteRelink::Refused);
+        let removed = entry("see [[Old]]\n", "", "a\n", "b\n");
+        assert_eq!(
+            relink("a\nsee [[Old]]\nb\n", vec![removed]),
+            NoteRelink::Refused
+        );
+    }
 
     #[test]
     fn a_link_target_names_its_note_and_anchor() {

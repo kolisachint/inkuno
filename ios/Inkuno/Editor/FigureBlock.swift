@@ -208,6 +208,9 @@ struct FigureLayout: Equatable {
     static let gap: CGFloat = 8
     /// The height of the Preview caption over a live figure.
     static let captionHeight: CGFloat = 20
+    /// The band over a drawn block figure that holds its magnifier at the right (prototype v4, Full screen):
+    /// the button never covers the figure. The Preview caption of a live figure sits in the same band.
+    static let magnifierBand: CGFloat = 36
     /// The height of an error box ("Unreadable figure" + Show source).
     static let errorHeight: CGFloat = 64
     /// The estimated height of a block figure while its render lands.
@@ -235,7 +238,7 @@ struct FigureLayout: Equatable {
                 entries[figure] = sized.entry
                 // An unreadable block is an error box, not its source; on the caret the error drops its
                 // Show source button (the source already shows above it).
-                let height = sized.size.height + (live ? captionHeight : 0)
+                let height = sized.size.height + headerHeight(entry: sized.entry, live: live)
                 placed.append(PlacedFigure(figure: figure, request: sized.request,
                                             displaySize: CGSize(width: sized.size.width, height: height),
                                             entry: sized.entry, live: live))
@@ -275,6 +278,13 @@ struct FigureLayout: Equatable {
             }
         }
         return FigureLayout(placed: placed, spacing: spacing, inlineWidths: inlineWidths, entries: entries)
+    }
+
+    /// The room over a block figure: the magnifier's band when it is drawn (the caption shares it), else the
+    /// Preview caption on the caret, else none.
+    static func headerHeight(entry: FigureCache.Entry, live: Bool) -> CGFloat {
+        if case .ready = entry { return magnifierBand }
+        return live ? captionHeight : 0
     }
 
     /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0, twice

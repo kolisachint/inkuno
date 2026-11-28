@@ -122,4 +122,33 @@ final class VaultOpsTests: XCTestCase {
             XCTAssertEqual(store.pendingCount(for: noteURL), 1, "root \(rootURL.path)")
         }
     }
+
+    /// A title rename rewrites the links to the note across the vault, as the desktop does: the `[[links]]` to its
+    /// old name and the relative addresses of its file. The open note itself is left to its editor.
+    func testRelinkRewritesTheLinksToARenamedNote() throws {
+        let renamed = try touch("Final.md", "# Final\nsee [[Draft]]\n")
+        let linking = try touch("Journal.md", "See [[Draft]], [[draft|it]] and [the draft](Draft.md).\n")
+        let other = try touch("Other.md", "[[Elsewhere]]\n")
+        let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
+        XCTAssertFalse(plan.refused)
+        XCTAssertEqual(plan.rewrites.map(\.url.lastPathComponent), ["Journal.md"])
+        store.applyRelink(plan)
+        XCTAssertEqual(try store.readNote(at: linking), "See [[Final]], [[Final|it]] and [the draft](Final.md).\n")
+        XCTAssertEqual(try store.readNote(at: other), "[[Elsewhere]]\n")
+        XCTAssertEqual(try store.readNote(at: renamed), "# Final\nsee [[Draft]]\n", "the open note is its editor's")
+    }
+
+    /// A link that sits in a pending change of a linking note refuses the rename, as the desktop refuses it.
+    func testRelinkRefusesALinkInAPendingChange() throws {
+        let note = try touch("Draft.md", "# Draft\n")
+        _ = try touch("Journal.md", "a\nb\n")
+        let entry = PendingEntry(id: 1, author: "assistant", at: 2, old: "", new: "see [[Draft]]\n",
+                                 before: "a\n", after: "b\n", orphanSince: nil)
+        let sidecar = root.appendingPathComponent(".inkuno/pending/Journal.md.json")
+        try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(sidecarRender(entries: [entry]).utf8).write(to: sidecar)
+        let plan = store.relinkPlan(from: note, current: note, to: root.appendingPathComponent("Final.md"))
+        XCTAssertTrue(plan.refused)
+        XCTAssertTrue(plan.rewrites.isEmpty)
+    }
 }

@@ -52,7 +52,10 @@ struct HTMLPageView: View {
             .navigationTitle(title.isEmpty ? currentURL.deletingPathExtension().lastPathComponent : title)
             .navigationBarTitleDisplayMode(.inline)
             // The page is white in both modes: the see-through bar put the dark-mode title (white)
-            // on the white page, invisible. The bar reads as light over it, so the title draws dark.
+            // on the white page, invisible. The bar reads as light over it, so the title draws dark. The
+            // scheme applies only to a bar whose background shows, and the status bar follows it: the bar's
+            // light material shows, so the clock and the battery draw dark over the page too.
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.light, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

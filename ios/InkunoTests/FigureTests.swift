@@ -251,9 +251,10 @@ final class FigureLayoutTests: XCTestCase {
             ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
         )
         // The probe is twice the natural size: 600x300 px is a 300x150 natural diagram, which fits.
-        // The live caption adds nothing off the caret.
-        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: 150))
-        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + 150 + FigureLayout.gap)
+        // The magnifier's band sits over the drawn diagram, so the button never covers it; the live
+        // caption adds nothing off the caret.
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: FigureLayout.magnifierBand + 150))
+        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
     }
 }
 

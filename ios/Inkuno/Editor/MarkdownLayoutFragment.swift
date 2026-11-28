@@ -38,23 +38,27 @@ extension NSAttributedString.Key {
 }
 
 /// A line of a fenced code block, fences included. `MarkdownLayoutFragment` draws the block's fill from it: the first
-/// line (the opening fence) has the top corners, the last one (the closing fence) the bottom corners, and its copy button.
+/// line (the opening fence) has the top corners, the last one (the closing fence) the bottom corners. One line holds
+/// the copy button at its top right: the opening fence while it shows, else the first code line, so a hidden fence
+/// stays a thin band of fill and adds no blank line.
 final class CodeBlockMark: NSObject {
     let isFirst: Bool
     let isLast: Bool
+    let holdsCopyButton: Bool
 
-    init(isFirst: Bool, isLast: Bool) {
+    init(isFirst: Bool, isLast: Bool, holdsCopyButton: Bool = false) {
         self.isFirst = isFirst
         self.isLast = isLast
+        self.holdsCopyButton = holdsCopyButton
     }
 
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? CodeBlockMark else { return false }
-        return other.isFirst == isFirst && other.isLast == isLast
+        return other.isFirst == isFirst && other.isLast == isLast && other.holdsCopyButton == holdsCopyButton
     }
 
     override var hash: Int {
-        (isFirst ? 1 : 0) | (isLast ? 2 : 0)
+        (isFirst ? 1 : 0) | (isLast ? 2 : 0) | (holdsCopyButton ? 4 : 0)
     }
 }
 
@@ -146,17 +150,23 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     static let commentDotMargin: CGFloat = 14
     /// The space between a code block's edge and its text, on the left and the right.
     static let codePadding: CGFloat = 12
+    /// The height of a hidden fence: the band of fill above the first code line and below the last one. It holds
+    /// the block's rounded corners in full.
+    static let fencePadding: CGFloat = 10
+    /// The corner radius of a code block's fill.
+    static let codeCornerRadius: CGFloat = 8
     /// The side of a code block's copy button, its inset from the block's fill, and the side of its
     /// tap area: the icon is small, but the tap lands anywhere in the 44 pt square around its centre.
     static let copyButtonSize: CGFloat = 26
     static let copyButtonInset: CGFloat = 6
     static let copyButtonHitSize: CGFloat = 44
 
-    /// The copy button of a code block: a square inside the block's fill, inset from its top and right
-    /// edges. `top` is the line's top and `containerRight` the right edge of the text container,
-    /// in the same space. The copy button draws on every code block, a single line one included.
-    static func copyButtonFrame(top: CGFloat, height: CGFloat, containerRight: CGFloat) -> CGRect {
-        CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + copyButtonInset,
+    /// The copy button of a code block: a square inside the block's fill, inset from its right edge and centred on
+    /// the first line of the line that holds it (`CodeBlockMark.holdsCopyButton`). `top` is that line's top,
+    /// `lineHeight` the height of its first line and `containerRight` the right edge of the text container, in the
+    /// same space. The copy button draws on every code block, a single line one included.
+    static func copyButtonFrame(top: CGFloat, lineHeight: CGFloat, containerRight: CGFloat) -> CGRect {
+        CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + (lineHeight - copyButtonSize) / 2,
                width: copyButtonSize, height: copyButtonSize)
     }
 
@@ -205,7 +215,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         }
         let codeBlock = text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) as? CodeBlockMark
         if let codeBlock {
-            drawCodeBlock(codeBlock, origin: renderingOrigin)
+            drawCodeBlock(codeBlock, origin: renderingOrigin, in: context)
         }
         if let mark = text.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark {
             // The box is the table's width, or the container's (less a point, so the border stays inside it) when the
@@ -223,8 +233,8 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         if text.attribute(.inkComment, at: 0, effectiveRange: nil) != nil {
             drawCommentDot(line: line, origin: renderingOrigin)
         }
-        if let codeBlock, codeBlock.isFirst {
-            drawCopyButton(origin: renderingOrigin, in: context)
+        if let codeBlock, codeBlock.holdsCopyButton {
+            drawCopyButton(line: line, origin: renderingOrigin, in: context)
         }
 
         // The `[!TYPE]` label of a callout's opening line, at the padding; the title follows it (`MarkdownStyler`).
@@ -281,22 +291,25 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     }
 
     /// A code block's fill over the width of the text container, from its first line to its last: the block's
-    /// corners are rounded where it starts and where it ends.
-    private func drawCodeBlock(_ mark: CodeBlockMark, origin: CGPoint) {
-        let box = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: containerWidth, height: layoutFragmentFrame.height)
-        var corners: UIRectCorner = []
-        if mark.isFirst { corners.formUnion([.topLeft, .topRight]) }
-        if mark.isLast { corners.formUnion([.bottomLeft, .bottomRight]) }
-        let path = corners.isEmpty
-            ? UIBezierPath(rect: box)
-            : UIBezierPath(roundedRect: box, byRoundingCorners: corners, cornerRadii: CGSize(width: 8, height: 8))
+    /// corners are rounded where it starts and where it ends. The fill is one rounded box per line, run past the
+    /// line where the block goes on and clipped to the line, so every line fills its whole height and a short last
+    /// line still rounds its corners in full.
+    private func drawCodeBlock(_ mark: CodeBlockMark, origin: CGPoint, in context: CGContext) {
+        let line = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: containerWidth, height: layoutFragmentFrame.height)
+        let radius = Self.codeCornerRadius
+        let top = mark.isFirst ? line.minY : line.minY - 2 * radius
+        let bottom = mark.isLast ? line.maxY : line.maxY + 2 * radius
+        let box = CGRect(x: line.minX, y: top, width: line.width, height: bottom - top)
+        context.saveGState()
+        context.clip(to: line)
         UIColor(InkColor.codeBackground).resolvedColor(with: UITraitCollection.current).setFill()
-        path.fill()
+        UIBezierPath(roundedRect: box, cornerRadius: radius).fill()
+        context.restoreGState()
     }
 
-    /// The copy button of a code block, drawn inside the block's fill at the top right of its first line.
-    private func drawCopyButton(origin: CGPoint, in context: CGContext) {
-        let rect = Self.copyButtonFrame(top: origin.y, height: layoutFragmentFrame.height,
+    /// The copy button of a code block, drawn inside the block's fill at the right of the first line of `line`.
+    private func drawCopyButton(line: NSTextLineFragment, origin: CGPoint, in context: CGContext) {
+        let rect = Self.copyButtonFrame(top: origin.y + line.typographicBounds.minY, lineHeight: line.typographicBounds.height,
                                         containerRight: -layoutFragmentFrame.minX + containerWidth)
         guard let icon = UIImage(systemName: "doc.on.doc") else { return }
         let tint = UIColor(InkColor.soft).resolvedColor(with: UITraitCollection.current)

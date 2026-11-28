@@ -249,11 +249,12 @@ final class MarkdownEditorController: NSObject {
         let after = layouts.lineIndex(containing: caret)
         styledCaret = caret
         var changed: Set<Int> = before != after ? [before, after] : []
-        // The fences of a code block show while the caret is in it: entering or leaving a block restyles its fences.
+        // The fences of a code block show while the caret is in it: entering or leaving a block restyles its fences,
+        // and its first code line, which holds the copy button while the opening fence is hidden.
         let blocks = [layouts.codeBlock(containing: before), layouts.codeBlock(containing: after)]
         if blocks[0] != blocks[1] {
             for block in blocks.compactMap({ $0 }) {
-                changed.formUnion(block.filter { layouts[$0].kind == .fence })
+                changed.formUnion(block.filter { layouts[$0].kind == .fence || $0 == block.lowerBound + 1 })
             }
         }
         if !revealedLines.isEmpty, !revealedLines.contains(after) {
@@ -981,20 +982,32 @@ final class MarkdownEditorController: NSObject {
         return (block.lowerBound + 1..<block.upperBound).map { lineText($0) }.joined(separator: "\n")
     }
 
-    /// Copies the body of the code block whose copy button is under `point`, on the top right of its opening fence.
-    /// False when the point is not on such a button.
+    /// Copies the body of the code block whose copy button is under `point`, at the top right of the block: on the
+    /// line that holds it (`CodeBlockMark.holdsCopyButton`). The 44 pt tap area reaches past that line, so the
+    /// button is found from the block under the point. False when the point is not on such a button.
     private func copyCodeBlock(at point: CGPoint) -> Bool {
         let inset = textView.textContainerInset
         let inContainer = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
-        guard let fragment = textView.textLayoutManager?.textLayoutFragment(for: inContainer) else { return false }
+        guard let manager = textView.textLayoutManager, let content = manager.textContentManager,
+              let under = manager.textLayoutFragment(for: inContainer),
+              let start = under.textElement?.elementRange?.location else { return false }
+        let index = layouts.lineIndex(containing: content.offset(from: content.documentRange.location, to: start))
+        guard let block = layouts.codeBlock(containing: index) else { return false }
+        let storage = textView.textStorage
+        let holder = block.first { line in
+            let at = layouts[line].startUTF16
+            return at < storage.length && (storage.attribute(.inkCodeBlock, at: at, effectiveRange: nil) as? CodeBlockMark)?.holdsCopyButton == true
+        }
+        guard let holder,
+              let location = content.location(content.documentRange.location, offsetBy: layouts[holder].startUTF16),
+              let fragment = manager.textLayoutFragment(for: location),
+              let line = fragment.textLineFragments.first else { return false }
         let frame = fragment.layoutFragmentFrame
         let button = MarkdownLayoutFragment.copyButtonHitFrame(for: MarkdownLayoutFragment.copyButtonFrame(
-            top: frame.minY, height: frame.height, containerRight: textView.textContainer.size.width
+            top: frame.minY + line.typographicBounds.minY, lineHeight: line.typographicBounds.height,
+            containerRight: textView.textContainer.size.width
         ))
         guard button.contains(inContainer) else { return false }
-        guard let position = textView.closestPosition(to: point) else { return false }
-        let index = layouts.lineIndex(containing: textView.offset(from: textView.beginningOfDocument, to: position))
-        guard let block = layouts.codeBlock(containing: index), block.lowerBound == index else { return false }
         UIPasteboard.general.string = codeBody(of: block)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
