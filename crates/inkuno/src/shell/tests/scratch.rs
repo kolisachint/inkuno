@@ -151,7 +151,7 @@ fn discard_moves_the_scratch_file_to_the_trash_and_escape_cancels_the_close(
     cx.run_until_parked();
     cx.simulate_keystrokes("down down enter");
     cx.run_until_parked();
-    // Nothing is destroyed: the note waits in the scratch folder's .trash, out of the panel.
+    // Nothing is destroyed: the note waits in the scratch folder's .inkuno/trash, out of the panel.
     assert!(platform::scratch::list().is_empty());
     assert!(!file.exists());
     assert_eq!(

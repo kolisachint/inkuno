@@ -1089,7 +1089,7 @@ pub fn trash_note(vault: &mut Vault, args: &Value) -> Outcome {
             match history {
                 Ok(()) => Outcome::ok(json!({"path": path})),
                 Err(error) => Outcome::err(format!(
-                    "moved to .trash, but its history was not: {}",
+                    "moved to .inkuno/trash, but its history was not: {}",
                     disk(error)
                 )),
             }
@@ -1107,9 +1107,9 @@ pub fn restore_note(vault: &mut Vault, args: &Value) -> Outcome {
         Ok(path) => path,
         Err(message) => return Outcome::err(message),
     };
-    let trash = vault.root.join(".trash");
+    let trash = inkuno_logic::trash::dir(&vault.root);
     if !path.starts_with(&trash) {
-        return Outcome::err("restore only brings a file back from .trash");
+        return Outcome::err("restore only brings a file back from .inkuno/trash");
     }
     match files::restore(&vault.root, &path).map_err(disk) {
         Ok(restored) => {

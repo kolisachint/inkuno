@@ -42,8 +42,8 @@ writing
   inkuno edit <note>                 exact replacements, refused when the note has changed
   inkuno append <note>               add text at the end, or at the end of a section
   inkuno move <note>                 rename or move a note; the [[links]] to it follow
-  inkuno trash <note>                move a note to .trash (nothing is deleted)
-  inkuno restore <path>              bring a file back from .trash
+  inkuno trash <note>                move a note to .inkuno/trash (nothing is deleted)
+  inkuno restore <path>              bring a file back from .inkuno/trash
   inkuno write <note>                propose a full new text: its changes wait as pending marks
   inkuno daily                       today's daily note, or the one of --date
   inkuno comment <note|--file PATH>  comment a passage: passage<!-- comment: text -->
@@ -60,7 +60,7 @@ help
   inkuno help [command]              this text, or the help of one command
 
 Notes are named by their title, an alias, or their path in the vault. Link a note with [[Name]].
-Nothing is deleted: trash moves a file to .trash. Pass the token from `inkuno read --json` to
+Nothing is deleted: trash moves a file to .inkuno/trash. Pass the token from `inkuno read --json` to
 `edit` or `append`, and a note changed since is refused. The commands that work on a vault take
 --vault DIR; without it, the vault is the folder above the current one that holds an .inkuno
 folder, else the vault the app has open. `rev` finds the vault from the note's path, and `keys`

@@ -116,7 +116,7 @@ impl Shell {
         self.files_changed(cx);
     }
 
-    /// Moves the note or folder to the vault's trash (`.trash`).
+    /// Moves the note or folder to the vault's trash (`.inkuno/trash`).
     pub(super) fn trash(&mut self, root: &Path, path: &Path, cx: &mut Context<Self>) {
         self.flush(cx);
         let trashed = match vault::trash(root, path) {

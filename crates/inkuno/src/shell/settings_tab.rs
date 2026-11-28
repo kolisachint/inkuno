@@ -762,12 +762,23 @@ impl Shell {
             .as_ref()
             .map(|root| vault::shown(root))
             .unwrap_or_else(|| tr("No vault open", "Aucun coffre ouvert").to_string());
-        let trash = self
-            .vault
-            .as_ref()
-            .map(|root| vault::shown(&root.join(".trash")))
-            .unwrap_or_default();
+        let folder = self.folder_in_use();
+        let trash = vault::shown(&crate::logic::trash::dir(&folder));
         let scratch = vault::shown(&platform::scratch::dir());
+        // The setting, when it is not the folder in use yet (it is read when Inkuno starts).
+        let chosen = self.prefs.scratch_dir().map(PathBuf::from);
+        let scratch_note = match chosen {
+            Some(dir) if dir != platform::scratch::dir() => format!(
+                "{scratch} · {} {}",
+                tr("next start:", "au prochain lancement :"),
+                vault::shown(&dir)
+            ),
+            None if self.prefs.scratch.is_empty() => scratch.clone(),
+            _ => scratch.clone(),
+        };
+        let reset = !self.prefs.scratch.trim().is_empty();
+        let trash_folder = folder.clone();
+        let purge_folder = folder.clone();
         vec![card(
             t,
             vec![
@@ -790,10 +801,76 @@ impl Shell {
                 card_row(
                     t,
                     tr("Scratch folder", "Dossier des brouillons"),
-                    &scratch,
-                    div(),
+                    &scratch_note,
+                    div()
+                        .flex()
+                        .gap(t.px(8.))
+                        .child(button(
+                            t,
+                            "scratch-choose",
+                            tr("Choose…", "Choisir…").into(),
+                            Box::new(
+                                |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+                                    this.choose_scratch_folder(window, cx)
+                                },
+                            ),
+                            cx,
+                        ))
+                        .when(reset, |d| {
+                            d.child(button(
+                                t,
+                                "scratch-reset",
+                                tr("Reset", "Réinitialiser").into(),
+                                Box::new(
+                                    |this: &mut Shell,
+                                     window: &mut Window,
+                                     cx: &mut Context<Shell>| {
+                                        this.set_scratch_folder(String::new(), window, cx)
+                                    },
+                                ),
+                                cx,
+                            ))
+                        }),
                 ),
-                card_row(t, tr("Trash", "Corbeille"), &trash, div()),
+                card_row(
+                    t,
+                    tr("Trash", "Corbeille"),
+                    &trash,
+                    button(
+                        t,
+                        "trash-empty",
+                        tr("Empty the trash…", "Vider la corbeille…").into(),
+                        Box::new(
+                            move |this: &mut Shell,
+                                  window: &mut Window,
+                                  cx: &mut Context<Shell>| {
+                                this.empty_trash(trash_folder.clone(), window, cx)
+                            },
+                        ),
+                        cx,
+                    ),
+                ),
+                card_row(
+                    t,
+                    tr("Saved versions", "Versions enregistrées"),
+                    tr(
+                        "Every version of every note, in the hidden .inkuno folder",
+                        "Toutes les versions de toutes les notes, dans le dossier caché .inkuno",
+                    ),
+                    button(
+                        t,
+                        "revisions-purge",
+                        tr("Purge versions…", "Purger les versions…").into(),
+                        Box::new(
+                            move |this: &mut Shell,
+                                  window: &mut Window,
+                                  cx: &mut Context<Shell>| {
+                                this.purge_revisions(purge_folder.clone(), window, cx)
+                            },
+                        ),
+                        cx,
+                    ),
+                ),
                 card_row(
                     t,
                     tr(

@@ -629,6 +629,30 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
             Vault,
         ),
         (
+            "app::EmptyTrash",
+            tr("Empty the trash…", "Vider la corbeille…"),
+            "trash.svg",
+            Vault,
+        ),
+        (
+            "app::PurgeRevisions",
+            tr(
+                "Purge all saved versions…",
+                "Purger toutes les versions enregistrées…",
+            ),
+            "clock.svg",
+            Vault,
+        ),
+        (
+            "app::ClearHistory",
+            tr(
+                "Clear the history of the note…",
+                "Effacer l'historique de la note…",
+            ),
+            "clock.svg",
+            Note,
+        ),
+        (
             "app::ChooseTheme",
             tr("Theme…", "Thème…"),
             "theme.svg",
