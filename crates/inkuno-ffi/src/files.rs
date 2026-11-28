@@ -143,6 +143,46 @@ pub fn legacy_scratch_revision_folder() -> String {
     revision::LEGACY_SCRATCH_DIR.to_string()
 }
 
+/// The marker of the current layout, relative to the folder's root: `.inkuno/layout`. The desktop
+/// writes it whenever the layout is created or migrated; a folder that has it is never migrated
+/// again. The iOS side reads and writes the files itself: it stamps the marker after settling a
+/// folder, and checks it before migrating.
+#[uniffi::export]
+pub fn layout_marker_name() -> String {
+    trash::LAYOUT.to_string()
+}
+
+/// The text of the layout marker: `layout_marker_name` holds exactly this.
+#[uniffi::export]
+pub fn layout_marker_text() -> String {
+    trash::LAYOUT_TEXT.to_string()
+}
+
+/// One entry of `.inkuno/trash`, for `is_legacy_revision_bin`: its name, whether it is a folder,
+/// and the names of what it holds.
+#[derive(uniffi::Record)]
+pub struct TrashEntry {
+    pub name: String,
+    pub dir: bool,
+    pub children: Vec<String>,
+}
+
+/// Whether the entries of `.inkuno/trash` are the revision bin of an older layout: every entry a
+/// folder holding only revision files (`NNNN.md`). The iOS side lists the trash and asks before
+/// moving anything, with the same rule as the desktop (`inkuno_logic::trash`).
+#[uniffi::export]
+pub fn is_legacy_revision_bin(entries: Vec<TrashEntry>) -> bool {
+    let entries: Vec<inkuno_logic::trash::TrashEntry> = entries
+        .into_iter()
+        .map(|entry| inkuno_logic::trash::TrashEntry {
+            name: entry.name,
+            dir: entry.dir,
+            children: entry.children,
+        })
+        .collect();
+    inkuno_logic::trash::is_legacy_revision_bin(&entries)
+}
+
 /// The name an item gets in a trash folder: `name` if no item of that name is there, else `2 name`,
 /// `3 name`… (the first free one). `taken` lists the names in the folder. Names are compared without
 /// case, as macOS and Windows file systems do, so that nothing is replaced on either.
@@ -200,6 +240,20 @@ mod tests {
             Some(".inkuno/pending-trash/2 plan.md.json")
         );
         assert_eq!(trashed_sidecar_path("a/plan.md".into()), None);
+    }
+
+    #[test]
+    fn the_layout_marker_and_the_old_revision_bin_rule_are_shared() {
+        assert_eq!(layout_marker_name(), ".inkuno/layout");
+        assert_eq!(layout_marker_text(), "2\n");
+        let dir = |children: &[&str]| TrashEntry {
+            name: "Gone.md".into(),
+            dir: true,
+            children: children.iter().map(|c| c.to_string()).collect(),
+        };
+        assert!(is_legacy_revision_bin(vec![dir(&["0001.md"])]));
+        assert!(!is_legacy_revision_bin(vec![dir(&["0001.md", "note.md"])]));
+        assert!(!is_legacy_revision_bin(vec![]));
     }
 
     #[test]
