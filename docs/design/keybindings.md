@@ -176,7 +176,9 @@ palette-only, `›` + help-rebindable.
 | `Ctrl+Shift+J` | `nav::ShowCalendar` | Shell | `› calendar` |
 | `Ctrl+Shift+F` | `app::SearchVault` | — | `› search the whole vault` |
 | `Alt+Left/Right` | `app::GoBack/GoForward` | — | `› back/forward` |
-| `Ctrl+Shift+N` | `nav::NewFolder` | Shell | `› new folder` |
+| `Ctrl+Alt+Shift+N` | `nav::NewFolder` | Shell | `› new folder` |
+| `Ctrl+Shift+N` | `app::NewWindow` | global | `› new window` |
+| `Ctrl+Shift+W` | `app::CloseWindow` | global | `› close window` |
 | `F2` | `nav::Rename` | Nav | — |
 | `Ctrl+D` | `nav::Duplicate` | Nav | — |
 | `Ctrl+Backspace` (macOS `Cmd+Backspace`) | `nav::Trash` | Nav | — |

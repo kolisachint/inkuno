@@ -27,6 +27,9 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+N` | New scratch note: a quick thought in a tab, kept in the app's own folder, outside the vault, until you file it |
 | `Ctrl+Alt+N` | New note in the folder selected in the tree (in the vault) |
 | `Ctrl+O` | Change vault |
+| `Ctrl+Shift+N` | New window: an empty window, with no folder yet, beside the others; each window has its own folder, tabs and place |
+|  | Open a folder in a new window; a folder already open comes to the front |
+| `Ctrl+Shift+W` | Close this window, its tabs saved first; the other windows stay open |
 | `Ctrl+P › terminal` | Open a terminal in the vault |
 | `Ctrl+P › clone` | Clone a vault from a git address (also on the welcome screen) |
 | A cloud folder | iCloud, Dropbox, Google Drive, Syncthing: put the vault there, nothing else; never a git repository inside one |
@@ -89,7 +92,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+Shift+S` | Title bar: show or hide the bar the app draws (its buttons come back with it) |
 | `Arrows` | Select and preview |
 | `Enter` / `Esc` | Open the note / back to the note |
-| `Ctrl+Shift+N` | New folder (also in the palette) |
+| `Ctrl+Alt+Shift+N` | New folder (also in the palette) |
 | Point at an icon | Its name and its shortcut |
 | `Alt + drag` | Move the window from anywhere (Linux) |
 | `F2` | Panel: rename |

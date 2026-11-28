@@ -19,6 +19,7 @@
 
 - [Navigation](navigation.md)
 - [Tabs and panes](tabs-and-panes.md)
+- [Windows](windows.md)
 - [Search and replace](search.md)
 
 # Your vault
