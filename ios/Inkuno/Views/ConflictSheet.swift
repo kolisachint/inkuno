@@ -106,14 +106,25 @@ struct ConflictSheet: View {
 
     /// Reads both texts. When a saved version gives a base and the core merges cleanly onto it, the
     /// merge applies silently (a version is saved, the copy goes to the trash) and the sheet closes.
+    /// Reads the note's text, tolerating only a really missing note (which reads as empty).
+    private func missingNoteTolerating(_ read: () throws -> String) throws -> String {
+        do {
+            return try read()
+        } catch {
+            guard ConflictMerge.isMissingNote(error) else { throw error }
+            return ""
+        }
+    }
+
     private func load() {
         guard let target = targetURL else {
             error = "This conflict copy names no note."
             return
         }
         do {
-            // The iPhone's text is the note; the Mac's is the copy. A missing note reads as empty.
-            ours = (try? vault.readNote(at: target)) ?? ""
+            // The iPhone's text is the note; the Mac's is the copy. Only a really missing note reads as
+            // empty: a placeholder still in iCloud or any other failure shows an error and writes nothing.
+            ours = try missingNoteTolerating { try vault.readNote(at: target) }
             theirs = try vault.readNote(at: conflictURL)
             if let base = try? cleanMergeBase(for: target),
                let edits = InkunoCore.mergeOnto(base: base, ours: ours, theirs: theirs) {
@@ -256,6 +267,14 @@ private struct ConflictResultPreview: View {
 
 /// The pure conflict logic, without file IO, so tests can reach it.
 enum ConflictMerge {
+    /// Whether `error` means the note is really gone (its text reads as empty) rather than unreadable:
+    /// only a missing file counts as missing. A placeholder still in iCloud, a coordination failure, or
+    /// any other error must surface instead, so the sheet writes nothing.
+    static func isMissingNote(_ error: Error) -> Bool {
+        let issue = error as NSError
+        return issue.domain == NSCocoaErrorDomain && issue.code == NSFileReadNoSuchFileError
+    }
+
     /// The note a conflict copy belongs to (see `VaultEntry.conflictTarget(ofConflictCopy:)`).
     static func target(ofConflictCopy url: URL) -> URL? {
         VaultEntry.conflictTarget(ofConflictCopy: url)
