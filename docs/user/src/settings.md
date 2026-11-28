@@ -41,9 +41,10 @@ Headings, code and the width of the text column scale with it. The interface aro
 - **Settings > Appearance > Line spacing**, or `line spacing…` in the palette: **Compact** (0.9), **Normal** (the default), **Relaxed** (1.15) or **Loose** (1.3), times the line height of the text.
 - It applies to the text, the headings, the code blocks and the rows of tables.
 
-## Code line numbers and restored tabs
+## Line numbers, code line numbers and restored tabs
 
-- **Settings > Editor > Code line numbers**: the numbers beside the lines of a code block. On by default.
+- **Settings > Editor > Line numbers**: the number of each line of the note's file, in a faint column left of the text, the same numbers the Review view and `git` use. Text the file does not hold (a pending change's added text and its marks) has no number. A wrapped line has one number, on its first row. On by default.
+- **Settings > Editor > Code line numbers**: the numbers beside the lines of a code block. On by default. While **Line numbers** is on, the code blocks show no numbers of their own.
 - **Settings > Files > Open last notes on start**: when off, Inkuno starts with one empty pane instead of the tabs of last time. On by default.
 - **Settings > Files > Config files**: **Show folder** opens the configuration folder, with `themes.json` and `keybindings.json`. Both are reloaded as soon as they are saved.
 
