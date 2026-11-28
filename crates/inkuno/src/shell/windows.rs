@@ -283,7 +283,15 @@ pub(super) fn launch(cx: &mut App) {
         session::read(&text)
     };
     let how = Prefs::parse(&vault::load_settings()).on_launch();
+    // A session that names one folder twice opens it once (under either spelling of it).
+    let mut opened: Vec<PathBuf> = Vec::new();
     for window in session::launch(saved, last, how) {
+        if let Some(folder) = window.folder.as_ref().filter(|folder| folder.is_dir())
+            && opened.iter().any(|done| vault::same_file(done, folder))
+        {
+            continue;
+        }
+        opened.extend(window.folder.clone());
         open(window, cx);
     }
     listen(cx);

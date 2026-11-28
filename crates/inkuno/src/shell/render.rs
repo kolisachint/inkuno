@@ -691,7 +691,7 @@ impl Shell {
         body.drag_over::<gpui::ExternalPaths>(move |style, _, _, _| style.bg(t.selection))
                 .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                     if let Some(dir) = paths.paths().iter().find(|p| p.is_dir()) {
-                        this.set_vault(dir.clone(), window, cx);
+                        this.open_folder(dir.clone(), false, window, cx);
                     }
                 }))
                 .flex()
