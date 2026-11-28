@@ -1122,15 +1122,15 @@ pub fn trashed(root: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Empty Trash: deletes for good every note and folder in the trash of `root`, with what it kept beside
-/// it: its revision history in the revision bin, its pending changes in `.inkuno/pending-trash` and its
-/// origin record. Returns how many items went. This and Purge Revisions (`revisions::purge`) are the
-/// only gestures that delete a folder's files: the caller asks first, naming the count. An item that
+/// Empty Trash: deletes for good exactly `items`, with what each kept beside it: its revision
+/// history in the revision bin, its pending changes in `.inkuno/pending-trash` and its origin
+/// record. Returns how many items went. `items` are the paths `trashed` listed when the confirmation
+/// opened: anything trashed since stays. This and Purge Revisions (`revisions::purge`) are the only
+/// gestures that delete a folder's files: the caller asks first, naming the count. An item that
 /// cannot be removed stops the emptying; the items after it stay in the trash.
-pub fn empty_trash(root: &Path) -> io::Result<usize> {
+pub fn empty_trash(root: &Path, items: &[PathBuf]) -> io::Result<usize> {
     migrate_folder(root, false)?;
-    let items = trashed(root);
-    for item in &items {
+    for item in items {
         let Some(name) = item.file_name() else {
             continue;
         };
@@ -2495,15 +2495,20 @@ mod tests {
         write_file(&root.join(".inkuno/pending-trash/B.md.json"), "[]");
         write_file(&root.join(".inkuno/trash-origin/B.md.txt"), "\n1\n");
         assert_eq!(trashed(&root).len(), 3);
-        assert_eq!(empty_trash(&root).unwrap(), 3);
-        assert!(trashed(&root).is_empty());
+        // Only the listed paths go: a note trashed after the listing stays.
+        let listed = trashed(&root);
+        write_file(&root.join("Late.md"), "late");
+        trash(&root, &root.join("Late.md")).unwrap();
+        assert_eq!(empty_trash(&root, &listed).unwrap(), 3);
+        assert_eq!(trashed(&root).len(), 1);
         assert!(!root.join(".inkuno/trash/.revisions/B.md").exists());
         assert!(!root.join(".inkuno/pending-trash/B.md.json").exists());
         assert!(!root.join(".inkuno/trash-origin/B.md.txt").exists());
         // The trash itself and the live histories stay.
         assert!(trash::revision_bin(&root).is_dir());
         assert!(root.join(".inkuno/revisions/Live.md/0002.md").is_file());
-        assert_eq!(empty_trash(&root).unwrap(), 0);
+        assert_eq!(empty_trash(&root, &trashed(&root)).unwrap(), 1);
+        assert_eq!(empty_trash(&root, &[]).unwrap(), 0);
         let _ = fs::remove_dir_all(root);
     }
 }
