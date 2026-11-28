@@ -66,10 +66,10 @@ use std::{
 
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardItem, Context, CursorStyle, Decorations, Div,
-    Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent, ObjectFit,
-    PathPromptOptions, Pixels, Point, ResizeEdge, Size, Stateful, Subscription, TitlebarOptions,
-    Transformation, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowId,
-    WindowOptions, div, img, percentage, point, prelude::*, px, size, svg,
+    Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent, PathPromptOptions,
+    Pixels, Point, ResizeEdge, Size, Stateful, Subscription, TitlebarOptions, Transformation,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowId, WindowOptions,
+    div, percentage, point, prelude::*, px, size, svg,
 };
 
 use editor::{Editor, EditorEvent};

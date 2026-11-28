@@ -869,7 +869,7 @@ fn bulk_close_writes_pending_tables(cx: &mut TestAppContext) {
     );
     assert!(shell.read_with(cx, |s, _| matches!(
         s.pane().file.as_ref().map(|f| &f.kind),
-        Some(FileKind::Image)
+        Some(FileKind::Image(_))
     )));
     let _ = fs::remove_dir_all(&root);
 }
