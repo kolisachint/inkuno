@@ -31,6 +31,9 @@ struct MarkdownStyler {
     var washes: [NSRange] = []
     /// The horizontal offset of each table block that is scrolled, keyed by the block's first line (`MarkdownEditorController`).
     var tableOffsets: [Int: CGFloat] = [:]
+    /// The figures the editor draws instead of their source: hidden off the caret, shown as Preview on it.
+    /// `MarkdownEditorController` rebuilds it on every styling pass from the render cache.
+    var figureLayout: FigureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
 
     /// Restyles `lines` (indices into `layouts`) of `storage`, whose string must be the text `layouts` describe.
     /// `caretLine` is the line that holds the caret, if any. `revealedLines` show their markers whatever the
@@ -60,9 +63,26 @@ struct MarkdownStyler {
                 let block = codeBlocks.first { $0.contains(index) }
                 let fenceLive = showMarkersOnCaretLine && layouts[index].kind == .fence && block != nil && block == caretBlock
                 let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine) || fenceLive
+                // A figure block off the caret shows its figure, not its source: the source hides and the last
+                // line reserves the figure's room. On the caret the source shows and the figure previews below it.
+                if let figure = figureLayout.placed.map(\.figure).first(where: { $0.kind != .mathInline && $0.lines.contains(index) }) {
+                    let figureLive = figure.lines.contains(caretLine ?? -1)
+                        || !revealedLines.isDisjoint(with: figure.lines)
+                    if !figureLive {
+                        styleHiddenFigureBlock(figure, index: index, layouts: layouts, text: text, storage: storage)
+                        done.insert(index)
+                        continue
+                    }
+                }
                 let calloutLine = callout(at: index, layouts: layouts, text: text)
                 let codeMark = block.map { CodeBlockMark(isFirst: $0.lowerBound == index, isLast: $0.upperBound == index) }
                 styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine, codeBlock: codeMark)
+                styleInlineFigure(at: index, layouts: layouts, text: text, storage: storage, caretLine: caretLine,
+                                  revealedLines: revealedLines)
+                if let first = figureLayout.placed.map(\.figure).first(where: { $0.kind != .mathInline && $0.lines.upperBound == index }),
+                   let room = figureLayout.spacing[first.lines.lowerBound] {
+                    reserveFigureRoom(room, line: layouts[index], text: text, storage: storage)
+                }
                 done.insert(index)
             }
         }
@@ -590,5 +610,68 @@ struct MarkdownStyler {
     private static func isDelimiter(_ line: String) -> Bool {
         let body = line.filter { !" \t|".contains($0) }
         return body.contains("-") && body.allSatisfy { $0 == "-" || $0 == ":" }
+    }
+
+    // MARK: Figures
+
+    /// A figure block off the caret: its source hides (the figure draws instead of it) and its last line reserves
+    /// the figure's room. No code fill: the figure replaces the block's box, borderless like the prototype.
+    private func styleHiddenFigureBlock(_ figure: FigureBlock, index: Int, layouts: [LineLayout], text: NSString,
+                                        storage: NSMutableAttributedString) {
+        let line = layouts[index]
+        let range = NSRange(location: line.startUTF16, length: min(line.lenUTF16, text.length - line.startUTF16))
+        // Set, not added: no code fill, wash or callout from an earlier pass survives on a hidden figure.
+        storage.setAttributes([
+            .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
+            .foregroundColor: UIColor.clear,
+            .paragraphStyle: NSMutableParagraphStyle(),
+        ], range: range)
+        if index == figure.lines.upperBound,
+           let room = figureLayout.spacing[figure.lines.lowerBound] {
+            reserveFigureRoom(room, line: line, text: text, storage: storage)
+        }
+    }
+
+    /// Reserves `room` points after a block's last line, where the figure draws. The paragraph keeps its
+    /// other attributes.
+    private func reserveFigureRoom(_ room: CGFloat, line: LineLayout, text: NSString, storage: NSMutableAttributedString) {
+        let whole = NSRange(location: line.startUTF16, length: min(line.lenUTF16, storage.length - line.startUTF16))
+        guard whole.length > 0 else { return }
+        let paragraph = (storage.attribute(.paragraphStyle, at: line.startUTF16, effectiveRange: nil) as? NSParagraphStyle)?
+            .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        paragraph.paragraphSpacing = room
+        storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
+    }
+
+    /// An inline formula of `index` off the caret: its `$…$` source hides and its last character carries the
+    /// figure's width as a kern, so the line keeps the figure's room. The line keeps its height, so the figure
+    /// centres on it. On the caret the source shows as typed.
+    private func styleInlineFigure(at index: Int, layouts: [LineLayout], text: NSString,
+                                   storage: NSMutableAttributedString, caretLine: Int?, revealedLines: Set<Int>) {
+        let line = layouts[index]
+        let live = index == caretLine && showMarkersOnCaretLine || revealedLines.contains(index)
+        guard !live else { return }
+        var keptHeight = false
+        for placed in figureLayout.placed where placed.figure.kind == .mathInline && placed.figure.lines.lowerBound == index {
+            let run = placed.figure.range
+            guard run.location >= line.startUTF16,
+                  NSMaxRange(run) <= line.startUTF16 + line.lenUTF16,
+                  run.length > 0, run.location < storage.length else { continue }
+            storage.addAttributes([
+                .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
+                .foregroundColor: UIColor.clear,
+            ], range: run)
+            if let width = figureLayout.inlineWidths[run.location] {
+                let last = NSRange(location: NSMaxRange(run) - 1, length: 1)
+                storage.addAttribute(.kern, value: width, range: last)
+            }
+            keptHeight = true
+        }
+        guard keptHeight else { return }
+        let whole = NSRange(location: line.startUTF16, length: min(line.lenUTF16, storage.length - line.startUTF16))
+        let paragraph = (storage.attribute(.paragraphStyle, at: line.startUTF16, effectiveRange: nil) as? NSParagraphStyle)?
+            .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = textSize * Self.lineHeightMultiple
+        storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
     }
 }

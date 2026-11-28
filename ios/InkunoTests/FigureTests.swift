@@ -183,3 +183,163 @@ final class FigureCacheTests: XCTestCase {
         XCTAssertEqual(got.size, image.size)
     }
 }
+
+final class FigureLayoutTests: XCTestCase {
+    func testNaturalSizeFits() {
+        XCTAssertEqual(
+            FigureLayout.displaySize(natural: CGSize(width: 200, height: 100), columnWidth: 300),
+            CGSize(width: 200, height: 100)
+        )
+    }
+
+    func testColumnWidthDownToThreeQuarters() {
+        // 400 in a 320 column is a 0.8 scale: drawn at the column width.
+        XCTAssertEqual(
+            FigureLayout.displaySize(natural: CGSize(width: 400, height: 200), columnWidth: 320),
+            CGSize(width: 320, height: 160)
+        )
+    }
+
+    func testTooWideScrollsAtThreeQuarters() {
+        // 400 in a 200 column is a 0.5 scale: drawn at 0.75 in a sideways scroll.
+        XCTAssertEqual(
+            FigureLayout.displaySize(natural: CGSize(width: 400, height: 200), columnWidth: 200),
+            CGSize(width: 300, height: 150)
+        )
+    }
+
+    func testBuildHidesNothingLive() {
+        let provider = CoreMarkdownProvider()
+        let text = "$a+b$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        let live = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        // On the caret the source shows: no width reserved, but the figure still previews.
+        XCTAssertTrue(live.inlineWidths.isEmpty)
+        XCTAssertEqual(live.placed.count, 1)
+        XCTAssertTrue(live.placed[0].live)
+        let hidden = FigureLayout.build(
+            figures: figures, caretLine: 1, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        XCTAssertEqual(hidden.inlineWidths.count, 1)
+        XCTAssertFalse(hidden.placed[0].live)
+    }
+
+    func testBuildReservesBlockSpacing() {
+        let provider = CoreMarkdownProvider()
+        let text = "```mermaid\nA --> B\n```\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 600, height: 300)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        // The probe is twice the natural size: 600x300 px is a 300x150 natural diagram, which fits.
+        // The live caption adds nothing off the caret.
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: 150))
+        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + 150 + FigureLayout.gap)
+    }
+}
+
+final class FigureStylerTests: XCTestCase {
+    private let light = UITraitCollection(userInterfaceStyle: .light)
+    private let provider = CoreMarkdownProvider()
+    private let stubImage = UIImage(systemName: "square")!
+
+    private func styled(_ text: String, caretLine: Int?, lookup: ((FigureCache.Request) -> FigureCache.Entry)? = nil)
+        -> (storage: NSMutableAttributedString, layouts: [LineLayout], figures: FigureLayout) {
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: caretLine, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            lookup: lookup ?? { _ in .loading }
+        )
+        let storage = NSMutableAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 16)])
+        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: true,
+                                     traits: light, figureLayout: layout)
+        styler.style(storage, layouts: layouts, lines: Array(layouts.indices), caretLine: caretLine)
+        return (storage, layouts, layout)
+    }
+
+    private func isHidden(_ storage: NSAttributedString, _ index: Int) -> Bool {
+        let font = storage.attribute(.font, at: index, effectiveRange: nil) as! UIFont
+        let color = storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as! UIColor
+        return font.pointSize < 0.1 && color == .clear
+    }
+
+    private func spacingAfter(_ storage: NSAttributedString, line: LineLayout) -> CGFloat {
+        (storage.attribute(.paragraphStyle, at: line.startUTF16, effectiveRange: nil) as? NSParagraphStyle)?
+            .paragraphSpacing ?? 0
+    }
+
+    func testMermaidSourceHidesOffCaretAndReservesRoom() {
+        let text = "```mermaid\nA --> B\n```\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 400, height: 200))
+        let (storage, layouts, _) = styled(text, caretLine: nil, lookup: { _ in ready })
+        XCTAssertTrue(isHidden(storage, 0))
+        XCTAssertTrue(isHidden(storage, layouts[1].startUTF16))
+        // No code box survives on a hidden figure.
+        XCTAssertNil(storage.attribute(.inkCodeBlock, at: 0, effectiveRange: nil))
+        // The probe renders at twice the natural size: 400x200 px is a 200x100 diagram, drawn as is.
+        XCTAssertEqual(spacingAfter(storage, line: layouts[2]), FigureLayout.gap + 100 + FigureLayout.gap, accuracy: 0.01)
+    }
+
+    func testMermaidSourceShowsOnCaret() {
+        let text = "```mermaid\nA --> B\n```\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 400, height: 200))
+        let (storage, layouts, _) = styled(text, caretLine: 1, lookup: { _ in ready })
+        XCTAssertFalse(isHidden(storage, 0))
+        // The figure still previews below the live source.
+        XCTAssertGreaterThan(spacingAfter(storage, line: layouts[2]), 0)
+    }
+
+    func testInlineSourceHidesOffCaret() {
+        let text = "see $a+b$ here\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 60, height: 30))
+        let (storage, layouts, layout) = styled(text, caretLine: nil, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$a+b$")
+        XCTAssertTrue(isHidden(storage, run.location))
+        let kern = storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil) as? CGFloat
+        XCTAssertEqual(kern, layout.inlineWidths[run.location])
+        XCTAssertGreaterThan(kern ?? 0, 0)
+    }
+
+    func testInlineSourceShowsOnCaret() {
+        let text = "see $a+b$ here\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 60, height: 30))
+        let (storage, _, layout) = styled(text, caretLine: 0, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$a+b$")
+        XCTAssertFalse(isHidden(storage, run.location))
+        XCTAssertTrue(layout.inlineWidths.isEmpty)
+        XCTAssertNil(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil))
+    }
+
+    func testFailedInlineStaysAsSource() {
+        let text = "see $\\unknowncommand$ here\n"
+        let (storage, _, layout) = styled(text, caretLine: nil, lookup: { _ in .failed })
+        let run = (text as NSString).range(of: "$\\unknowncommand$")
+        XCTAssertFalse(isHidden(storage, run.location))
+        XCTAssertTrue(layout.inlineWidths.isEmpty)
+    }
+
+    func testFailedBlockReservesErrorRoom() {
+        let text = "```mermaid\n[invalid mermaid syntax\n```\n"
+        let (storage, layouts, layout) = styled(text, caretLine: nil, lookup: { _ in .failed })
+        XCTAssertTrue(isHidden(storage, 0))
+        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.errorHeight + FigureLayout.gap)
+        XCTAssertGreaterThan(spacingAfter(storage, line: layouts[2]), 0)
+    }
+}
