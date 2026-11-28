@@ -165,6 +165,25 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertTrue(isHidden(0), "the markers hide again once the caret leaves the block")
     }
 
+    func testCodeBlockFencesShowWhileTheCaretEntersAndLeavesTheBlock() {
+        controller.update(text: "```\ncode\n```\nafter")
+        XCTAssertTrue(isHidden(0), "the fences are hidden with the caret outside the block")
+
+        place(6)
+        XCTAssertFalse(isHidden(0), "entering the block shows the opening fence")
+        XCTAssertFalse(isHidden(9), "and the closing fence")
+
+        place(14)
+        XCTAssertTrue(isHidden(0), "leaving the block hides them again")
+    }
+
+    func testCodeBodyIsTheTextBetweenTheFences() {
+        controller.update(text: "```rust\nlet a = 1;\n\nb\n```\nafter")
+
+        XCTAssertEqual(controller.codeBody(of: 0...4), "let a = 1;\n\nb")
+        XCTAssertEqual(controller.codeBody(of: 0...1), "")
+    }
+
     func testRevealedOutlineLineScrollsTheCaretThere() {
         controller.update(text: "# One\n\n## Two")
 

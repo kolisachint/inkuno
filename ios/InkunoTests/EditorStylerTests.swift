@@ -224,12 +224,51 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, location(of: "](", in: text)))
     }
 
-    func testFenceMarkersAreHiddenAndCodeIsMonospaced() {
-        let text = "```\ncode\n```"
-        let storage = styled(text, caretLine: 1)
+    func testFenceMarkersAreHiddenWhileTheCaretIsOutsideTheBlock() {
+        let text = "```\ncode\n```\nafter"
+        let storage = styled(text, caretLine: 3)
 
         XCTAssertTrue(isHidden(storage, 0))
+        XCTAssertTrue(isHidden(storage, location(of: "```\nafter", in: text)), "the closing fence is hidden too")
         XCTAssertEqual(font(storage, location(of: "code", in: text)).pointSize, 16 * 0.82, accuracy: 0.01)
+    }
+
+    func testFenceLinesShowWhileTheCaretIsAnywhereInTheBlock() {
+        let text = "```rust\ncode\n```\nafter"
+        for caret in [0, 1, 2] {
+            let storage = styled(text, caretLine: caret)
+            XCTAssertFalse(isHidden(storage, 0), "the opening fence shows with the caret on line \(caret)")
+            XCTAssertFalse(isHidden(storage, location(of: "```\nafter", in: text)), "the closing fence shows with the caret on line \(caret)")
+        }
+        XCTAssertEqual(color(styled(text, caretLine: 1), 0), resolved(InkColor.faint), "the live fence reads as syntax")
+        XCTAssertTrue(isHidden(styled(text, caretLine: 1, showMarkers: false), 0), "with the setting off the fences stay hidden")
+    }
+
+    func testCodeBlockLinesCarryTheirBlockMarkWithoutAGlyphBackground() {
+        let text = "```\ncode\n```\nafter"
+        let storage = styled(text, caretLine: nil)
+
+        let first = storage.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) as? CodeBlockMark
+        let body = storage.attribute(.inkCodeBlock, at: location(of: "code", in: text), effectiveRange: nil) as? CodeBlockMark
+        let last = storage.attribute(.inkCodeBlock, at: location(of: "```\nafter", in: text), effectiveRange: nil) as? CodeBlockMark
+        XCTAssertEqual([first?.isFirst, first?.isLast], [true, false])
+        XCTAssertEqual([body?.isFirst, body?.isLast], [false, false])
+        XCTAssertEqual([last?.isFirst, last?.isLast], [false, true])
+        XCTAssertNil(storage.attribute(.inkCodeBlock, at: location(of: "after", in: text), effectiveRange: nil))
+        XCTAssertNil(storage.attribute(.backgroundColor, at: 0, effectiveRange: nil), "the fill is drawn over the full width, not per glyph")
+    }
+
+    func testCodeBlocksAreTheRangesOfTheirLinesWithFences() {
+        let layouts = provider.documentLayout("```\na\n```\n```\nb\n```\ntext")
+        XCTAssertEqual(layouts.codeBlocks, [0...2, 3...5])
+        XCTAssertEqual(layouts.codeBlock(containing: 4), 3...5)
+        XCTAssertNil(layouts.codeBlock(containing: 6))
+    }
+
+    func testTheCopyButtonSitsAtTheTopRightOfTheBlock() {
+        let frame = MarkdownLayoutFragment.copyButtonFrame(top: 40, height: 20, containerRight: 300)
+        XCTAssertEqual(frame.maxX, 300 - MarkdownLayoutFragment.copyButtonInset)
+        XCTAssertEqual(frame.midY, 50, accuracy: 0.01, "centred on the opening fence line")
     }
 
     // MARK: Text and attributes stay in sync

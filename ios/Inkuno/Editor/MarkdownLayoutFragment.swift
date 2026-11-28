@@ -33,6 +33,29 @@ extension NSAttributedString.Key {
     static let inkCalloutLabel = NSAttributedString.Key("inkuno.calloutLabel")
     /// On every character of a line that holds a comment's passage: an `NSNumber` (true). The line gets a dot in the margin.
     static let inkComment = NSAttributedString.Key("inkuno.comment")
+    /// On every character of a fenced code block's lines, fences included: a `CodeBlockMark`.
+    static let inkCodeBlock = NSAttributedString.Key("inkuno.codeBlock")
+}
+
+/// A line of a fenced code block, fences included. `MarkdownLayoutFragment` draws the block's fill from it: the first
+/// line (the opening fence) has the top corners, the last one (the closing fence) the bottom corners, and its copy button.
+final class CodeBlockMark: NSObject {
+    let isFirst: Bool
+    let isLast: Bool
+
+    init(isFirst: Bool, isLast: Bool) {
+        self.isFirst = isFirst
+        self.isLast = isLast
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? CodeBlockMark else { return false }
+        return other.isFirst == isFirst && other.isLast == isLast
+    }
+
+    override var hash: Int {
+        (isFirst ? 1 : 0) | (isLast ? 2 : 0)
+    }
 }
 
 /// A line of a callout: a `> [!TYPE]` quote and the quote lines after it. `MarkdownStyler` sets it; `MarkdownLayoutFragment`
@@ -121,6 +144,18 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     /// The editor's right text container inset, where a comment's dot is drawn: the dot never overlaps a full-width line.
     /// `MarkdownEditorController` sets the inset to this width.
     static let commentDotMargin: CGFloat = 14
+    /// The space between a code block's edge and its text, on the left and the right.
+    static let codePadding: CGFloat = 12
+    /// The side of a code block's copy button, and its distance from the block's right edge.
+    static let copyButtonSize: CGFloat = 26
+    static let copyButtonInset: CGFloat = 8
+
+    /// The copy button of a code block: a square at the top right of its first line, centred on that line. `top` is
+    /// the line's top and `containerRight` the right edge of the text container, in the same space.
+    static func copyButtonFrame(top: CGFloat, height: CGFloat, containerRight: CGFloat) -> CGRect {
+        CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + (height - copyButtonSize) / 2,
+               width: copyButtonSize, height: copyButtonSize)
+    }
 
     /// The width of the text container. A callout's box spans it, and a table's visible part is measured in it.
     private var containerWidth: CGFloat {
@@ -137,7 +172,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
             let width = max(mark.width, containerWidth) + 2
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: width, height: layoutFragmentFrame.height))
         }
-        if text.attribute(.inkCallout, at: 0, effectiveRange: nil) != nil {
+        if text.attribute(.inkCallout, at: 0, effectiveRange: nil) != nil || text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) != nil {
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: containerWidth, height: layoutFragmentFrame.height))
         }
         if text.attribute(.inkComment, at: 0, effectiveRange: nil) != nil {
@@ -159,6 +194,10 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         if let callout = text.attribute(.inkCallout, at: 0, effectiveRange: nil) as? CalloutMark {
             drawCallout(callout, origin: renderingOrigin)
         }
+        let codeBlock = text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) as? CodeBlockMark
+        if let codeBlock {
+            drawCodeBlock(codeBlock, origin: renderingOrigin)
+        }
         if let mark = text.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark {
             // The box is the table's width, or the container's (less a point, so the border stays inside it) when the
             // table is wider. The text is shifted by the mark's offset and clipped to the box, so the cells scroll in it.
@@ -174,6 +213,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         context.restoreGState()
         if text.attribute(.inkComment, at: 0, effectiveRange: nil) != nil {
             drawCommentDot(line: line, origin: renderingOrigin)
+        }
+        if let codeBlock, codeBlock.isFirst {
+            drawCopyButton(origin: renderingOrigin, in: context)
         }
 
         // The `[!TYPE]` label of a callout's opening line, at the padding; the title follows it (`MarkdownStyler`).
@@ -227,6 +269,31 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         UIBezierPath(rect: box).fill()
         colour.setFill()
         UIBezierPath(rect: CGRect(x: box.minX, y: box.minY, width: 3, height: box.height)).fill()
+    }
+
+    /// A code block's fill over the width of the text container, from its first line to its last: the block's
+    /// corners are rounded where it starts and where it ends.
+    private func drawCodeBlock(_ mark: CodeBlockMark, origin: CGPoint) {
+        let box = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: containerWidth, height: layoutFragmentFrame.height)
+        var corners: UIRectCorner = []
+        if mark.isFirst { corners.formUnion([.topLeft, .topRight]) }
+        if mark.isLast { corners.formUnion([.bottomLeft, .bottomRight]) }
+        let path = corners.isEmpty
+            ? UIBezierPath(rect: box)
+            : UIBezierPath(roundedRect: box, byRoundingCorners: corners, cornerRadii: CGSize(width: 8, height: 8))
+        UIColor(InkColor.codeBackground).resolvedColor(with: UITraitCollection.current).setFill()
+        path.fill()
+    }
+
+    /// The copy button of a code block, drawn over its first line at the right edge.
+    private func drawCopyButton(origin: CGPoint, in context: CGContext) {
+        let rect = Self.copyButtonFrame(top: origin.y, height: layoutFragmentFrame.height,
+                                        containerRight: -layoutFragmentFrame.minX + containerWidth)
+        guard let icon = UIImage(systemName: "doc.on.doc") else { return }
+        let tint = UIColor(InkColor.soft).resolvedColor(with: UITraitCollection.current)
+        UIGraphicsPushContext(context)
+        defer { UIGraphicsPopContext() }
+        icon.withTintColor(tint, renderingMode: .alwaysOriginal).draw(in: rect.insetBy(dx: 5, dy: 5))
     }
 
     /// A table row's header fill, its rule under it and its part of the border, over the table's visible box of `width`
