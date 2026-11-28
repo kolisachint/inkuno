@@ -1,16 +1,28 @@
 import Foundation
 
-/// One row of the notes folder: a subfolder, a note, an HTML page, or a note that iCloud has not
-/// downloaded yet.
+/// One row of the notes folder: a subfolder, a note, an HTML page, an image, or a file that iCloud
+/// has not downloaded yet.
 struct VaultEntry: Identifiable, Hashable, Sendable {
     enum Kind: Sendable {
         case folder
         case note
         /// An HTML page of the vault (`.html`): read-only, shown in a webview.
         case page
+        /// An image of the vault (png, jpg, gif, webp, heic, bmp, tiff, svg): read-only, shown fitted.
+        case image
         /// iCloud placeholder (`.Name.md.icloud`, or a file whose download status is not downloaded).
         /// `url` is the real file name, which does not exist on disk until the download finishes.
         case cloudPlaceholder
+    }
+
+    /// The image file extensions, lowercase and without the dot.
+    static let imageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg",
+    ]
+
+    /// Whether `url` names an image file.
+    static func isImageFile(_ url: URL) -> Bool {
+        imageExtensions.contains(url.pathExtension.lowercased())
     }
 
     /// The real URL: the folder itself, or the `.md` / `.html` file (even for a placeholder).

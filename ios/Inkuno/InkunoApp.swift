@@ -21,6 +21,8 @@ struct InkunoApp: App {
 enum Route: Hashable {
     case tree(URL)
     case note(URL)
+    /// An image of the vault, shown read-only and fitted.
+    case image(URL)
     /// A note a link in another note opened: its line is scrolled to once it loads.
     case linked(URL, line: Int?)
     case settings
@@ -101,6 +103,8 @@ struct RootView: View {
             TreeView(folder: folder, path: $path, showPalette: $showPalette, notice: $notice)
         case .note(let url):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote)
+        case .image(let url):
+            ImageFileView(url: url, path: $path, notice: $notice)
         case .linked(let url, let line):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote)
         case .settings:
