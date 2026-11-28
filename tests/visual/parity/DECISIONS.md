@@ -10,7 +10,7 @@ IDs refer to `findings/<area>.md`.
 | RP-03/04 | fix | the switcher row is the panel's own 38 px band, aligned with the title band; no empty band above it |
 | RP-07 | fix | active outline row: ink, weight 500, no accent |
 | RP-12 | fix | comment card quote bar: 3 px, comment gold (`--cmd`) |
-| RP-17 | fix | comment mark in the note: yellow wash + 1.5 px gold underline + 6 px gold dot in the right margin |
+| RP-17 | fix | comment mark in the note: yellow wash + 1.5 px gold underline; no dot in the right margin (comments open from the passage, the sidebar's comments button, or the right-click menu) |
 | RP-11 | fix (read) | a comment whose text starts `Name, HH:MM: ` shows name and time on its card; writing format unchanged |
 | RP-13 | later | replies need a format decision: v3 |
 | RP-19/20 | fix (draft card) | the comment draft is a card in the Comments view; anchoring stays the app's (passage rule from P7) |

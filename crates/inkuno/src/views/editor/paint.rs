@@ -616,8 +616,8 @@ impl Editor {
                 }) {
                     mark(other, t.selection, window);
                 }
-                // Text that carries a comment (v2 `.cm`): a yellow wash, a 1.5 px gold underline under each piece of
-                // it on the line, and a 6 px gold dot in the right margin of the line.
+                // Text that carries a comment (v2 `.cm`): a yellow wash and a 1.5 px gold underline under each piece
+                // of it on the line. The comment is opened from its passage, the sidebar or the menu, not a margin dot.
                 if !matches!(row.kind, Kind::Code | Kind::Fence) {
                     for (_, noted, _) in md::comments(&self.content[row.start..end]) {
                         mark(
@@ -634,18 +634,6 @@ impl Editor {
                                 ));
                             }
                         }
-                        window.paint_quad(
-                            fill(
-                                block(
-                                    w + px(12.),
-                                    text_top + row.lh * 0.5 - px(3.),
-                                    px(6.),
-                                    px(6.),
-                                ),
-                                t.comment_gold,
-                            )
-                            .corner_radii(px(3.)),
-                        );
                     }
                 }
                 if let Some(find) = &self.find {
@@ -1128,8 +1116,8 @@ impl Editor {
                     BorderStyle::default(),
                 ));
             }
-            // What carries a comment: a cell is tinted and marked in its corner, a row, a column or the
-            // table is outlined; the comment the cursor is in is drawn stronger.
+            // What carries a comment: a cell is tinted, a row, a column or the table is outlined; the comment
+            // the cursor is in is drawn stronger.
             for target in &geo.notes.found {
                 let active = geo.notes.active == Some(*target);
                 let (rows, cols) = (0..geo.tall(), 0..geo.cols());
@@ -1149,11 +1137,6 @@ impl Editor {
                         area,
                         t.accent.opacity(if active { 0.3 } else { 0.14 }),
                     ));
-                    let dot = Bounds::new(
-                        point(area.right() - px(9.), area.top() + px(3.)),
-                        size(px(6.), px(6.)),
-                    );
-                    window.paint_quad(fill(dot, t.accent).corner_radii(px(3.)));
                 } else {
                     let (back, width) = if active {
                         (t.accent.opacity(0.1), px(2.))

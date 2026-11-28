@@ -12,7 +12,7 @@ the text<!-- comment @Ana 2026-11-24T10:02Z: the comment -->
 
 The comment names its author and the minute it was written (UTC). Its replies follow it on the same line, each with its author and minute, separated by ` ↳ `. A comment written before this has no author: it shows as **Unknown**, and it keeps its old form until someone replies to it.
 
-The passage is the text from the start of its line (or of its table cell, or of the comment before it) up to the comment. In Inkuno, the passage has a yellow wash, a gold underline and a gold dot in the margin of its line, and the comment is faded; off the line you are editing, the comment's markup is hidden. Notes written with the earlier CriticMarkup comments (`{==text==}{>>comment<<}`) are read as before, and are written in this form when the note is next saved.
+The passage is the text from the start of its line (or of its table cell, or of the comment before it) up to the comment. In Inkuno, the passage has a yellow wash and a gold underline, and the comment is faded; off the line you are editing, the comment's markup is hidden. Notes written with the earlier CriticMarkup comments (`{==text==}{>>comment<<}`) are read as before, and are written in this form when the note is next saved.
 
 A review by the [Assistant](assistant.md) writes its findings in this form too, and its answers to your open comments as replies. All of them are one undo step.
 
@@ -53,7 +53,7 @@ Because the comment is named by content, a sort leaves it where it belongs:
 
 How it shows:
 
-- A commented cell is tinted, with a mark in its corner.
+- A commented cell is tinted.
 - A commented row, column or table is outlined, with a dot on its grip. It is stronger while the cursor is in the comment.
 - The Review view says where each comment is: `Cell C2`, `Row Léa`, `Column Age`, `Table`.
 
