@@ -1721,7 +1721,8 @@ pub fn setext_level(line: &str) -> Option<u8> {
 /// is not a heading, nor is a front matter line; as on screen, a ``` without a
 /// closing fence opens no block. A paragraph line (or run of lines) underlined with
 /// `===` or `---` is a setext heading (levels 1 and 2); the underline itself is not listed.
-pub fn headings(text: &str) -> Vec<(u8, &str, usize)> {
+/// A heading over several lines names them all, joined with a space.
+pub fn headings(text: &str) -> Vec<(u8, String, usize)> {
     let meta = front_matter(text);
     let body = &text[meta..];
     let prose = prose_lines(body);
@@ -1736,7 +1737,7 @@ pub fn headings(text: &str) -> Vec<(u8, &str, usize)> {
         let (at, line) = prose[i];
         if let (Kind::Heading(_), marker) = classify(line, false) {
             let level = line.trim_start().bytes().take_while(|&b| b == b'#').count() as u8;
-            found.push((level, line[marker..].trim(), meta + at));
+            found.push((level, line[marker..].trim().to_string(), meta + at));
             i += 1;
             continue;
         }
@@ -1758,8 +1759,12 @@ pub fn headings(text: &str) -> Vec<(u8, &str, usize)> {
                 && let Some(level) = setext_level(prose[end + 1].1)
             {
                 let start = prose[i].0;
-                let stop = prose[end].0 + prose[end].1.len();
-                found.push((level, body[start..stop].trim(), meta + start));
+                let label = prose[i..=end]
+                    .iter()
+                    .map(|(_, line)| line.trim())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                found.push((level, label, meta + start));
                 i = end + 2;
                 continue;
             }
@@ -2005,7 +2010,10 @@ mod tests {
         assert_eq!(classify("###", false), (Kind::Heading(3), 3));
         assert_eq!(classify("#######", false), (Kind::Para, 0));
         assert_eq!(classify("#a", false), (Kind::Para, 0));
-        assert_eq!(headings("# \n#\n"), [(1, "", 0), (1, "", 3)]);
+        assert_eq!(
+            headings("# \n#\n"),
+            [(1, String::new(), 0), (1, String::new(), 3)]
+        );
     }
 
     #[test]
@@ -2020,7 +2028,7 @@ mod tests {
         assert_eq!(prose_lines("para\n    more\n").len(), 3);
         // No headings, tags, footnotes or links are read in indented code.
         let text = "# Title\n\n    # not a heading\n    #tag is not a tag\n    [^a] is not a footnote\n\n[^a]: defined\n";
-        assert_eq!(headings(text), [(1, "Title", 0)]);
+        assert_eq!(headings(text), [(1, "Title".to_string(), 0)]);
         assert!(index(text).0.is_empty() && index(text).1.is_empty());
         // The definition is listed, but the reference inside the code block is not attached to it.
         let feet = footnotes(text);
@@ -2039,14 +2047,14 @@ mod tests {
         assert_eq!(setext_level("    ---"), None);
         assert_eq!(setext_level("> ---"), None);
         // The underline makes the line above a heading; it is not listed itself.
-        assert_eq!(headings("Title\n=====\n"), [(1, "Title", 0)]);
-        assert_eq!(headings("Sub\n---\n"), [(2, "Sub", 0)]);
+        assert_eq!(headings("Title\n=====\n"), [(1, "Title".to_string(), 0)]);
+        assert_eq!(headings("Sub\n---\n"), [(2, "Sub".to_string(), 0)]);
         // A blank line breaks the paragraph: only the line above the underline counts.
         assert_eq!(headings("Title\n\n=====\n"), []);
         // Several lines share one underline; the label spans them.
-        assert_eq!(headings("a\nb\n===\n"), [(1, "a\nb", 0)]);
+        assert_eq!(headings("a\nb\n===\n"), [(1, "a b".to_string(), 0)]);
         // After a heading, a list item, a quote or a fence the underline is text, not a closer.
-        assert_eq!(headings("# Atx\n===\n"), [(1, "Atx", 0)]);
+        assert_eq!(headings("# Atx\n===\n"), [(1, "Atx".to_string(), 0)]);
         assert_eq!(headings("- item\n---\n"), []);
         assert_eq!(headings("> quote\n---\n"), []);
         assert_eq!(headings("```\n---\n```\n"), []);
@@ -3116,7 +3124,7 @@ mod tests {
             assert_eq!(front_matter(plain), 0, "{plain:?}");
         }
         // No heading, tag or link to rewrite in the block; the rest of the note reads as before.
-        assert_eq!(headings(&text), [(1, "Titre", block.len())]);
+        assert_eq!(headings(&text), [(1, "Titre".to_string(), block.len())]);
         let linked = "---\nvoir: \"[[Vieux]]\" #non\n---\n[[Vieux]] #oui\n".to_string();
         assert_eq!(
             index(&linked),
@@ -3155,10 +3163,14 @@ mod tests {
         assert_eq!(
             headings(text),
             [
-                (1, "Un", 0),
-                (3, "Trois ##", third),
-                (2, "Deux", text.find("## Deux").unwrap()),
-                (1, "après un bloc jamais fermé", text.rfind("# ").unwrap())
+                (1, "Un".to_string(), 0),
+                (3, "Trois ##".to_string(), third),
+                (2, "Deux".to_string(), text.find("## Deux").unwrap()),
+                (
+                    1,
+                    "après un bloc jamais fermé".to_string(),
+                    text.rfind("# ").unwrap()
+                )
             ]
         );
         assert!(headings("```\n# a\n```\n```\n# b\n```").is_empty());

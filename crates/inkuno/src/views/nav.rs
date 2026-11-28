@@ -179,7 +179,7 @@ pub struct OutlineRow {
 /// `collapsed` (bytes) left out. Second: the row of the cursor's section, the last heading at
 /// or before `pos`.
 pub fn outline_visible(
-    heads: &[(u8, &str, usize)],
+    heads: &[(u8, String, usize)],
     pos: usize,
     collapsed: &HashSet<usize>,
 ) -> (Vec<OutlineRow>, Option<usize>) {
@@ -190,7 +190,8 @@ pub fn outline_visible(
         .collect();
     let mut hidden: Vec<u8> = Vec::new();
     let mut rows = Vec::new();
-    for (i, &(level, label, at)) in heads.iter().enumerate() {
+    for (i, (level, label, at)) in heads.iter().enumerate() {
+        let (level, at) = (*level, *at);
         hidden.retain(|&l| l < level);
         if !hidden.is_empty() {
             continue;
