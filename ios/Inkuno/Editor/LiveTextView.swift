@@ -7,6 +7,13 @@ final class EditorTextView: UITextView {
     /// Called with "\n" or "\t" as the user types. Returns true when the controller handled it.
     var onTypedText: ((String) -> Bool)?
     var onTraitChange: (() -> Void)?
+    /// Called after the text view lays out: the controller repositions its figure views.
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
 
     override func insertText(_ text: String) {
         // During composition (marked text) the input method owns the text: never intercept.
@@ -33,6 +40,9 @@ struct LiveMarkdownEditor: UIViewRepresentable {
     let isEditable: Bool
     let onSlash: () -> Void
     let onComment: (_ line: Int, _ text: String) -> Void
+    var onViewFigure: ((PlacedFigure, UIImage) -> Void)?
+    var onFigureEditing: ((Bool) -> Void)?
+    var onFlash: ((String) -> Void)?
 
     func makeUIView(context: Context) -> EditorTextView {
         controller.textView
@@ -42,6 +52,9 @@ struct LiveMarkdownEditor: UIViewRepresentable {
         controller.onTextChange = { text = $0 }
         controller.onSlash = onSlash
         controller.onComment = onComment
+        controller.onViewFigure = onViewFigure
+        controller.onFigureEditing = onFigureEditing
+        controller.onFlash = onFlash
         controller.isEditable = isEditable
         controller.textSize = textSize
         controller.showMarkers = showMarkers

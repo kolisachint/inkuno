@@ -29,6 +29,20 @@ struct EditorEdit: Equatable {
 @MainActor
 final class MarkdownEditorController: NSObject {
     private let provider: MarkdownLayoutProvider
+    /// The renders of the note's figures, cached by their source hash.
+    let figureCache = FigureCache()
+    /// The figures of the current text, in order.
+    private var figures: [FigureBlock] = []
+    /// The layout of the figures: what the styler hides and reserves, and what the views draw.
+    private var figureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
+    /// The figure views under their blocks and over their runs, keyed by the figure's location.
+    private var figureViews: [Int: FigureView] = [:]
+    /// The lines that held figures on the last styling pass: restyled again, so no hidden source lingers.
+    private var previousFigureLines: Set<Int> = []
+    /// The caret is in a figure's lines: the note shows Done in the nav bar.
+    private var figureEditing = false
+    /// Observes the figure renders landing.
+    private var figureObserver: UUID?
 
     var onTextChange: ((String) -> Void)?
     var onSlash: (() -> Void)?
@@ -42,6 +56,12 @@ final class MarkdownEditorController: NSObject {
     var onOpenDate: ((String) -> Void)?
     /// A tap on the passage of a comment on a line that is not live: the comment, to show its popover.
     var onOpenComment: ((NoteComment) -> Void)?
+    /// The magnifier of a figure: the placed figure and its rendered image, for the fullscreen viewer.
+    var onViewFigure: ((PlacedFigure, UIImage) -> Void)?
+    /// The caret entered or left a figure's lines: the note shows Done in the nav bar while figure editing.
+    var onFigureEditing: ((Bool) -> Void)?
+    /// A short notice for the stack ("Copied image"): the host flashes it.
+    var onFlash: ((String) -> Void)?
 
     var textSize: CGFloat = 16 {
         didSet {
@@ -109,7 +129,12 @@ final class MarkdownEditorController: NSObject {
         view.keyboardDismissMode = .interactive
         view.inputAccessoryView = accessory
         view.onTypedText = { [weak self] text in self?.handleTyped(text) ?? false }
-        view.onTraitChange = { [weak self] in self?.restyleAll() }
+        view.onTraitChange = { [weak self] in
+            self?.figureCache.reset()
+            self?.restyleAll()
+        }
+        view.onLayout = { [weak self] in self?.syncFigureViews() }
+        figureObserver = figureCache.observeChanges { [weak self] in self?.figuresDidRender() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = self
@@ -232,24 +257,31 @@ final class MarkdownEditorController: NSObject {
     /// Styles `lines` with the caret as last recorded. Undo registration is off while styling, so a
     /// style change never becomes an undo step.
     private func style(_ lines: [Int]) {
+        refreshFigureLayout()
+        // A figure's lines always restyle with the touched ones: hidden when the caret leaves, shown again when it
+        // enters, and gone when the block is deleted or the render lands.
+        let styled = Set(lines).union(previousFigureLines).union(figureLines)
+        previousFigureLines = figureLines
         let styler = MarkdownStyler(
             provider: provider,
             textSize: textSize,
             showMarkersOnCaretLine: showMarkers,
             traits: textView.traitCollection,
             washes: commentPassages.map { $0.range },
-            tableOffsets: tableOffsets
+            tableOffsets: tableOffsets,
+            figureLayout: figureLayout
         )
         let undo = textView.undoManager
         undo?.disableUndoRegistration()
         styler.style(
             textView.textStorage,
             layouts: layouts,
-            lines: lines,
+            lines: Array(styled),
             caretLine: layouts.lineIndex(containing: styledCaret),
             revealedLines: revealedLines
         )
         undo?.enableUndoRegistration()
+        syncFigureViews()
     }
 
     /// The passage of each comment of `text` with its UTF-16 range, and the comment. A comment on its own has no
@@ -271,6 +303,181 @@ final class MarkdownEditorController: NSObject {
             return part.contains("```") || part.contains("~~~")
         }
         return hasFence(new, change.prefix, change.newEnd) || hasFence(old, change.prefix, change.oldEnd)
+    }
+
+    // MARK: Figures
+
+    /// The lines that hold figures: restyled on every pass, so hidden sources show and hide with the caret.
+    private var figureLines: Set<Int> {
+        Set(figures.flatMap(\.lines))
+    }
+
+    /// Finds the note's figures and lays them out from the cache, kicking off missing renders. A render that
+    /// lands rebuilds the layout through `figuresDidRender`.
+    private func refreshFigureLayout() {
+        figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
+        let caret = layouts.lineIndex(containing: styledCaret)
+        let traits = textView.traitCollection
+        let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
+        let dark = traits.userInterfaceStyle == .dark
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(InkColor.ink).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let ink = FigureCache.Ink(red: UInt8(red * 255), green: UInt8(green * 255), blue: UInt8(blue * 255))
+        figureLayout = FigureLayout.build(
+            figures: figures, caretLine: showMarkers ? caret : nil,
+            columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
+            bodySize: textSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
+        )
+        let editing = figures.contains { $0.lines.contains(caret) }
+        if editing != figureEditing {
+            figureEditing = editing
+            onFigureEditing?(editing)
+        }
+    }
+
+    /// A render landed or failed: rebuild the layout, restyle the figures, and reposition their views.
+    private func figuresDidRender() {
+        guard textView.window != nil else { return }
+        let before = figureLayout
+        refreshFigureLayout()
+        guard figureLayout != before else {
+            syncFigureViews()
+            return
+        }
+        restyleAll()
+        syncFigureViews()
+    }
+
+    /// Creates, configures and positions the figure views: under their block, over their inline run. Views of
+    /// figures that are gone, or still loading, are removed.
+    private func syncFigureViews() {
+        let columnWidth = textView.textContainer.size.width
+        guard columnWidth > 0 else { return }
+        var seen: Set<Int> = []
+        for placed in figureLayout.placed {
+            let key = placed.figure.range.location
+            seen.insert(key)
+            let drawable: Bool
+            switch placed.entry {
+            case .ready: drawable = true
+            case .failed: drawable = placed.figure.kind != .mathInline
+            case .loading: drawable = false
+            }
+            guard drawable, let frame = frameForFigure(placed) else {
+                figureViews[key]?.removeFromSuperview()
+                figureViews.removeValue(forKey: key)
+                continue
+            }
+            let view = figureViews[key] ?? {
+                let created = FigureView()
+                created.onTap = { [weak self] in self?.revealFigure(placed.figure) }
+                created.onMagnify = { [weak self] in self?.openFigure(placed) }
+                created.onShowSource = { [weak self] in self?.revealFigure(placed.figure) }
+                textView.addSubview(created)
+                figureViews[key] = created
+                return created
+            }()
+            view.tight = placed.figure.kind == .mathInline
+            view.frame = frame
+            view.configure(placed: placed, columnWidth: columnWidth)
+        }
+        for (key, view) in figureViews where !seen.contains(key) {
+            view.removeFromSuperview()
+            figureViews.removeValue(forKey: key)
+        }
+    }
+
+    /// The frame of a figure's view, in the text view's content space: under the block's last line, or centred
+    /// over the inline run. Nil while the text is not laid out there yet.
+    private func frameForFigure(_ placed: PlacedFigure) -> CGRect? {
+        let inset = textView.textContainerInset
+        let columnWidth = textView.textContainer.size.width
+        if placed.figure.kind == .mathInline {
+            // Anchors at the run's start; the hidden source lays out as nothing, so the overlay centres on the
+            // line's full height.
+            guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
+            let size = placed.displaySize
+            let lineHeight = textSize * MarkdownStyler.lineHeightMultiple
+            return CGRect(x: segment.minX, y: segment.minY + (lineHeight - size.height) / 2,
+                          width: size.width, height: size.height)
+        }
+        let last = layouts[placed.figure.lines.upperBound]
+        let lineRange = NSRange(location: last.startUTF16, length: max(0, last.lenUTF16))
+        guard let rect = segmentFrame(for: lineRange) else { return nil }
+        let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
+        return CGRect(x: inset.left, y: rect.maxY, width: columnWidth, height: height)
+    }
+
+    /// The union of `range`'s laid-out segments in the text view's content space. Nil while it is not laid
+    /// out yet. `firstRect(for:)` stays null offscreen, so the layout manager's segments are read instead.
+    private func segmentFrame(for range: NSRange) -> CGRect? {
+        let length = (textView.text as NSString).length
+        guard range.location >= 0, range.location <= length,
+              NSMaxRange(range) <= length else { return nil }
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: range.location),
+              let end = content.location(start, offsetBy: max(1, range.length)),
+              let textRange = NSTextRange(location: start, end: end) else { return nil }
+        manager.ensureLayout(for: textRange)
+        var union: CGRect?
+        manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+            union = union?.union(frame) ?? frame
+            return true
+        }
+        guard let frame = union, !frame.isNull, !frame.isInfinite else { return nil }
+        let inset = textView.textContainerInset
+        return frame.offsetBy(dx: inset.left, dy: inset.top)
+    }
+
+    /// A tap on a figure shows its source: the caret moves into the block and the figure previews below it.
+    private func revealFigure(_ figure: FigureBlock) {
+        let location: Int
+        if figure.kind == .mathInline {
+            location = figure.range.location
+        } else {
+            location = layouts[figure.lines.lowerBound].startUTF16
+        }
+        textView.selectedRange = NSRange(location: location, length: 0)
+        _ = textView.becomeFirstResponder()
+        selectionChanged()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let frame = self.figureViews[figure.range.location]?.frame else { return }
+            let source = self.segmentFrame(for: NSRange(location: location, length: 0)) ?? frame
+            self.textView.scrollRectToVisible(source.union(frame).insetBy(dx: 0, dy: -FigureLayout.gap), animated: true)
+        }
+    }
+
+    /// The magnifier of a figure: the fullscreen viewer, through the host.
+    private func openFigure(_ placed: PlacedFigure) {
+        guard case .ready(let image, _) = placed.entry else { return }
+        onViewFigure?(placed, image)
+    }
+
+    /// The rendered block figure holding `location`, for the long-press menu. Inline math has none.
+    private func renderedFigure(at location: Int) -> PlacedFigure? {
+        figureLayout.placed.first { placed in
+            guard placed.figure.kind != .mathInline, case .ready = placed.entry else { return false }
+            return placed.figure.lines.contains(layouts.lineIndex(containing: location))
+        }
+    }
+
+    /// Copies a rendered figure's image to the pasteboard.
+    private func copyFigure(_ placed: PlacedFigure) {
+        guard case .ready(let image, _) = placed.entry else { return }
+        UIPasteboard.general.image = image
+        onFlash?("Copied image")
+    }
+
+    /// Leaves figure editing from the nav bar's Done: the keyboard goes.
+    func endFigureEditing() {
+        textView.resignFirstResponder()
+    }
+
+    /// A tap inside a figure view belongs to the figure, not to the text under it.
+    private func figureViewHit(at point: CGPoint) -> Bool {
+        let content = CGPoint(x: point.x + textView.contentOffset.x, y: point.y + textView.contentOffset.y)
+        return figureViews.values.contains { $0.frame.contains(content) }
     }
 
     // MARK: Edits
@@ -668,6 +875,8 @@ final class MarkdownEditorController: NSObject {
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard textView.markedTextRange == nil else { return }
         let point = recognizer.location(in: textView)
+        // A tap on a figure belongs to the figure (reveal its source, open it fullscreen).
+        if figureViewHit(at: point) { return }
         if copyCodeBlock(at: point) { return }
         guard let position = textView.closestPosition(to: point) else { return }
         let offset = textView.offset(from: textView.beginningOfDocument, to: position)
@@ -777,7 +986,7 @@ extension MarkdownEditorController: UITextViewDelegate {
     /// a UIContextMenuInteraction on the text view would compete with the system's selection long-press.
     func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
         let isTable = layouts[layouts.lineIndex(containing: textView.selectedRange.location)].kind == .table
-        let block = UIMenu(options: .displayInline, children: [
+        var items: [UIMenuElement] = [
             UIAction(title: "Comment", image: UIImage(systemName: "text.bubble")) { [weak self] _ in
                 self?.beginComment()
             },
@@ -787,13 +996,23 @@ extension MarkdownEditorController: UITextViewDelegate {
             ) { [weak self] _ in
                 self?.revealBlock()
             },
-            UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
-                self?.copyBlock()
-            },
-            UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
-                self?.duplicateBlock()
-            },
-        ])
+        ]
+        // A rendered figure's long-press menu holds Copy image and View full screen.
+        if let figure = renderedFigure(at: textView.selectedRange.location) {
+            items.append(UIAction(title: "Copy image", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                self?.copyFigure(figure)
+            })
+            items.append(UIAction(title: "View full screen", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { [weak self] _ in
+                self?.openFigure(figure)
+            })
+        }
+        items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+            self?.copyBlock()
+        })
+        items.append(UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
+            self?.duplicateBlock()
+        })
+        let block = UIMenu(options: .displayInline, children: items)
         let delete = UIMenu(options: .displayInline, children: [
             UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
                 self?.deleteBlock()
