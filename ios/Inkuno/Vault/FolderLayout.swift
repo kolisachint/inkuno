@@ -72,7 +72,13 @@ enum FolderLayout {
     /// trash's own bin, an older `.trash` moves its notes into the trash, and the marker is written, so a
     /// second call finds nothing to move. `scratch` also moves the older scratch `.revisions` (its histories,
     /// and its `.trash` into the bin). Loose `.md` files never move into the bin: they are trashed notes.
+    /// Brings the folder's layout up to date, once (see `migrateInside`), through file coordination,
+    /// like the trash and rename writes: a Files-app change mid-move cannot interleave.
     static func migrate(_ root: URL, scratch: Bool = false) throws {
+        try coordinate(root) { try migrateInside($0, scratch: scratch) }
+    }
+
+    private static func migrateInside(_ root: URL, scratch: Bool = false) throws {
         guard !isMarked(root) else { return }
         let fm = FileManager.default
         let trash = Self.trash(in: root), bin = revisionBin(in: root)
@@ -131,9 +137,14 @@ enum FolderLayout {
     /// records. Returns how many items went. The trash and its revision bin stay.
     /// Only `confirmed` goes: `nil` deletes everything, otherwise only the items the confirmation named
     /// (matched by name), so anything trashed after the confirmation opened stays.
+    /// Empties the trash (see `emptyTrashInside`), through file coordination.
     @discardableResult
     static func emptyTrash(in root: URL, confirmed: [URL]? = nil) throws -> Int {
-        try migrate(root)
+        try coordinate(root) { try emptyTrashInside(in: $0, confirmed: confirmed) }
+    }
+
+    private static func emptyTrashInside(in root: URL, confirmed: [URL]? = nil) throws -> Int {
+        try migrateInside(root)
         let items: [URL]
         if let confirmed {
             let names = Set(confirmed.map(\.lastPathComponent))
@@ -143,13 +154,13 @@ enum FolderLayout {
         }
         for item in items {
             let name = item.lastPathComponent
-            try remove(item)
-            try remove(revisionBin(in: root).appendingPathComponent(name))
+            try removeOne(item)
+            try removeOne(revisionBin(in: root).appendingPathComponent(name))
             if let slot = trashedSidecarPath(trashedName: name) {
-                try remove(root.appendingPathComponent(slot))
+                try removeOne(root.appendingPathComponent(slot))
             }
             if let record = trashOriginPath(trashedName: name) {
-                try remove(root.appendingPathComponent(record))
+                try removeOne(root.appendingPathComponent(record))
             }
         }
         return items.count
@@ -163,8 +174,13 @@ enum FolderLayout {
     /// Purge Revisions: deletes every saved version of the folder and the histories of its trashed notes.
     /// Returns how many versions went. Only folders holding revision files go: stray files stay, the notes
     /// and the trash are untouched, and the bin's and revisions folders stay.
+    /// Purges the revisions (see `purgeRevisionsInside`), through file coordination.
     @discardableResult
     static func purgeRevisions(in root: URL) throws -> Int {
+        try coordinate(root) { try purgeRevisionsInside(in: $0) }
+    }
+
+    private static func purgeRevisionsInside(in root: URL) throws -> Int {
         let total = versionCount(in: root)
         try removeRevisionFolders(under: revisions(in: root))
         try removeRevisionFolders(under: revisionBin(in: root))
@@ -177,7 +193,7 @@ enum FolderLayout {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
             let url = folder.appendingPathComponent(name)
             if isDirectory(url), count(url) > 0 {
-                try remove(url)
+                try removeOne(url)
             }
         }
     }
@@ -192,12 +208,31 @@ enum FolderLayout {
     }
 
     /// Deletes a file or folder (a link is removed, not followed); one that is not there is nothing.
+    /// Through file coordination, like the trash and rename writes.
     static func remove(_ url: URL) throws {
+        guard (try? url.checkResourceIsReachable()) == true || isLink(url) else { return }
+        try coordinate(url) { try FileManager.default.removeItem(at: $0) }
+    }
+
+    /// The uncoordinated delete, for the coordinated batches above (coordinating twice can deadlock).
+    private static func removeOne(_ url: URL) throws {
         guard (try? url.checkResourceIsReachable()) == true || isLink(url) else { return }
         try FileManager.default.removeItem(at: url)
     }
 
     // MARK: Helpers
+
+    /// Runs `body` with a writing claim on `url`, like the store's coordinated writes.
+    private static func coordinate<T>(_ url: URL, _ body: (URL) throws -> T) throws -> T {
+        var coordinationError: NSError?
+        var output: Result<T, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { coordinated in
+            output = Result { try body(coordinated) }
+        }
+        if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+        guard let output else { throw VaultError.coordination("no result") }
+        return try output.get()
+    }
 
     private static func exists(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
