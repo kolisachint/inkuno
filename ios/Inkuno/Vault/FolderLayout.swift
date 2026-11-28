@@ -7,6 +7,7 @@ import InkunoCore
 ///     <folder>/.inkuno/trash/              trashed notes and folders
 ///     <folder>/.inkuno/trash/.revisions/   the histories of the trashed items
 ///     <folder>/.inkuno/revisions/          the histories of the notes
+///     <folder>/.inkuno/layout              the marker of the new layout, holding "2\n"
 ///
 /// `migrate` moves what an older version left (`.trash`, a revision bin at `.inkuno/trash`, a scratch
 /// `.revisions`) into place. `emptyTrash`, `purgeRevisions` and `versionCount` are the only deletions of the app's
@@ -14,6 +15,8 @@ import InkunoCore
 enum FolderLayout {
     /// The set-aside name of an older revision bin while it moves (kept if the move is interrupted, finished next time).
     private static let moving = ".inkuno/trash-moving"
+    /// The version the layout marker holds: `<folder>/.inkuno/layout` contains exactly this (same rule as the desktop).
+    static let layoutVersion = "2\n"
 
     static func trash(in root: URL) -> URL {
         root.appendingPathComponent(vaultTrashFolder(), isDirectory: true)
@@ -27,17 +30,67 @@ enum FolderLayout {
         root.appendingPathComponent(".inkuno/revisions", isDirectory: true)
     }
 
-    /// Brings the folder's layout up to date, once: nothing is overwritten (a taken name gets a number), and a
-    /// second call finds nothing to move. The marker of the new layout is the trash's own `.revisions` folder.
-    /// `scratch` also moves the older scratch `.revisions` (its histories, and its `.trash` into the bin).
+    /// The marker of the new layout: `<folder>/.inkuno/layout`.
+    static func layoutMarker(in root: URL) -> URL {
+        root.appendingPathComponent(".inkuno/layout")
+    }
+
+    /// Whether the folder already has the new layout: the marker is present with its version.
+    /// Marked folders never migrate.
+    static func isMarked(_ root: URL) -> Bool {
+        (try? Data(contentsOf: layoutMarker(in: root))) == Data(layoutVersion.utf8)
+    }
+
+    /// Writes the layout marker, so later opens never migrate again. Written whenever the new
+    /// layout is created (`makeTrash`) or migrated to.
+    static func writeMarker(in root: URL) throws {
+        let marker = layoutMarker(in: root)
+        try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(layoutVersion.utf8).write(to: marker, options: .atomic)
+    }
+
+    /// Whether `.inkuno/trash` is the revision bin of an older version: it exists, holds no `.revisions`
+    /// bin of its own, and every entry is a directory holding nothing but revision files (`0001.md`).
+    /// A `.md` file of its own is a trashed note of the new layout — then this is the trash, not a
+    /// legacy bin, and nothing moves into the bin. Never true for an empty folder.
+    static func isLegacyRevisionBin(_ bin: URL) -> Bool {
+        guard isDirectory(bin),
+              !isDirectory(bin.appendingPathComponent(".revisions")) else { return false }
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: bin.path),
+              !entries.isEmpty else { return false }
+        return entries.allSatisfy { name in
+            let url = bin.appendingPathComponent(name)
+            guard isDirectory(url),
+                  let files = try? FileManager.default.contentsOfDirectory(atPath: url.path),
+                  !files.isEmpty else { return false }
+            return files.allSatisfy { revisionNumberOf(name: $0) != nil }
+        }
+    }
+
+    /// Brings the folder's layout up to date, once: nothing is overwritten (a taken name gets a number).
+    /// A marked folder never migrates; otherwise an older revision bin at `.inkuno/trash` moves into the
+    /// trash's own bin, an older `.trash` moves its notes into the trash, and the marker is written, so a
+    /// second call finds nothing to move. `scratch` also moves the older scratch `.revisions` (its histories,
+    /// and its `.trash` into the bin). Loose `.md` files never move into the bin: they are trashed notes.
     static func migrate(_ root: URL, scratch: Bool = false) throws {
+        guard !isMarked(root) else { return }
         let fm = FileManager.default
         let trash = Self.trash(in: root), bin = revisionBin(in: root)
         let aside = root.appendingPathComponent(moving, isDirectory: true)
-        if !exists(aside), isDirectory(trash), !exists(bin) {
+        if isDirectory(aside), isLegacyRevisionBin(aside) {
+            // An interrupted move of a real revision bin finishes: the trash is made, the bin moves into it.
+            try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+            try fm.moveItem(at: aside, to: bin)
+        } else if isLegacyRevisionBin(trash) {
+            // A set-aside folder only survives an interrupted move; an empty one goes, anything
+            // else stops the migration loudly instead of risking its contents.
+            if isDirectory(aside) {
+                guard (try? fm.contentsOfDirectory(atPath: aside.path))?.isEmpty == true else {
+                    throw VaultError.coordination("the earlier move was interrupted")
+                }
+                try fm.removeItem(at: aside)
+            }
             try fm.moveItem(at: trash, to: aside)
-        }
-        if isDirectory(aside) {
             try fm.createDirectory(at: trash, withIntermediateDirectories: true)
             try fm.moveItem(at: aside, to: bin)
         }
@@ -58,11 +111,14 @@ enum FolderLayout {
             try moveEntries(of: notes, into: trash)
             try? fm.removeItem(at: notes)
         }
+        try writeMarker(in: root)
     }
 
-    /// The trash is made with its revision bin, so the layout stays whole.
+    /// The trash is made with its revision bin, so the layout stays whole. A made trash is the new
+    /// layout, so the marker is written too.
     static func makeTrash(in root: URL) throws {
         try FileManager.default.createDirectory(at: revisionBin(in: root), withIntermediateDirectories: true)
+        try writeMarker(in: root)
     }
 
     /// The items of the trash (not its revision bin).
