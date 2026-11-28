@@ -247,6 +247,57 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/2 Old.md"), encoding: .utf8), "old")
     }
 
+    // MARK: Layout marker — the new layout migrates once, then never again
+
+    func testMigrateWritesTheLayoutMarker() throws {
+        store.migrateLayout()
+
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/layout"), encoding: .utf8), "2\n")
+    }
+
+    func testAMarkedFolderNeverMigrates() throws {
+        store.migrateLayout()
+        _ = try touch(".trash/Stranded.md", "stranded")
+
+        store.migrateLayout()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".trash/Stranded.md").path))
+    }
+
+    func testMigrateLeavesTrashedNotesOutOfTheRevisionBin() throws {
+        _ = try touch(".inkuno/trash/Old.md", "old")
+
+        store.migrateLayout()
+
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/Old.md"), encoding: .utf8), "old")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/Old.md").path))
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/layout"), encoding: .utf8), "2\n")
+    }
+
+    func testMigrateMovesARealLegacyBinButKeepsTheTrashNotesOut() throws {
+        _ = try touch(".inkuno/trash/Old.md/0001.md", "history")
+        _ = try touch(".trash/Gone.md", "gone")
+
+        store.migrateLayout()
+
+        let fm = FileManager.default
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/Old.md/0001.md").path))
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/Gone.md"), encoding: .utf8), "gone")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/layout"), encoding: .utf8), "2\n")
+    }
+
+    func testAMixedBinIsLeftAlone() throws {
+        _ = try touch(".inkuno/trash/Old.md/0001.md", "history")
+        _ = try touch(".inkuno/trash/Stray.md", "stray")
+
+        store.migrateLayout()
+
+        let fm = FileManager.default
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/Stray.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/Old.md/0001.md").path))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions").path))
+    }
+
     // MARK: Empty Trash, Purge Revisions, Clear history — the only deletions
 
     func testEmptyTrashDeletesTheItemsWithTheirHistoryAndKeepsTheRest() throws {
