@@ -99,6 +99,72 @@ impl Shell {
         cx.notify();
     }
 
+    /// Clear history (palette, the Versions panel): asks, naming how many versions go, then deletes
+    /// every saved version of the note. The note itself and its trashed copies are not touched.
+    pub(super) fn clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = self.versions_note() else {
+            return;
+        };
+        let Some(home) = history::home_of(&note, self.vault.as_deref()) else {
+            return self.say(
+                Tone::Info,
+                tr(
+                    "This note has no history: it is not in the vault",
+                    "Cette note n'a pas d'historique : elle n'est pas dans le coffre",
+                ),
+                cx,
+            );
+        };
+        let count = home
+            .folder(&note)
+            .map_or(0, |folder| history::count_versions(&folder).unwrap_or(0));
+        if count == 0 {
+            return self.say(
+                Tone::Info,
+                tr(
+                    "This note has no saved versions",
+                    "Cette note n'a aucune version enregistrée",
+                ),
+                cx,
+            );
+        }
+        let label = format!(
+            "{} {}",
+            tr(
+                "Clear the history of this note? The note stays, it cannot be undone:",
+                "Effacer l'historique de cette note ? La note reste, c'est définitif :"
+            ),
+            vault::stem(&note)
+        );
+        let yes = format!(
+            "{} {count} {}",
+            tr("Delete", "Supprimer"),
+            tr("versions for good", "versions pour toujours")
+        );
+        self.ask_destroy(
+            label,
+            yes,
+            window,
+            cx,
+            move |this, _, cx| match history::clear(&home, &note) {
+                Ok(n) => {
+                    this.versions_moved(cx);
+                    this.say(
+                        Tone::Done,
+                        format!("{n} {}", tr("versions deleted", "versions supprimées")),
+                        cx,
+                    );
+                }
+                Err(e) => this.fail(
+                    tr("History not cleared", "Historique non effacé"),
+                    &note,
+                    e,
+                    cx,
+                ),
+            },
+        );
+    }
+
     /// Writes the revision of the note at `path`, its text as its tab shows it now, and says what
     /// became of it.
     fn write_revision(&mut self, path: &Path, memo: &str, cx: &mut Context<Self>) {

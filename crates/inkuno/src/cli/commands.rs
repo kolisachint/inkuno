@@ -640,7 +640,7 @@ fn trash(args: &[String]) -> i32 {
 }
 
 fn restore(args: &[String]) -> i32 {
-    let opts = match read_args("restore", args, &[], &[], (1, 1, "a path in .trash")) {
+    let opts = match read_args("restore", args, &[], &[], (1, 1, "a path in .inkuno/trash")) {
         Ok(opts) => opts,
         Err(code) => return code,
     };
@@ -1014,8 +1014,8 @@ example:
 
 const TRASH_HELP: &str = "\
 inkuno trash <note>
-    moves the note or file to .trash, with its saved versions. Nothing is deleted.
-    The path in .trash is printed; restore brings the file back. --json: the result as JSON
+    moves the note or file to .inkuno/trash, with its saved versions. Nothing is deleted.
+    The path in .inkuno/trash is printed; restore brings the file back. --json: the result as JSON
 
 example:
   inkuno trash Old-draft
@@ -1023,12 +1023,12 @@ example:
 
 const RESTORE_HELP: &str = "\
 inkuno restore <path>
-    brings a file back from .trash to the vault root, with its saved versions. <path> is
+    brings a file back from .inkuno/trash to the vault root, with its saved versions. <path> is
     the path that trash printed. A taken name is numbered, never overwritten.
     prints the restored note's path; --json: the result as JSON
 
 example:
-  inkuno restore .trash/Old-draft.md
+  inkuno restore .inkuno/trash/Old-draft.md
 ";
 
 const DAILY_HELP: &str = "\

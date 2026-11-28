@@ -1790,10 +1790,10 @@ impl Shell {
     /// The Versions view's button: a version of the note saved now, as Ctrl+Alt+S does (its name asked for).
     fn save_version_row(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        div().flex_none().px(t.px(16.)).pb(t.px(8.)).child(
+        let button = |id: &'static str| {
             div()
-                .id("version-save")
-                .debug_selector(|| "version-save".into())
+                .id(id)
+                .debug_selector(move || id.into())
                 .h(t.px(28.))
                 .px(t.px(10.))
                 .flex()
@@ -1805,17 +1805,39 @@ impl Shell {
                 .text_color(t.text)
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
-                .tooltip(tip(
-                    tr(
-                        "Save a version of the note",
-                        "Enregistrer une version de la note",
-                    ),
-                    crate::ui::keys::of(cx, &crate::actions::SaveRevision),
-                    t,
-                ))
-                .child(tr("Save version", "Enregistrer une version"))
-                .on_click(cx.listener(|this, _, window, cx| this.save_revision(window, cx))),
-        )
+        };
+        div()
+            .flex_none()
+            .px(t.px(16.))
+            .pb(t.px(8.))
+            .flex()
+            .gap(t.px(8.))
+            .child(
+                button("version-save")
+                    .tooltip(tip(
+                        tr(
+                            "Save a version of the note",
+                            "Enregistrer une version de la note",
+                        ),
+                        crate::ui::keys::of(cx, &crate::actions::SaveRevision),
+                        t,
+                    ))
+                    .child(tr("Save version", "Enregistrer une version"))
+                    .on_click(cx.listener(|this, _, window, cx| this.save_revision(window, cx))),
+            )
+            .child(
+                button("version-clear")
+                    .tooltip(tip(
+                        tr(
+                            "Delete every saved version of the note, after a confirmation",
+                            "Supprimer toutes les versions enregistrées de la note, après confirmation",
+                        ),
+                        crate::ui::keys::of(cx, &crate::actions::ClearHistory),
+                        t,
+                    ))
+                    .child(tr("Clear history", "Effacer l'historique"))
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_history(window, cx))),
+            )
     }
 
     /// The name a tool's header and its switcher button show.

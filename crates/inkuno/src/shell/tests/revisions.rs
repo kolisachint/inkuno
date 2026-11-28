@@ -106,7 +106,7 @@ fn a_scratch_note_gets_its_versions_in_the_scratch_folder(cx: &mut TestAppContex
     let file = platform::scratch::list().remove(0);
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
     let saved = platform::scratch::dir()
-        .join(".revisions")
+        .join(".inkuno/revisions")
         .join(&name)
         .join("0001.md");
     let text = fs::read_to_string(&saved).unwrap();

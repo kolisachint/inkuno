@@ -31,6 +31,9 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 |  | Open a folder in a new window; a folder already open comes to the front |
 | `Ctrl+Shift+W` | Close this window, its tabs saved first; the other windows stay open |
 | `Ctrl+P › terminal` | Open a terminal in the vault |
+| `Ctrl+P › empty trash` | Empty the trash for good, after a confirmation that names how many items go (also the first row of the trash list) |
+| `Ctrl+P › purge` | Purge all saved versions of the vault, after a confirmation; the notes stay |
+| `Ctrl+P › clear history` | Clear the saved versions of the active note, after a confirmation (also a button of the Versions panel) |
 | `Ctrl+P › clone` | Clone a vault from a git address (also on the welcome screen) |
 | A cloud folder | iCloud, Dropbox, Google Drive, Syncthing: put the vault there, nothing else; never a git repository inside one |
 | `Ctrl+Shift+C` | Copy the code block, else the note |

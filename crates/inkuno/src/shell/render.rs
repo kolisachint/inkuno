@@ -287,6 +287,17 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &SaveRevision, window, cx| this.save_revision(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ClearHistory, window, cx| this.clear_history(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &EmptyTrash, window, cx| {
+                let folder = this.folder_in_use();
+                this.empty_trash(folder, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PurgeRevisions, window, cx| {
+                let folder = this.folder_in_use();
+                this.purge_revisions(folder, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &nav::ShowTree, window, cx| {
                 this.show_nav(Mode::Tree, false, window, cx)
             }))

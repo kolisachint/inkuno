@@ -78,7 +78,7 @@ fn the_trash_says_so_and_can_be_undone(cx: &mut TestAppContext) {
     };
     settle(cx);
     shell.update(cx, |s, cx| s.trash(&root, &note, cx));
-    assert!(!note.exists() && root.join(".trash/Plan.md").is_file());
+    assert!(!note.exists() && root.join(".inkuno/trash/Plan.md").is_file());
     assert!(shell.read_with(cx, |s, _| {
         s.told(Tone::Done, "Moved to the trash: « Plan.md »")
     }));
@@ -91,7 +91,7 @@ fn the_trash_says_so_and_can_be_undone(cx: &mut TestAppContext) {
     cx.simulate_click(at, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&note).unwrap(), "# Plan\n");
-    assert!(!root.join(".trash/Plan.md").exists());
+    assert!(!root.join(".inkuno/trash/Plan.md").exists());
     assert!(
         shell.read_with(cx, |s, _| s.told(Tone::Done, "Put back: « Plan.md »")
             && !s.told(Tone::Done, "Moved to the trash"))
@@ -99,7 +99,7 @@ fn the_trash_says_so_and_can_be_undone(cx: &mut TestAppContext) {
     // Trashed, then a note takes its name: the undo refuses, nothing is overwritten, both stay.
     shell.update(cx, |s, cx| s.trash(&root, &note, cx));
     fs::write(&note, "# Autre\n").unwrap();
-    let (from, to) = (root.join(".trash/Plan.md"), note.clone());
+    let (from, to) = (root.join(".inkuno/trash/Plan.md"), note.clone());
     shell.update(cx, |s, cx| s.put_back(&from, &to, cx));
     assert!(shell.read_with(cx, |s, _| s.told(
         Tone::Failed,

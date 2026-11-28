@@ -365,13 +365,18 @@ fn editing_renames_and_comments_follow_the_app() {
         .contains("more than once")
     );
     let trashed = ok(notes::trash_note(&mut vault, &json!({"note": "Dup"})));
-    assert!(trashed["path"].as_str().unwrap().starts_with(".trash/"));
+    assert!(
+        trashed["path"]
+            .as_str()
+            .unwrap()
+            .starts_with(".inkuno/trash/")
+    );
     assert!(
         ok(notes::list_notes(&vault, &json!({})))["notes"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|n| !n["path"].as_str().unwrap().contains(".trash"))
+            .all(|n| !n["path"].as_str().unwrap().contains(".inkuno/trash"))
     );
     let back = ok(notes::restore_note(
         &mut vault,
@@ -379,7 +384,7 @@ fn editing_renames_and_comments_follow_the_app() {
     ));
     assert_eq!(back["path"], "Dup.md");
     assert!(
-        err(notes::restore_note(&mut vault, &json!({"path": "Dup.md"}))).contains(".trash")
+        err(notes::restore_note(&mut vault, &json!({"path": "Dup.md"}))).contains(".inkuno/trash")
             || err(notes::restore_note(
                 &mut vault,
                 &json!({"path": "../Dup.md"})
@@ -439,11 +444,11 @@ fn the_history_follows_a_note_through_rename_trash_and_restore() {
     assert!(!root.join(".inkuno/revisions/Plan.md").exists());
     // Trashed, the history waits in the bin; restored, it comes back with the note.
     let trashed = ok(notes::trash_note(&mut vault, &json!({"note": "Idea"})));
-    assert_eq!(trashed["path"], ".trash/Idea.md");
+    assert_eq!(trashed["path"], ".inkuno/trash/Idea.md");
     assert!(revisions::all(&home, &idea).unwrap().is_empty());
     ok(notes::restore_note(
         &mut vault,
-        &json!({"path": ".trash/Idea.md"}),
+        &json!({"path": ".inkuno/trash/Idea.md"}),
     ));
     assert!(idea.is_file());
     assert_eq!(revisions::all(&home, &idea).unwrap().len(), 1);
@@ -724,13 +729,13 @@ fn the_folder_of_a_listing_is_read_like_a_move() {
 fn a_link_into_a_hidden_folder_is_refused_but_the_trash_is_not() {
     let root = scratch();
     write(&root, ".inkuno/x.md", "secret\n");
-    write(&root, ".trash/Old.md", "# Old\n");
+    write(&root, ".inkuno/trash/Old.md", "# Old\n");
     std::os::unix::fs::symlink(root.join(".inkuno"), root.join("linkh")).unwrap();
     let vault = open(&root);
     assert!(vault.inside("linkh/x.md", false).is_err());
     assert!(vault.inside("linkh/x.md", true).is_err());
-    assert!(vault.inside(".trash/Old.md", true).is_ok());
-    assert!(vault.inside(".trash/Old.md", false).is_err());
+    assert!(vault.inside(".inkuno/trash/Old.md", true).is_ok());
+    assert!(vault.inside(".inkuno/trash/Old.md", false).is_err());
 }
 
 #[test]

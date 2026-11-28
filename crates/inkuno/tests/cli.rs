@@ -340,7 +340,7 @@ fn a_scratch_note_keeps_its_history_in_the_scratch_folder() {
     assert_eq!((run.code, run.out.trim()), (0, "1"), "{}", run.err);
     assert!(
         scratch
-            .join(".revisions/2026-11-14-103200.md/0001.md")
+            .join(".inkuno/revisions/2026-11-14-103200.md/0001.md")
             .is_file()
     );
     assert!(
@@ -1020,10 +1020,10 @@ fn trash_moves_a_note_away_and_restore_brings_it_back() {
     let trashed = inkuno(&home, &vault, &["trash", "Gone", "--json"]);
     assert_eq!(trashed.code, 0, "{}", trashed.err);
     let path: Value = serde_json::from_str(&trashed.out).unwrap();
-    assert_eq!(path["path"], ".trash/Gone.md");
+    assert_eq!(path["path"], ".inkuno/trash/Gone.md");
     assert!(!vault.join("Gone.md").exists());
-    assert!(vault.join(".trash/Gone.md").is_file());
-    let back = inkuno(&home, &vault, &["restore", ".trash/Gone.md"]);
+    assert!(vault.join(".inkuno/trash/Gone.md").is_file());
+    let back = inkuno(&home, &vault, &["restore", ".inkuno/trash/Gone.md"]);
     assert_eq!(
         (back.code, back.out.as_str()),
         (0, "Gone.md\n"),
@@ -1031,18 +1031,39 @@ fn trash_moves_a_note_away_and_restore_brings_it_back() {
         back.err
     );
     assert!(vault.join("Gone.md").is_file());
-    // Without --json: the path in .trash, then nothing else.
+    // Without --json: the path in .inkuno/trash, then nothing else.
     let text = inkuno(&home, &vault, &["trash", "Gone"]);
     assert_eq!(
         (text.code, text.out.as_str()),
-        (0, ".trash/Gone.md\n"),
+        (0, ".inkuno/trash/Gone.md\n"),
         "{}",
         text.err
     );
-    // A file outside .trash is not restored, and a path that climbs out is refused.
+    // A file outside .inkuno/trash is not restored, and a path that climbs out is refused.
     let climb = inkuno(&home, &vault, &["restore", "../Gone.md"]);
     assert_eq!(climb.code, 1);
     assert!(climb.err.contains("cannot leave"), "{}", climb.err);
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_older_vault_has_its_trash_moved_into_the_layout_when_opened() {
+    let (home, vault) = sandbox("older-trash");
+    write(&vault.join(".trash/Old.md"), "# Old\n");
+    write(
+        &vault.join(".inkuno/trash/Old.md/0001.md"),
+        "---\nrevision: 1\n---\nold\n",
+    );
+    let back = inkuno(&home, &vault, &["restore", ".inkuno/trash/Old.md"]);
+    assert_eq!(
+        (back.code, back.out.as_str()),
+        (0, "Old.md\n"),
+        "{}",
+        back.err
+    );
+    assert!(vault.join("Old.md").is_file() && !vault.join(".trash").exists());
+    // Its history came back with it, from the revision bin the older version kept at .inkuno/trash.
+    assert!(vault.join(".inkuno/revisions/Old.md/0001.md").is_file());
     let _ = fs::remove_dir_all(home);
 }
 

@@ -38,6 +38,9 @@ impl Vault {
         if !root.is_dir() {
             return Err("not a folder".into());
         }
+        // A vault of an older version: its trash is moved into place before anything reads it.
+        vault::migrate_folder(&root, false)
+            .map_err(|e| format!("the trash could not be moved into place: {e}"))?;
         let mut vault = Vault {
             root,
             notes: Vec::new(),
@@ -112,7 +115,7 @@ impl Vault {
         }
     }
 
-    /// A path that stays in the vault. `trash` allows the `.trash` folder and nothing else hidden.
+    /// A path that stays in the vault. `trash` allows the trash (`.inkuno/trash`) and nothing else hidden.
     /// The answer is under `root` as given, like the index: canonical paths (`/private/var` on
     /// macOS, `\\?\C:` on Windows) serve only to check where a link leads.
     pub fn inside(&self, raw: &str, trash: bool) -> Result<PathBuf, String> {
@@ -134,15 +137,17 @@ impl Vault {
             .or_else(|_| joined.strip_prefix(&root))
             .map_err(|_| "a path cannot leave the vault".to_string())?;
         let mut cur = root.clone();
+        let mut before: Option<String> = None;
         for (depth, component) in rel.components().enumerate() {
             let Component::Normal(name) = component else {
                 return Err("a path cannot leave the vault".into());
             };
             let name = name.to_string_lossy();
-            if hidden(&name, depth, trash) {
+            if hidden(&name, depth, trash, before.as_deref()) {
                 return Err("hidden folders are not part of the vault".into());
             }
             cur.push(name.as_ref());
+            before = (depth == 0).then_some(name.to_string());
             if cur
                 .symlink_metadata()
                 .is_ok_and(|meta| meta.file_type().is_symlink())
@@ -159,11 +164,14 @@ impl Vault {
         let reached = cur
             .strip_prefix(&root)
             .map_err(|_| "a path cannot leave the vault".to_string())?;
+        let mut before: Option<String> = None;
         for (depth, component) in reached.components().enumerate() {
-            if let Component::Normal(name) = component
-                && hidden(&name.to_string_lossy(), depth, trash)
-            {
-                return Err("hidden folders are not part of the vault".into());
+            if let Component::Normal(name) = component {
+                let name = name.to_string_lossy();
+                if hidden(&name, depth, trash, before.as_deref()) {
+                    return Err("hidden folders are not part of the vault".into());
+                }
+                before = (depth == 0).then_some(name.to_string());
             }
         }
         Ok(self.root.join(rel))
@@ -210,9 +218,13 @@ impl Vault {
     }
 }
 
-/// A name of the vault that is hidden: a dot-name, except `.trash` at the root when `trash` allows it.
-fn hidden(name: &str, depth: usize, trash: bool) -> bool {
-    name.starts_with('.') && !(trash && depth == 0 && name == ".trash")
+/// A name of the vault that is hidden: a dot-name, except `.inkuno` at the root when `trash` allows it, and
+/// then only its `trash` folder is reached (`under` is the root's folder the name is in, at depth 1).
+fn hidden(name: &str, depth: usize, trash: bool, under: Option<&str>) -> bool {
+    if trash && depth == 1 && under == Some(".inkuno") {
+        return name != "trash";
+    }
+    name.starts_with('.') && !(trash && depth == 0 && name == ".inkuno")
 }
 
 fn looks_like_path(note: &str) -> bool {

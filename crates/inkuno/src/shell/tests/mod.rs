@@ -35,6 +35,7 @@ mod settings_tab;
 mod shortcuts_page;
 mod sidebar;
 mod tabs;
+mod trash_purge;
 mod versions;
 mod window;
 

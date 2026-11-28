@@ -137,7 +137,10 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         Some("Courses 2.md\nIdées 2.md")
     );
     cx.simulate_keystrokes("delete");
-    assert!(root.join(".trash/Courses 2.md").is_file() && root.join(".trash/Idées 2.md").is_file());
+    assert!(
+        root.join(".inkuno/trash/Courses 2.md").is_file()
+            && root.join(".inkuno/trash/Idées 2.md").is_file()
+    );
     assert!(
         root.join("Courses.md").is_file() && shell.read_with(cx, |s, _| s.nav.marked.is_empty())
     );
@@ -146,11 +149,15 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     // way to an empty note.
     shell.update(cx, |s, _| s.nav.sel = Some(archives.clone()));
     cx.simulate_keystrokes("delete");
-    assert!(root.join(".trash/Archives 2026/Projets/Plan.md").is_file() && !archives.exists());
+    assert!(
+        root.join(".inkuno/trash/Archives 2026/Projets/Plan.md")
+            .is_file()
+            && !archives.exists()
+    );
     assert_eq!(text(cx), "# Courses\n\n- lait #maison\n[Test](TestsXY.md)");
     shell.update(cx, |s, _| s.nav.sel = Some(root.join("Courses.md")));
     cx.simulate_keystrokes("delete");
-    assert!(root.join(".trash/Courses.md").is_file());
+    assert!(root.join(".inkuno/trash/Courses.md").is_file());
     assert_eq!(text(cx), "");
     let left = shell.read_with(cx, |s, _| {
         assert!(

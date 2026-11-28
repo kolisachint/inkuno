@@ -92,7 +92,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) -> PathBuf {
     cx.simulate_keystrokes("enter");
     assert!(shell.read_with(cx, |s, _| s.told(Tone::Done, "Restored: Jetée.md")));
     j.settle(cx);
-    assert!(root.join("Jetée.md").is_file() && !root.join(".trash/Jetée.md").exists());
+    assert!(root.join("Jetée.md").is_file() && !root.join(".inkuno/trash/Jetée.md").exists());
     assert!(
         shell.read_with(cx, |s, _| s.notes.iter().any(|n| n.name == "Jetée")
             && s.toasts.is_empty())
@@ -220,7 +220,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) -> PathBuf {
         && !s.told(Tone::Busy, "")
         && s.told(Tone::Done, "Backup saved:")
         && s.told(Tone::Done, &saved[0])));
-    shell.update(cx, |s, cx| s.backup_to(root.join(".trash"), cx));
+    shell.update(cx, |s, cx| s.backup_to(root.join(".inkuno/trash"), cx));
     cx.run_until_parked();
     assert!(shell.read_with(cx, |s, _| s.told(Tone::Failed, "outside the vault")));
     shell.update(cx, |s, _| s.toasts.clear());

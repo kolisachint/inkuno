@@ -96,7 +96,7 @@ impl Shell {
 
     /// Closing a scratch note with text asks what becomes of it, in a short list: Keep as scratch
     /// (the default, Enter) closes the tab and leaves the file; Keep in vault moves the note into
-    /// the vault; Discard moves it to the scratch `.trash`. Escape cancels the close.
+    /// the vault; Discard moves it to the scratch `.inkuno/trash`. Escape cancels the close.
     pub(super) fn ask_scratch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let choices = logic::scratch::choices(self.vault.is_some());
         let options: Vec<String> = choices.iter().map(|c| c.label().to_string()).collect();
@@ -157,7 +157,7 @@ impl Shell {
         }
     }
 
-    /// Discard: the file goes to the scratch folder's `.trash` (nothing is destroyed), and the tab
+    /// Discard: the file goes to the scratch folder's `.inkuno/trash` (nothing is destroyed), and the tab
     /// with it. A file that cannot be moved keeps its tab and its text.
     pub(super) fn discard_scratch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.pane().path.clone() {
@@ -280,7 +280,7 @@ impl Shell {
         }
     }
 
-    /// Deletes scratch notes, as Discard does: each goes to the scratch `.trash`; an open one leaves
+    /// Deletes scratch notes, as Discard does: each goes to the scratch `.inkuno/trash`; an open one leaves
     /// with its tab, unsaved text included. A file that cannot be moved is said so.
     fn delete_scratch(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         for path in paths {

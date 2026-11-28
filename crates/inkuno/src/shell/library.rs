@@ -512,8 +512,225 @@ impl Shell {
         .detach();
     }
 
-    /// Vault trash: the list of what it holds; Enter puts the chosen item back at
-    /// the vault root, where the file watcher finds it.
+    /// The folder the trash and revision gestures of the palette act on: the vault, or the scratch
+    /// folder while no vault is open.
+    pub(super) fn folder_in_use(&self) -> PathBuf {
+        self.vault.clone().unwrap_or_else(platform::scratch::dir)
+    }
+
+    /// A confirmation before a deletion, in a short list: the destructive choice named by `yes`, and
+    /// Cancel (the default, Enter). Escape cancels too. Empty Trash, Purge Revisions and Clear history
+    /// are the only gestures that delete files, and each goes through here.
+    pub(super) fn ask_destroy(
+        &mut self,
+        label: String,
+        yes: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_yes: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        let cancel = tr("Cancel", "Annuler").to_string();
+        let theme = self.theme;
+        let options = vec![yes.clone(), cancel.clone()];
+        let prompt = cx.new(|cx| Palette::choose(&label, options, &cancel, theme, cx));
+        let mut on_yes = Some(on_yes);
+        cx.subscribe_in(&prompt, window, move |this, asked, event, window, cx| {
+            if this.palette.as_ref() != Some(asked) {
+                return;
+            }
+            match event {
+                PaletteEvent::Submit(text) => {
+                    this.palette = None;
+                    this.focus_note(window, cx);
+                    if *text == yes
+                        && let Some(run) = on_yes.take()
+                    {
+                        run(this, window, cx);
+                    }
+                }
+                PaletteEvent::Dismiss => {
+                    this.palette = None;
+                    this.focus_note(window, cx);
+                }
+                _ => {}
+            }
+            cx.notify();
+        })
+        .detach();
+        window.focus(&prompt.focus_handle(cx), cx);
+        self.palette = Some(prompt);
+        cx.notify();
+    }
+
+    /// Empty Trash (palette, the trash list, Settings → Files): asks, naming how many items go, then
+    /// deletes the trash of `folder` for good, with the histories and pending changes it kept.
+    pub(super) fn empty_trash(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = vault::trashed(&folder).len();
+        if count == 0 {
+            return self.say(
+                Tone::Info,
+                tr("The trash is empty", "La corbeille est vide"),
+                cx,
+            );
+        }
+        let label = format!(
+            "{} {}",
+            tr(
+                "Empty the trash? It cannot be undone:",
+                "Vider la corbeille ? C'est définitif :"
+            ),
+            vault::shown(&logic::trash::dir(&folder))
+        );
+        let yes = format!(
+            "{} {count} {}",
+            tr("Delete", "Supprimer"),
+            tr("items for good", "éléments pour toujours")
+        );
+        self.ask_destroy(
+            label,
+            yes,
+            window,
+            cx,
+            move |this, _, cx| match vault::empty_trash(&folder) {
+                Ok(n) => this.say(
+                    Tone::Done,
+                    format!(
+                        "{n} {}",
+                        tr(
+                            "items deleted from the trash",
+                            "éléments supprimés de la corbeille"
+                        )
+                    ),
+                    cx,
+                ),
+                Err(e) => this.say(
+                    Tone::Failed,
+                    format!(
+                        "{} : {}",
+                        tr(
+                            "The trash was not emptied",
+                            "La corbeille n'a pas été vidée"
+                        ),
+                        crate::lang::io_reason(&e)
+                    ),
+                    cx,
+                ),
+            },
+        );
+    }
+
+    /// Purge Revisions (palette, Settings → Files): asks, naming how many versions go, then deletes
+    /// every saved version of `folder`, and the histories of its trashed notes. The notes stay.
+    pub(super) fn purge_revisions(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = platform::revisions::count_versions(&folder.join(logic::revision::DIR))
+            .unwrap_or(0)
+            + platform::revisions::count_versions(&logic::trash::revision_bin(&folder))
+                .unwrap_or(0);
+        if count == 0 {
+            return self.say(
+                Tone::Info,
+                tr(
+                    "There are no saved versions",
+                    "Il n'y a aucune version enregistrée",
+                ),
+                cx,
+            );
+        }
+        let label = format!(
+            "{} {}",
+            tr(
+                "Purge the versions of every note? The notes stay, it cannot be undone:",
+                "Purger les versions de toutes les notes ? Les notes restent, c'est définitif :"
+            ),
+            vault::shown(&folder)
+        );
+        let yes = format!(
+            "{} {count} {}",
+            tr("Delete", "Supprimer"),
+            tr("versions for good", "versions pour toujours")
+        );
+        self.ask_destroy(
+            label,
+            yes,
+            window,
+            cx,
+            move |this, _, cx| match platform::revisions::purge(&folder) {
+                Ok(n) => {
+                    this.say(
+                        Tone::Done,
+                        format!("{n} {}", tr("versions deleted", "versions supprimées")),
+                        cx,
+                    );
+                    this.versions_moved(cx);
+                }
+                Err(e) => this.say(
+                    Tone::Failed,
+                    format!(
+                        "{} : {}",
+                        tr(
+                            "The versions were not purged",
+                            "Les versions n'ont pas été purgées"
+                        ),
+                        crate::lang::io_reason(&e)
+                    ),
+                    cx,
+                ),
+            },
+        );
+    }
+
+    /// Settings → Files: the folder of the scratch notes, chosen in a folder dialog. It is read when
+    /// Inkuno starts, so the notes already in the old folder stay there until then.
+    pub(super) fn choose_scratch_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(tr("Use this folder", "Choisir ce dossier").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                this.update_in(cx, |this, window, cx| {
+                    this.set_scratch_folder(dir.to_string_lossy().into_owned(), window, cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Saves the scratch folder setting (`""`: the default folder) and says when it takes effect.
+    pub(super) fn set_scratch_folder(
+        &mut self,
+        dir: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_prefs(window, cx, |p| p.scratch = dir);
+        self.say(
+            Tone::Info,
+            tr(
+                "The scratch folder changes the next time Inkuno starts",
+                "Le dossier des brouillons change au prochain lancement d'Inkuno",
+            ),
+            cx,
+        );
+    }
+
+    /// Vault trash: the list of what it holds, its first row empties it (after a confirmation); Enter
+    /// on an item puts it back at the vault root, where the file watcher finds it.
     pub(super) fn open_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.vault.clone() else {
             return;
@@ -526,14 +743,18 @@ impl Shell {
                 cx,
             );
         }
-        let names = found
-            .iter()
-            .map(|p| {
+        let empty = format!(
+            "{} ({})",
+            tr("Empty the trash…", "Vider la corbeille…"),
+            found.len()
+        );
+        let names = std::iter::once(empty)
+            .chain(found.iter().map(|p| {
                 p.file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned()
-            })
+            }))
             .collect();
         let theme = self.theme;
         let palette = cx.new(|cx| {
@@ -549,10 +770,14 @@ impl Shell {
             if matches!(event, PaletteEvent::Preview(_)) {
                 return;
             }
-            let chosen = palette
-                .read(cx)
-                .chosen()
-                .and_then(|i| found.get(i))
+            let picked = palette.read(cx).chosen();
+            if picked == Some(0) && matches!(event, PaletteEvent::Submit(_)) {
+                this.palette = None;
+                this.empty_trash(root.clone(), window, cx);
+                return;
+            }
+            let chosen = picked
+                .and_then(|i| found.get(i.wrapping_sub(1)))
                 .filter(|_| matches!(event, PaletteEvent::Submit(_)));
             match chosen.map(|path| vault::restore(&root, path)) {
                 Some(Ok(to)) => {
