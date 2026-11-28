@@ -12,7 +12,8 @@ use resvg::{tiny_skia, usvg};
 use usvg::roxmltree::{self, Node};
 
 /// Extra font data drawn before the system fonts: the desktop registers its bundled faces here
-/// (`inkuno-ui` calls `register_fonts` at startup); the iPhone core draws with the system fonts.
+/// (`inkuno-ui` calls `register_fonts` at startup, from `init_fonts`); the iPhone core draws with
+/// the system fonts. Tests load the same bundled files directly (see `TEST_FONT_FILES`).
 static EXTRA_FONTS: std::sync::LazyLock<std::sync::Mutex<Vec<Vec<u8>>>> =
     std::sync::LazyLock::new(Default::default);
 /// The generic families, as `set_sans_serif_family` takes them: the desktop's faces by default.
@@ -34,6 +35,28 @@ pub const MAX_SIDE: f32 = 8192.;
 /// Maximum number of pixels of an image: 16 million, i.e. 64 MB in memory.
 pub const MAX_PIXELS: f32 = 16e6;
 
+/// The app's bundled faces, read from the same files the desktop ships (`inkuno-ui`
+/// `assets/fonts/`): tests draw with them, as the app does once it has called `register_fonts`.
+/// Without them the test database holds only the system's, and where the runner has no such
+/// face (Linux CI: no Helvetica) the metrics — and the line wrapping — differ from macOS.
+#[cfg(test)]
+const TEST_FONT_FILES: [&[u8]; 14] = [
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-Regular.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-Italic.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-Bold.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-BoldItalic.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-Medium.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-MediumItalic.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-SemiBold.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/Inter-SemiBoldItalic.otf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono[wght].ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-Italic[wght].ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-BoldItalic.ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/IBMPlexSerif-SemiBold.ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/IBMPlexSerif-SemiBoldItalic.ttf"),
+];
+
 /// System fonts and the app's; a missing font (Helvetica, Arial on
 /// Linux…) is replaced by the app's text font, never by whichever comes first.
 pub fn fonts() -> Arc<usvg::fontdb::Database> {
@@ -46,6 +69,27 @@ pub fn fonts() -> Arc<usvg::fontdb::Database> {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .for_each(|data| db.load_font_data(data.clone()));
+        // Tests draw with the same bundled faces as the app (see `TEST_FONT_FILES`): without
+        // them the database would hold only the system's here, and the metrics would depend on
+        // which faces the runner happens to have installed.
+        #[cfg(test)]
+        if EXTRA_FONTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+        {
+            TEST_FONT_FILES
+                .iter()
+                .for_each(|data| db.load_font_data(data.to_vec()));
+        }
+        // Tests only: `INKUNO_FIGURES_NO_SYSTEM_FONTS` skips the system faces, so the tests
+        // draw with the bundled faces only, as on a runner with none installed (Linux CI).
+        // Release builds always load the system faces.
+        #[cfg(test)]
+        if std::env::var("INKUNO_FIGURES_NO_SYSTEM_FONTS").is_err() {
+            load_system_fonts(&mut db);
+        }
+        #[cfg(not(test))]
         load_system_fonts(&mut db);
         let families = FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
         db.set_sans_serif_family(&families.0);
