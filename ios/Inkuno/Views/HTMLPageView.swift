@@ -149,11 +149,13 @@ struct HTMLPageView: View {
         }
     }
 
-    /// A file link inside the page's own folder: another page moves this view, a note pushes.
+    /// A file link inside the page's own folder: another page moves this view, anything else pushes.
     private func openVaultFile(_ file: URL) {
         switch file.pathExtension.lowercased() {
         case "html", "htm":
             currentURL = file
+        case let ext where VaultEntry.imageExtensions.contains(ext):
+            path.append(.image(file))
         default:
             path.append(.note(file))
         }

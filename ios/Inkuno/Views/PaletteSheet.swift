@@ -20,6 +20,8 @@ struct PaletteSheet: View {
 
     @State private var query = ""
     @State private var notes: [VaultEntry] = []
+    /// The vault's images, for quick-open by name (never indexed, so never in text matches).
+    @State private var media: [VaultEntry] = []
     /// The listed notes by their vault-relative path, to pair a search hit with its row.
     @State private var entriesByPath: [String: VaultEntry] = [:]
     @State private var error: String?
@@ -68,6 +70,13 @@ struct PaletteSheet: View {
         !needle.isEmpty && !notes.contains { $0.title.lowercased() == needle.lowercased() }
     }
 
+    /// Images whose file name holds the query, for quick-open.
+    private var mediaHits: [VaultEntry] {
+        guard !isCommandMode, !needle.isEmpty else { return [] }
+        return media.filter { $0.title.localizedStandardContains(needle) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     private var commands: [PaletteCommand] {
         PaletteCommand.all(
             for: currentNote,
@@ -105,10 +114,13 @@ struct PaletteSheet: View {
                         }
                     }
                 } else {
-                    if !nameHits.isEmpty || showCreateRow {
+                    if !nameHits.isEmpty || !mediaHits.isEmpty || showCreateRow {
                         Section {
                             ForEach(nameHits) { entry in
                                 noteButton(entry)
+                            }
+                            ForEach(mediaHits) { entry in
+                                mediaButton(entry)
                             }
                             if showCreateRow {
                                 Button("Create «\(needle)»") { create() }
@@ -116,7 +128,7 @@ struct PaletteSheet: View {
                         } header: {
                             InkSectionTitle("Names")
                         } footer: {
-                            if nameHits.isEmpty, contentHits.isEmpty {
+                            if nameHits.isEmpty, contentHits.isEmpty, mediaHits.isEmpty {
                                 Text("No matches")
                             }
                         }
@@ -130,7 +142,7 @@ struct PaletteSheet: View {
                             InkSectionTitle("Content")
                         }
                     }
-                    if nameHits.isEmpty, contentHits.isEmpty, !showCreateRow {
+                    if nameHits.isEmpty, contentHits.isEmpty, mediaHits.isEmpty, !showCreateRow {
                         Section {
                             Text("No matches")
                                 .font(InkType.body)
@@ -210,12 +222,35 @@ struct PaletteSheet: View {
         }
     }
 
+    /// Quick-open for an image: each file type opens in its own screen.
+    private func mediaButton(_ entry: VaultEntry) -> some View {
+        Button {
+            onOpen(.image(entry.url))
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "photo")
+                    .frame(width: InkMetrics.markerIconSize)
+                    .foregroundStyle(InkColor.icon)
+                Text(entry.title)
+                    .font(InkType.rowTitle)
+                    .foregroundStyle(InkColor.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(InkFormat.age(entry.modified))
+                    .font(InkType.caption)
+                    .foregroundStyle(InkColor.faint)
+            }
+            .frame(minHeight: InkMetrics.rowMinHeight)
+        }
+    }
+
     // MARK: Data
 
     private func reload() {
         pendingCount = currentNote.map { vault.pendingCount(for: $0) } ?? 0
         do {
             notes = try vault.allNotes()
+            media = try vault.allImages()
             entriesByPath = Dictionary(uniqueKeysWithValues: notes.compactMap { entry in
                 vault.relativePath(of: entry.url).map { ($0, entry) }
             })

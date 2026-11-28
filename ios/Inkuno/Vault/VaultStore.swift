@@ -147,7 +147,7 @@ final class VaultStore {
 
     // MARK: Listing
 
-    /// Folders first, then notes and pages. Hidden entries (`.trash`, `.DS_Store`) are skipped; other files are ignored.
+    /// Folders first, then notes, pages and images. Hidden entries (`.trash`, `.DS_Store`) are skipped; other files are ignored.
     func entries(in folder: URL) throws -> [VaultEntry] {
         try coordinateRead(folder) { try Self.scan($0) }
     }
@@ -164,7 +164,7 @@ final class VaultStore {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
                 case .note, .cloudPlaceholder: notes.append(entry)
-                case .page: break
+                case .page, .image: break
                 }
             }
         }
@@ -181,11 +181,29 @@ final class VaultStore {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
                 case .page: pages.append(entry)
-                case .note, .cloudPlaceholder: break
+                case .note, .cloudPlaceholder, .image: break
                 }
             }
         }
         return pages
+    }
+
+    /// Every image under the vault, found recursively. Used by the tree, the viewer and the palette's
+    /// quick-open; never indexed, so the search index never sees binary data.
+    func allImages() throws -> [VaultEntry] {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        var images: [VaultEntry] = []
+        var pending = [root]
+        while let folder = pending.popLast() {
+            for entry in try entries(in: folder) {
+                switch entry.kind {
+                case .folder: pending.append(entry.url)
+                case .image: images.append(entry)
+                case .note, .cloudPlaceholder, .page: break
+                }
+            }
+        }
+        return images
     }
 
     /// The first `limit` bytes of a page, for its `<title>` (app-ui §25: the first 16 KB of the file).
@@ -402,9 +420,11 @@ final class VaultStore {
         for item in items {
             let name = item.lastPathComponent
             if let realName = placeholderRealName(name) {
-                // An iCloud placeholder for a note or page: `.Name.md.icloud` stands for `Name.md`.
+                // An iCloud placeholder for a note, page or image: `.Name.md.icloud` stands for `Name.md`.
                 let lowered = realName.lowercased()
-                guard lowered.hasSuffix(".md") || lowered.hasSuffix(".html") || lowered.hasSuffix(".htm") else { continue }
+                guard lowered.hasSuffix(".md") || lowered.hasSuffix(".html") || lowered.hasSuffix(".htm")
+                    || VaultEntry.imageExtensions.contains(where: { lowered.hasSuffix("." + $0) })
+                else { continue }
                 let real = folder.appendingPathComponent(realName)
                 let modified = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                 notes.append(VaultEntry(url: real, kind: .cloudPlaceholder, modified: modified))
@@ -415,10 +435,19 @@ final class VaultStore {
             if values.isDirectory == true {
                 folders.append(VaultEntry(url: item, kind: .folder, modified: values.contentModificationDate))
             } else {
-                // Notes and HTML pages list; other files are ignored. A page is named by its
+                // Notes, HTML pages and images list; other files are ignored. A page is named by its
                 // `<title>` (see `HTMLTitle`), a conflict copy shows a warning dot (see `TreeView`).
                 let ext = item.pathExtension.lowercased()
-                let kind: VaultEntry.Kind? = ext == "md" ? .note : (ext == "html" || ext == "htm" ? .page : nil)
+                let kind: VaultEntry.Kind?
+                if ext == "md" {
+                    kind = .note
+                } else if ext == "html" || ext == "htm" {
+                    kind = .page
+                } else if VaultEntry.imageExtensions.contains(ext) {
+                    kind = .image
+                } else {
+                    kind = nil
+                }
                 guard let kind else { continue }
                 let notDownloaded = values.isUbiquitousItem == true
                     && values.ubiquitousItemDownloadingStatus == .notDownloaded

@@ -60,6 +60,12 @@ struct TreeView: View {
                             } label: {
                                 pageRow(entry)
                             }
+                        } else if entry.kind == .image {
+                            // An image named like a conflict copy still opens as an image: binary
+                            // data is never merged as text.
+                            NavigationLink(value: Route.image(entry.url)) {
+                                imageRow(entry)
+                            }
                         } else if entry.isConflictCopy {
                             NavigationLink {
                                 ConflictSheet(conflictURL: entry.url, path: $path, notice: $notice)
@@ -286,6 +292,24 @@ struct TreeView: View {
             Text("HTML")
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
+            Spacer(minLength: 8)
+            Text(InkFormat.age(entry.modified))
+                .font(InkType.caption)
+                .foregroundStyle(InkColor.faint)
+        }
+        .frame(minHeight: InkMetrics.rowMinHeight)
+    }
+
+    /// An image row: an image icon, the file name and the age.
+    private func imageRow(_ entry: VaultEntry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "photo")
+                .frame(width: InkMetrics.markerIconSize)
+                .foregroundStyle(InkColor.icon)
+            Text(entry.title)
+                .font(InkType.rowTitle)
+                .foregroundStyle(InkColor.ink)
+                .lineLimit(1)
             Spacer(minLength: 8)
             Text(InkFormat.age(entry.modified))
                 .font(InkType.caption)
