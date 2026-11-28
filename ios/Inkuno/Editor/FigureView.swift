@@ -1,0 +1,192 @@
+import UIKit
+
+/// A figure drawn under its block (or in its line): the rendered image with a magnifier, or the error
+/// with Show source. Taps go to the editor (reveal the source, open fullscreen); the view never edits text.
+final class FigureView: UIView {
+    /// A tap on the figure itself (not a button): reveal its source.
+    var onTap: (() -> Void)?
+    /// A tap on the magnifier: open the fullscreen viewer.
+    var onMagnify: (() -> Void)?
+    /// A tap on Show source: reveal the source of an unreadable figure.
+    var onShowSource: (() -> Void)?
+
+    /// The side of the magnifier button: a 44 pt hit area, as the prototype.
+    static let magnifierSize: CGFloat = 44
+    /// The height of the Show source button: a 44 pt hit area, as the prototype.
+    static let showSourceHeight: CGFloat = 44
+
+    private let scrollView = UIScrollView()
+    private let imageView = UIImageView()
+    private let fade = CAGradientLayer()
+    private let indicator = UIView()
+    private let thumb = UIView()
+    private let captionLabel = UILabel()
+    private let magnifier = UIButton(type: .system)
+    private let errorLabel = UILabel()
+    private let showSource = UIButton(type: .system)
+
+    private var contentWidth: CGFloat = 0
+    /// An inline formula draws tight in its line: no gaps, no caption, no magnifier.
+    var tight = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.delegate = self
+        addSubview(scrollView)
+        scrollView.addSubview(imageView)
+        imageView.isAccessibilityElement = true
+        imageView.contentMode = .scaleAspectFit
+        captionLabel.font = .systemFont(ofSize: 13)
+        captionLabel.text = "Preview"
+        captionLabel.isHidden = true
+        addSubview(captionLabel)
+        magnifier.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+        magnifier.accessibilityLabel = "View full screen"
+        magnifier.addTarget(self, action: #selector(magnify), for: .touchUpInside)
+        magnifier.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.9)
+        magnifier.layer.cornerRadius = Self.magnifierSize / 2
+        magnifier.clipsToBounds = true
+        addSubview(magnifier)
+        errorLabel.font = .systemFont(ofSize: 14)
+        errorLabel.textColor = .secondaryLabel
+        errorLabel.isHidden = true
+        addSubview(errorLabel)
+        showSource.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        showSource.addTarget(self, action: #selector(showSourceTapped), for: .touchUpInside)
+        showSource.isHidden = true
+        addSubview(showSource)
+        indicator.backgroundColor = UIColor.tertiaryLabel
+        indicator.layer.cornerRadius = 1
+        indicator.isHidden = true
+        addSubview(indicator)
+        indicator.addSubview(thumb)
+        thumb.backgroundColor = UIColor.secondaryLabel
+        thumb.layer.cornerRadius = 1
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        addGestureRecognizer(tap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Shows `placed` in `columnWidth` points: the image (scrolling with a right fade when wider), or the
+    /// error with Show source (hidden on the caret, where the source already shows).
+    func configure(placed: PlacedFigure, columnWidth: CGFloat) {
+        imageView.accessibilityLabel = placed.figure.source
+        errorLabel.accessibilityLabel = placed.figure.source
+        captionLabel.isHidden = tight || !placed.live
+        magnifier.isHidden = tight
+        scrollView.isHidden = true
+        imageView.isHidden = true
+        magnifier.isHidden = true
+        errorLabel.isHidden = true
+        showSource.isHidden = true
+        indicator.isHidden = true
+        switch placed.entry {
+        case .ready(let image, _):
+            scrollView.isHidden = false
+            imageView.isHidden = false
+            magnifier.isHidden = tight
+            imageView.image = image
+            contentWidth = placed.displaySize.width
+            scrollView.contentSize = CGSize(width: placed.displaySize.width, height: placed.displaySize.height)
+            errorLabel.text = nil
+        case .failed:
+            errorLabel.isHidden = false
+            errorLabel.text = placed.figure.kind.unreadable
+            // On the caret the error drops its duplicate Show source (the source already shows above it).
+            showSource.isHidden = placed.live
+            showSource.setTitle("Show source", for: .normal)
+        case .loading:
+            break
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        var top: CGFloat = tight ? 0 : FigureLayout.gap
+        if !captionLabel.isHidden {
+            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width, height: FigureLayout.captionHeight)
+            top += FigureLayout.captionHeight
+        }
+        if !scrollView.isHidden {
+            let imageHeight = max(0, bounds.height - top - FigureLayout.gap - (indicator.isHidden ? 0 : 6))
+            scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
+            if contentWidth > scrollView.bounds.width + 1 {
+                indicator.isHidden = false
+                imageView.frame = CGRect(x: 0, y: 0, width: contentWidth, height: imageHeight)
+            } else {
+                imageView.frame = CGRect(
+                    x: max(0, (scrollView.bounds.width - contentWidth) / 2), y: 0,
+                    width: min(contentWidth, scrollView.bounds.width), height: imageHeight
+                )
+            }
+            indicator.frame = CGRect(x: 0, y: scrollView.frame.maxY + 4, width: bounds.width, height: 2)
+            updateFade()
+        }
+        if !errorLabel.isHidden {
+            errorLabel.sizeToFit()
+            errorLabel.frame = CGRect(
+                x: 0, y: top, width: showSource.isHidden ? bounds.width : bounds.width - 140,
+                height: FigureLayout.errorHeight
+            )
+            if !showSource.isHidden {
+                showSource.frame = CGRect(
+                    x: bounds.width - 132, y: top, width: 132, height: Self.showSourceHeight
+                )
+            }
+        }
+        magnifier.frame = CGRect(
+            x: bounds.width - Self.magnifierSize, y: 0,
+            width: Self.magnifierSize, height: Self.magnifierSize
+        )
+    }
+
+    @objc private func tapped() {
+        onTap?()
+    }
+
+    @objc private func magnify() {
+        onMagnify?()
+    }
+
+    @objc private func showSourceTapped() {
+        onShowSource?()
+    }
+}
+
+extension FigureView: UIScrollViewDelegate {
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateFade()
+    }
+
+    /// The right fade while more content sits to the right, and the position thumb under it.
+    private func updateFade() {
+        let overflow = contentWidth - scrollView.bounds.width
+        guard overflow > 1 else {
+            scrollView.layer.mask = nil
+            indicator.isHidden = true
+            return
+        }
+        let moreRight = scrollView.contentOffset.x + scrollView.bounds.width < contentWidth - 2
+        if moreRight {
+            fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            fade.locations = [0, 0.85, 1]
+            fade.frame = scrollView.bounds
+            scrollView.layer.mask = fade
+        } else {
+            scrollView.layer.mask = nil
+        }
+        indicator.isHidden = false
+        let width = scrollView.bounds.width
+        thumb.frame = CGRect(
+            x: width * scrollView.contentOffset.x / contentWidth,
+            y: 0, width: width * width / contentWidth, height: 2
+        )
+    }
+}
