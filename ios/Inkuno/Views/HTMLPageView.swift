@@ -33,8 +33,11 @@ struct HTMLPageView: View {
         _currentURL = State(initialValue: url)
     }
 
+    /// The compiled network-blocking rules, loaded once per page (see `PageContentRules`).
+    @State private var contentRules: WKContentRuleList?
+
     var body: some View {
-        PageWebView(url: currentURL, root: url.deletingLastPathComponent(), webView: $webView, onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 })
+        PageWebView(url: currentURL, root: url.deletingLastPathComponent(), contentRules: contentRules, webView: $webView, onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 })
             .background(Color.white)
             .navigationTitle(title.isEmpty ? currentURL.deletingPathExtension().lastPathComponent : title)
             .navigationBarTitleDisplayMode(.inline)
@@ -67,6 +70,12 @@ struct HTMLPageView: View {
                 }
             }
             .task(id: currentURL) { title = HTMLTitle.displayTitle(for: currentURL, vault: vault) }
+            .task {
+                // Compiled once: compiling the same identifier again returns the cached list.
+                if contentRules == nil {
+                    contentRules = await PageContentRules.compiled()
+                }
+            }
             .sheet(isPresented: $showBacklinks) {
                 backlinksSheet
                     .presentationDetents([.medium])
@@ -169,11 +178,40 @@ struct HTMLPageView: View {
 /// The WKWebView that shows the page: `loadFileURL` with read access to the page's own folder, so
 /// a page reaches its own files and nothing else. JavaScript runs (pages draw their own charts); the
 /// network stays closed by the page's CSP, and the navigation policy below stops outside links.
+/// The network block for vault pages: a content rule list stopping every `http`/`https`
+/// subresource load (images, scripts, styles, fonts, media). The page itself is `file://`, so its
+/// own loads never match; main-frame navigations are not a listed resource type, so an outside
+/// link still reaches the navigation policy below and asks before Safari. Vault-relative files keep
+/// loading, so a page's own images and scripts work with no network.
+enum PageContentRules {
+    /// The store identifier: compiling twice returns the cached list.
+    static let identifier = "inkuno.block-network"
+
+    /// Blocks `http`/`https` loads of every subresource type (`document` and `popup` excluded).
+    static let json = """
+    [{"trigger": {"url-filter": "^https?://", "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media"]}, "action": {"type": "block"}}]
+    """
+
+    /// Compiles the rules, or nil when the store fails (the page still opens; its CSP and the
+    /// navigation policy below keep the network closed).
+    static func compiled() async -> WKContentRuleList? {
+        await withCheckedContinuation { continuation in
+            WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: identifier, encodedContentRuleList: json
+            ) { list, _ in
+                continuation.resume(returning: list)
+            }
+        }
+    }
+}
+
 private struct PageWebView: UIViewRepresentable {
     /// The file on screen.
     let url: URL
     /// The folder the page is served from (the file it opened with): links may not climb out of it.
     let root: URL
+    /// The compiled network block, added once (see `PageContentRules`).
+    let contentRules: WKContentRuleList?
     @Binding var webView: WKWebView?
     var onVaultFile: (URL) -> Void
     var onExternal: (URL) -> Void
@@ -198,6 +236,13 @@ private struct PageWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        // The network block lands after the first paint (it compiles off the main thread): adding
+        // it then reloading once keeps every subresource closed from the start.
+        if let contentRules, !context.coordinator.rulesApplied {
+            context.coordinator.rulesApplied = true
+            view.configuration.userContentController.add(contentRules)
+            view.reload()
+        }
         // Same-folder page links move within this view (no router change).
         if context.coordinator.loaded != url {
             context.coordinator.loaded = url
@@ -208,6 +253,8 @@ private struct PageWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         let parent: PageWebView
         var loaded: URL?
+        /// Whether the network block is in the page's content controller.
+        var rulesApplied = false
 
         init(parent: PageWebView) {
             self.parent = parent
