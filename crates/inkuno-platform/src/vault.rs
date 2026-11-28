@@ -430,10 +430,7 @@ fn reread_for(
 /// Built once, when the watch starts: the event callback must not touch the disk.
 fn history_folders(root: &Path) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
-    for folder in [
-        root.join(revision::VAULT_DIR),
-        scratch::dir().join(revision::SCRATCH_DIR),
-    ] {
+    for folder in [root.join(revision::DIR), scratch::dir().join(revision::DIR)] {
         for spelling in [real(&folder), folder] {
             if !folders.contains(&spelling) {
                 folders.push(spelling);
@@ -719,15 +716,77 @@ pub fn rename_note(vault: Option<&Path>, path: &Path, name: &str) -> io::Result<
     Ok(to)
 }
 
-/// Moves the note or folder to the vault's trash: the hidden folder
-/// `.trash`, which the index ignores. Nothing is destroyed.
+/// Moves the note or folder to the vault's trash: `.inkuno/trash`, which the index ignores. Nothing is
+/// destroyed. The layout is settled first (`migrate_folder`), so an older trash is not mistaken for it.
 pub fn trash(root: &Path, path: &Path) -> io::Result<PathBuf> {
-    let bin = root.join(".trash");
-    fs::create_dir_all(&bin)?;
+    migrate_folder(root, false)?;
+    // The revision bin comes with the trash: making it makes both folders, so the layout stays whole.
+    fs::create_dir_all(trash::revision_bin(root))?;
+    let bin = trash::dir(root);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let free = bin.join(trash::name(&name, |c| bin.join(c).exists()));
     fs::rename(path, &free)?;
     Ok(free)
+}
+
+/// Brings the layout of the folder at `root` up to date: the trash of an older version (`.trash`, and
+/// the revision bin that was `.inkuno/trash`) and, for the scratch folder (`scratch`), its `.revisions`
+/// (the histories, and the bin in `.revisions/.trash`) are moved to their places under `.inkuno`. Each
+/// entry moves under its name, numbered when taken: nothing is overwritten. Running it again finds
+/// nothing to move. Its marker is the bin's own `.revisions` folder, which every trash created by this
+/// version has.
+pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
+    let trash_dir = trash::dir(root);
+    let bin = trash::revision_bin(root);
+    // The revision bin of an older layout sat at `.inkuno/trash`, where the notes' trash is now: it is
+    // set aside, then made the `.revisions` folder of the new trash (the set-aside name is kept if the
+    // move is interrupted, and the next run finishes it).
+    let aside = root.join(MOVING);
+    if !aside.exists() && trash_dir.is_dir() && !bin.exists() {
+        fs::rename(&trash_dir, &aside)?;
+    }
+    if aside.is_dir() {
+        fs::create_dir_all(&trash_dir)?;
+        fs::rename(&aside, &bin)?;
+    }
+    if scratch {
+        let legacy = root.join(revision::LEGACY_SCRATCH_DIR);
+        if legacy.is_dir() {
+            let legacy_bin = legacy.join(trash::LEGACY_DIR);
+            if legacy_bin.is_dir() {
+                move_entries(&legacy_bin, &bin, None)?;
+                let _ = fs::remove_dir(&legacy_bin);
+            }
+            move_entries(&legacy, &root.join(revision::DIR), Some(trash::LEGACY_DIR))?;
+            let _ = fs::remove_dir(&legacy);
+        }
+    }
+    let notes = root.join(trash::LEGACY_DIR);
+    if notes.is_dir() {
+        move_entries(&notes, &trash_dir, None)?;
+        let _ = fs::remove_dir(&notes);
+    }
+    Ok(())
+}
+
+/// The set-aside name of the older revision bin while `migrate_folder` moves it.
+const MOVING: &str = ".inkuno/trash-moving";
+
+/// Moves every entry of `from` into `to`, each under its name, numbered when taken. `skip` names one
+/// entry that stays where it is.
+fn move_entries(from: &Path, to: &Path, skip: Option<&str>) -> io::Result<()> {
+    for entry in fs::read_dir(from)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if skip == Some(name.as_str()) {
+            continue;
+        }
+        fs::create_dir_all(to)?;
+        let free = to.join(trash::name(&name, |c| {
+            fs::symlink_metadata(to.join(c)).is_ok()
+        }));
+        fs::rename(entry.path(), free)?;
+    }
+    Ok(())
 }
 
 /// Vault file that keeps the icons: one `icon<tab>path` line per item,
@@ -984,12 +1043,15 @@ fn tar_header(
     out.write_all(&block)
 }
 
-/// Contents of the vault's trash, most recently modified first.
+/// Contents of the vault's trash, most recently modified first. The revision bin is not an item.
 pub fn trashed(root: &Path) -> Vec<PathBuf> {
-    let entries = fs::read_dir(root.join(".trash"))
+    // A folder that cannot be settled is listed as it is: a failure is reported by the next trash.
+    let _ = migrate_folder(root, false);
+    let entries = fs::read_dir(trash::dir(root))
         .into_iter()
         .flatten()
-        .flatten();
+        .flatten()
+        .filter(|e| trash::is_item(&e.file_name().to_string_lossy()));
     let mut found: Vec<(SystemTime, PathBuf)> = entries
         .map(|e| {
             (
@@ -1002,6 +1064,38 @@ pub fn trashed(root: &Path) -> Vec<PathBuf> {
         .collect();
     found.sort_by(|a, b| b.cmp(a));
     found.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Empty Trash: deletes for good every note and folder in the trash of `root`, with what it kept beside
+/// it: its revision history in the revision bin, its pending changes in `.inkuno/pending-trash` and its
+/// origin record. Returns how many items went. This and Purge Revisions (`revisions::purge`) are the
+/// only gestures that delete a folder's files: the caller asks first, naming the count. An item that
+/// cannot be removed stops the emptying; the items after it stay in the trash.
+pub fn empty_trash(root: &Path) -> io::Result<usize> {
+    migrate_folder(root, false)?;
+    let items = trashed(root);
+    for item in &items {
+        let Some(name) = item.file_name() else {
+            continue;
+        };
+        remove_entry(item)?;
+        remove_entry(&trash::revision_bin(root).join(name))?;
+        sidecar::purge_trashed(&revisions::Home::Vault(root.to_path_buf()), name)?;
+        let record = format!("{}.txt", name.to_string_lossy());
+        remove_entry(&root.join(".inkuno").join("trash-origin").join(record))?;
+    }
+    Ok(items.len())
+}
+
+/// Removes a file, a link or a folder with its contents (a link is removed, not followed); a path that
+/// is not there is not an error.
+pub fn remove_entry(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Takes `path` out of the trash and puts it back at the vault root (the trash does not keep
@@ -1479,11 +1573,11 @@ mod tests {
         fs::write(&c, "autre").unwrap();
         trash(&root, &c).unwrap();
         assert_eq!(
-            fs::read_to_string(root.join(".trash/C.md")).unwrap(),
+            fs::read_to_string(root.join(".inkuno/trash/C.md")).unwrap(),
             "# A\n"
         );
         assert_eq!(
-            fs::read_to_string(root.join(".trash/2 C.md")).unwrap(),
+            fs::read_to_string(root.join(".inkuno/trash/2 C.md")).unwrap(),
             "autre"
         );
         fs::write(root.join("vide/Photo.PNG"), "").unwrap();
@@ -1551,10 +1645,10 @@ mod tests {
     fn backs_up_the_vault() {
         let base = env::temp_dir().join(format!("inkuno-backup-{}", std::process::id()));
         let (root, out) = (base.join("Mon coffre"), base.join("sauvegardes"));
-        fs::create_dir_all(root.join(".trash")).unwrap();
+        fs::create_dir_all(root.join(".inkuno/trash")).unwrap();
         fs::create_dir_all(&out).unwrap();
         fs::write(root.join("A.md"), "# A\n").unwrap();
-        fs::write(root.join(".trash/Vieux.md"), "jeté").unwrap();
+        fs::write(root.join(".inkuno/trash/Vieux.md"), "jeté").unwrap();
         fs::write(root.join("abz文cd.md"), "# abz文cd\n").unwrap();
         let first = backup(&root, &out, "2026-10-09").unwrap();
         assert_eq!(first, out.join("Mon coffre 2026-10-09.tar.gz"));
@@ -1572,15 +1666,15 @@ mod tests {
         let listed = String::from_utf8_lossy(&listed);
         assert!(
             listed.contains("Mon coffre/A.md")
-                && listed.contains("Mon coffre/.trash/Vieux.md")
+                && listed.contains("Mon coffre/.inkuno/trash/Vieux.md")
                 && listed.contains("jeté"),
             "{listed}"
         );
         // A name outside the ANSI code page goes in a pax header: Windows' `tar` crashed on it.
         assert!(listed.contains("path=Mon coffre/abz文cd.md\n"), "{listed}");
         // Inside the vault, the archive would contain itself: refused, nothing is written.
-        assert!(backup(&root, &root.join(".trash"), "2026-10-09").is_err());
-        assert_eq!(fs::read_dir(root.join(".trash")).unwrap().count(), 1);
+        assert!(backup(&root, &root.join(".inkuno/trash"), "2026-10-09").is_err());
+        assert_eq!(fs::read_dir(root.join(".inkuno/trash")).unwrap().count(), 1);
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1627,11 +1721,11 @@ mod tests {
         names.sort();
         assert_eq!(names, ["A", "Dossier"]);
         assert_eq!(
-            restore(&root, &root.join(".trash/A.md")).unwrap(),
+            restore(&root, &root.join(".inkuno/trash/A.md")).unwrap(),
             root.join("A 2.md")
         );
         assert_eq!(
-            restore(&root, &root.join(".trash/Dossier")).unwrap(),
+            restore(&root, &root.join(".inkuno/trash/Dossier")).unwrap(),
             root.join("Dossier")
         );
         assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "second");
@@ -1656,7 +1750,7 @@ mod tests {
         let created = EventKind::Create(CreateKind::File);
         assert!(matters(&roots, &event(created, "a.md")));
         assert!(matters(&roots, &event(created, "dossier/a.md")));
-        assert!(!matters(&roots, &event(created, ".trash/a.md")));
+        assert!(!matters(&roots, &event(created, ".inkuno/trash/a.md")));
 
         assert!(!matters(&roots, &event(created, ".git/objects/ab")));
         assert!(!matters(
@@ -1687,7 +1781,7 @@ mod tests {
         assert!(!reread_for(&watch_roots(root), &[], &history, &Ok(saved)));
         // A note, a hidden folder of another kind, and the vault's own bin: not revisions.
         assert!(!revisions_moved(&history, &Ok(event("Plan.md"))));
-        assert!(!revisions_moved(&history, &Ok(event(".trash/a.md"))));
+        assert!(!revisions_moved(&history, &Ok(event(".inkuno/trash/a.md"))));
         assert!(!revisions_moved(&history, &Ok(event(".inkuno/trash/a.md"))));
         // An error may have lost a revision: the list is marked stale.
         assert!(revisions_moved(
@@ -1706,17 +1800,17 @@ mod tests {
         let base = env::temp_dir().join(format!("inkuno-rev-link-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let vault = base.join("vault");
-        fs::create_dir_all(vault.join(revision::VAULT_DIR).join("Plan.md")).unwrap();
+        fs::create_dir_all(vault.join(revision::DIR).join("Plan.md")).unwrap();
         let link = base.join("link");
         std::os::unix::fs::symlink(&vault, &link).unwrap();
         let canonical = fs::canonicalize(&vault).unwrap();
         // Given as the link: the folder in both spellings, once each when they are the same.
         let history = history_folders(&link);
-        assert!(history.contains(&link.join(revision::VAULT_DIR)));
-        assert!(history.contains(&canonical.join(revision::VAULT_DIR)));
+        assert!(history.contains(&link.join(revision::DIR)));
+        assert!(history.contains(&canonical.join(revision::DIR)));
         let created = EventKind::Create(CreateKind::File);
-        let revision_event = Event::new(created)
-            .add_path(canonical.join(revision::VAULT_DIR).join("Plan.md/0002.md"));
+        let revision_event =
+            Event::new(created).add_path(canonical.join(revision::DIR).join("Plan.md/0002.md"));
         assert!(revisions_moved(&history, &Ok(revision_event.clone())));
         assert!(!reread_for(
             &watch_roots(&link),
@@ -2148,5 +2242,116 @@ mod tests {
             config_dir().join("inkuno/keybindings.json")
         );
         assert_eq!(themes_path(), config_dir().join("inkuno/themes.json"));
+    }
+    /// A folder of the test, empty, named after the test.
+    fn layout_dir(name: &str) -> PathBuf {
+        let root = env::temp_dir().join(format!("inkuno-layout-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn write_file(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn an_older_vault_moves_its_trash_and_its_revision_bin_into_the_layout() {
+        let root = layout_dir("vault");
+        // The older layout: notes in `.trash`, and the revision bin at `.inkuno/trash`.
+        write_file(&root.join(".trash/Old.md"), "old");
+        write_file(&root.join(".inkuno/trash/Old.md/0001.md"), "rev");
+        write_file(&root.join(".inkuno/revisions/Plan.md/0001.md"), "plan");
+        migrate_folder(&root, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/trash/Old.md")).unwrap(),
+            "old"
+        );
+        assert!(
+            root.join(".inkuno/trash/.revisions/Old.md/0001.md")
+                .is_file()
+        );
+        assert!(!root.join(".trash").exists());
+        assert!(!root.join(".inkuno/trash-moving").exists());
+        // A live history is where it was.
+        assert!(root.join(".inkuno/revisions/Plan.md/0001.md").is_file());
+        // Again: nothing left to move, nothing changes.
+        migrate_folder(&root, false).unwrap();
+        assert_eq!(trashed(&root).len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_migrated_item_never_replaces_one_already_in_the_trash() {
+        let root = layout_dir("taken");
+        write_file(&root.join(".inkuno/trash/.revisions/keep"), "");
+        write_file(&root.join(".inkuno/trash/Old.md"), "new");
+        write_file(&root.join(".trash/Old.md"), "old");
+        migrate_folder(&root, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/trash/Old.md")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/trash/2 Old.md")).unwrap(),
+            "old"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_older_scratch_folder_moves_its_histories_and_bin_into_the_layout() {
+        let root = layout_dir("scratch");
+        write_file(&root.join(".revisions/2026-11-14-103200.md/0001.md"), "one");
+        write_file(&root.join(".revisions/.trash/Gone.md/0001.md"), "bin");
+        write_file(&root.join(".trash/Gone.md"), "gone");
+        migrate_folder(&root, true).unwrap();
+        assert!(
+            root.join(".inkuno/revisions/2026-11-14-103200.md/0001.md")
+                .is_file()
+        );
+        assert!(
+            root.join(".inkuno/trash/.revisions/Gone.md/0001.md")
+                .is_file()
+        );
+        assert!(root.join(".inkuno/trash/Gone.md").is_file());
+        assert!(!root.join(".revisions").exists());
+        assert!(!root.join(".trash").exists());
+        // A vault folder keeps a hidden `.revisions` of its own: only a scratch folder has the old one.
+        let vault = layout_dir("vault-hidden");
+        write_file(&vault.join(".revisions/x"), "kept");
+        migrate_folder(&vault, false).unwrap();
+        assert!(vault.join(".revisions/x").is_file());
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(vault);
+    }
+
+    #[test]
+    fn empty_trash_deletes_the_trashed_items_with_their_bins_and_nothing_else() {
+        let root = layout_dir("empty");
+        write_file(&root.join("A.md"), "kept");
+        write_file(&root.join(".inkuno/revisions/Live.md/0001.md"), "live");
+        write_file(&root.join(".inkuno/revisions/Live.md/0002.md"), "live");
+        trash(&root, &root.join("A.md")).unwrap();
+        write_file(&root.join("Dossier/b.md"), "in a folder");
+        trash(&root, &root.join("Dossier")).unwrap();
+        write_file(&root.join("B.md"), "b");
+        trash(&root, &root.join("B.md")).unwrap();
+        // The bins of the trashed items: a history and a pending list, under their names.
+        write_file(&root.join(".inkuno/trash/.revisions/B.md/0001.md"), "b");
+        write_file(&root.join(".inkuno/pending-trash/B.md.json"), "[]");
+        write_file(&root.join(".inkuno/trash-origin/B.md.txt"), "\n1\n");
+        assert_eq!(trashed(&root).len(), 3);
+        assert_eq!(empty_trash(&root).unwrap(), 3);
+        assert!(trashed(&root).is_empty());
+        assert!(!root.join(".inkuno/trash/.revisions/B.md").exists());
+        assert!(!root.join(".inkuno/pending-trash/B.md.json").exists());
+        assert!(!root.join(".inkuno/trash-origin/B.md.txt").exists());
+        // The trash itself and the live histories stay.
+        assert!(trash::revision_bin(&root).is_dir());
+        assert!(root.join(".inkuno/revisions/Live.md/0002.md").is_file());
+        assert_eq!(empty_trash(&root).unwrap(), 0);
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -1,7 +1,8 @@
 //! Revisions on disk: the files of a note's history, saved, listed, read, and moved or trashed
 //! with the note. The format and the paths are in `logic::revision` (`inkuno-logic`). A vault's
-//! history lives in `<vault>/.inkuno/revisions/`, a scratch folder's in `<scratch>/.revisions/`;
-//! both are hidden from the tree, the search and the Scratch panel.
+//! history lives in `<vault>/.inkuno/revisions/`, a scratch folder's in `<scratch>/.inkuno/revisions/`
+//! (the same layout for both); the bin of the trashed notes' histories is `.inkuno/trash/.revisions`.
+//! All of it is hidden from the tree, the search and the Scratch panel.
 
 use std::{
     fs,
@@ -12,7 +13,10 @@ use std::{
 };
 
 use super::scratch;
-use inkuno_logic::revision::{self, Header, Revision};
+use inkuno_logic::{
+    revision::{self, Header, Revision},
+    trash,
+};
 
 /// Where a note lives, which decides where its history is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,16 +32,14 @@ impl Home {
     /// this home.
     pub fn folder(&self, note: &Path) -> Option<PathBuf> {
         match self {
-            Home::Vault(root) => revision::folder(root, revision::VAULT_DIR, note),
-            Home::Scratch(root) => revision::folder(root, revision::SCRATCH_DIR, note),
+            Home::Vault(root) | Home::Scratch(root) => revision::folder(root, note),
         }
     }
 
     /// The trash of this home's revisions: a deleted note's history waits here, not lost.
     pub fn bin(&self) -> PathBuf {
         match self {
-            Home::Vault(root) => revision::vault_bin(root),
-            Home::Scratch(root) => revision::scratch_bin(root),
+            Home::Vault(root) | Home::Scratch(root) => trash::revision_bin(root),
         }
     }
 }
@@ -339,15 +341,17 @@ pub fn read_header(file: &Path) -> io::Result<Header> {
 }
 
 /// Whether `path` lies in the app's history: a vault's revisions or their bin (`.inkuno/revisions`,
-/// `.inkuno/trash`), or the scratch folder's (`.revisions`, its bin included). That history is the
-/// app's own record: no file gesture moves, renames, copies or trashes what is in it.
+/// `.inkuno/trash/.revisions`), or the scratch folder's (the same two). That history is the app's own
+/// record: no file gesture moves, renames, copies or trashes what is in it.
 pub fn holds_history(path: &Path, vault: Option<&Path>) -> bool {
-    if path.starts_with(scratch::dir().join(revision::SCRATCH_DIR)) {
+    let scratch = scratch::dir();
+    if path.starts_with(scratch.join(revision::DIR))
+        || path.starts_with(trash::revision_bin(&scratch))
+    {
         return true;
     }
     vault.is_some_and(|root| {
-        path.starts_with(root.join(revision::VAULT_DIR))
-            || path.starts_with(revision::vault_bin(root))
+        path.starts_with(root.join(revision::DIR)) || path.starts_with(trash::revision_bin(root))
     })
 }
 
@@ -485,6 +489,63 @@ fn restore_history(vault: Option<&Path>, trashed: &Path, to: &Path) -> io::Resul
         fs::create_dir_all(parent)?;
     }
     fs::rename(&src, &dst)
+}
+
+/// Clear history: deletes every saved version of `note` (its folder of revisions, with the folders
+/// under it), and returns how many versions went. The history of a trashed copy of the note is not
+/// touched. With Purge Revisions (`purge`) and Empty Trash, one of the gestures that delete a folder's
+/// files: the caller asks first, naming the count.
+pub fn clear(home: &Home, note: &Path) -> io::Result<usize> {
+    let Some(folder) = home.folder(note) else {
+        return Ok(0);
+    };
+    let count = count_versions(&folder)?;
+    super::vault::remove_entry(&folder)?;
+    Ok(count)
+}
+
+/// Purge Revisions: deletes every saved version of the folder at `root` (`.inkuno/revisions`) and the
+/// bin of the trashed notes' histories (`.inkuno/trash/.revisions`), and returns how many versions went.
+/// The notes and the trash itself are untouched. The caller asks first, naming the count.
+pub fn purge(root: &Path) -> io::Result<usize> {
+    let folder = root.join(revision::DIR);
+    let bin = trash::revision_bin(root);
+    let count = count_versions(&folder)? + count_versions(&bin)?;
+    super::vault::remove_entry(&folder)?;
+    // The bin's folder stays: it is what marks the trash as made by this layout (`vault::migrate_folder`).
+    for entry in read_entries(&bin)? {
+        super::vault::remove_entry(&entry)?;
+    }
+    Ok(count)
+}
+
+/// The paths in `dir` (none when it does not exist).
+fn read_entries(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => Ok(entries.flatten().map(|e| e.path()).collect()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// How many revision files are under `dir`, at any depth (none when it does not exist). A link is not
+/// followed.
+pub fn count_versions(dir: &Path) -> io::Result<usize> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let mut count = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            count += count_versions(&entry.path())?;
+        } else if revision::number_of(&name).is_some() {
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 /// Copies a folder tree (the history: files, and one folder per note).
@@ -774,10 +835,10 @@ mod tests {
         fs::write(&note, "idée\n").unwrap();
         save(&home, &note, "ana", None, "idée\n", 0).unwrap();
         assert!(
-            root.join(".revisions/2026-11-14-103200.md/0001.md")
+            root.join(".inkuno/revisions/2026-11-14-103200.md/0001.md")
                 .exists()
         );
-        // The Scratch panel lists the notes of the folder, never its `.revisions` or `.trash`.
+        // The Scratch panel lists the notes of the folder, never its the revisions or the trash.
         assert_eq!(scratch::list(), vec![note]);
         let _ = fs::remove_dir_all(root);
     }
@@ -797,11 +858,11 @@ mod tests {
         assert!(move_along(Some(&root), &old, &new).is_err());
         assert_eq!(all(&home, &old).unwrap().len(), 1);
         // Trashing the note moves its history to the vault's trash under the trashed name.
-        let trashed = root.join(".trash/Idea.md");
+        let trashed = root.join(".inkuno/trash/Idea.md");
         trash_along(Some(&root), &new, &trashed).unwrap();
         assert!(!root.join(".inkuno/revisions/Idea.md").exists());
         assert_eq!(
-            fs::read_dir(root.join(".inkuno/trash/Idea.md"))
+            fs::read_dir(root.join(".inkuno/trash/.revisions/Idea.md"))
                 .unwrap()
                 .count(),
             1
@@ -850,15 +911,15 @@ mod tests {
         let root = temp("stale");
         let home = Home::Vault(root.clone());
         let note = root.join("Idea.md");
-        let bin = root.join(".inkuno/trash");
+        let bin = root.join(".inkuno/trash/.revisions");
         // The new note has its own history; the bin already holds an old one under the same name,
-        // whose note is no longer in the trash (the trash picks a free name, so `.trash/Idea.md` is
+        // whose note is no longer in the trash (the trash picks a free name, so `.inkuno/trash/Idea.md` is
         // free and the new note gets it).
         fs::write(&note, "new note\n").unwrap();
         save(&home, &note, "ana", None, "new note\n", 0).unwrap();
         stale_history(&bin.join("Idea.md"), "old note\n");
         let trashed = vault::trash(&root, &note).unwrap();
-        assert_eq!(trashed, root.join(".trash/Idea.md"));
+        assert_eq!(trashed, root.join(".inkuno/trash/Idea.md"));
         trash_along(Some(&root), &note, &trashed).unwrap();
         // The new note's history sits under the trashed name; the stale one is kept, moved aside.
         assert_eq!(
@@ -883,7 +944,7 @@ mod tests {
         fs::write(&note, "plain\n").unwrap();
         stale_history(&bin.join("Idea.md"), "stale again\n");
         let plain = vault::trash(&root, &note).unwrap();
-        assert_eq!(plain, root.join(".trash/Idea.md"));
+        assert_eq!(plain, root.join(".inkuno/trash/Idea.md"));
         trash_along(Some(&root), &note, &plain).unwrap();
         restore_along(Some(&root), &plain, &note).unwrap();
         assert!(all(&home, &note).unwrap().is_empty());
@@ -902,7 +963,7 @@ mod tests {
         let note = root.join("2026-11-14-103200.md");
         fs::write(&note, "idée\n").unwrap();
         save(&home, &note, "ana", None, "idée\n", 0).unwrap();
-        let bin = root.join(".revisions/.trash");
+        let bin = root.join(".inkuno/trash/.revisions");
         stale_history(&bin.join("2026-11-14-103200.md"), "old idea\n");
         let trashed = scratch::trash(&note).unwrap();
         trash_along(None, &note, &trashed).unwrap();
@@ -943,6 +1004,51 @@ mod tests {
         let home = Home::Vault(root.clone());
         assert!(home.folder(Path::new("/elsewhere/x.md")).is_none());
         assert!(all(&home, Path::new("/elsewhere/x.md")).unwrap().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn clear_history_deletes_one_note_s_versions_and_no_other() {
+        let root = temp("clear");
+        let home = Home::Vault(root.clone());
+        let (plan, other) = (root.join("Plan.md"), root.join("Other.md"));
+        for (note, text) in [(&plan, "one\n"), (&plan, "two\n"), (&other, "kept\n")] {
+            fs::write(note, text).unwrap();
+            save(&home, note, "ana", None, text, 0).unwrap();
+        }
+        assert_eq!(clear(&home, &plan).unwrap(), 2);
+        assert!(all(&home, &plan).unwrap().is_empty());
+        assert_eq!(all(&home, &other).unwrap().len(), 1);
+        // Nothing to clear is nothing deleted.
+        assert_eq!(clear(&home, &plan).unwrap(), 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn purge_deletes_every_version_and_the_bin_and_keeps_the_notes_and_the_trash() {
+        let root = temp("purge");
+        let home = Home::Vault(root.clone());
+        let plan = root.join("ideas").join("plan.md");
+        fs::create_dir_all(plan.parent().unwrap()).unwrap();
+        fs::write(&plan, "v1\n").unwrap();
+        save(&home, &plan, "ana", None, "v1\n", 0).unwrap();
+        fs::write(&plan, "v2\n").unwrap();
+        save(&home, &plan, "ana", None, "v2\n", 0).unwrap();
+        // A trashed note's history waits in the bin.
+        let gone = root.join("Gone.md");
+        fs::write(&gone, "g\n").unwrap();
+        save(&home, &gone, "ana", None, "g\n", 0).unwrap();
+        let trashed = vault::trash(&root, &gone).unwrap();
+        trash_along(Some(&root), &gone, &trashed).unwrap();
+        assert_eq!(count_versions(&root.join(revision::DIR)).unwrap(), 2);
+        assert_eq!(purge(&root).unwrap(), 3);
+        assert!(!root.join(revision::DIR).exists());
+        assert!(trash::revision_bin(&root).is_dir());
+        assert!(!trash::revision_bin(&root).join("Gone.md").exists());
+        assert!(all(&home, &plan).unwrap().is_empty());
+        // The notes, the trash and its items are kept.
+        assert_eq!(fs::read_to_string(&plan).unwrap(), "v2\n");
+        assert_eq!(vault::trashed(&root), vec![trashed]);
+        assert_eq!(purge(&root).unwrap(), 0);
         let _ = fs::remove_dir_all(root);
     }
 }
