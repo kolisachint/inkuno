@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The blocks the slash sheet inserts. Markdown only: Math and Mermaid are out of v1.
+/// The blocks the slash sheet inserts.
 enum SlashItem: CaseIterable, Identifiable {
-    case heading, bullet, numbered, task, quote, code, table, divider
+    case heading, bullet, numbered, task, quote, code, table, math, mermaid, divider
 
     var id: Self { self }
 
@@ -15,6 +15,8 @@ enum SlashItem: CaseIterable, Identifiable {
         case .quote: return "Quote"
         case .code: return "Code block"
         case .table: return "Table"
+        case .math: return "Math"
+        case .mermaid: return "Mermaid"
         case .divider: return "Divider"
         }
     }
@@ -28,6 +30,9 @@ enum SlashItem: CaseIterable, Identifiable {
         case .quote: return "text.quote"
         case .code: return "chevron.left.forwardslash.chevron.right"
         case .table: return "tablecells"
+        case .math: return "function"
+        // "flowchart" needs iOS 18; the app runs on 17.
+        case .mermaid: return "arrow.branch"
         case .divider: return "minus"
         }
     }
@@ -42,14 +47,18 @@ enum SlashItem: CaseIterable, Identifiable {
         case .quote: return "> "
         case .code: return "```\n\n```"
         case .table: return "| Column | Column |\n| --- | --- |\n|  |  |"
+        case .math: return "$$\n\n$$"
+        case .mermaid: return "```mermaid\n\n```"
         case .divider: return "---"
         }
     }
 
-    /// The caret position inside `markdown`, in UTF-16 units: inside the code fence, else the end.
+    /// The caret position inside `markdown`, in UTF-16 units: on the empty line of the block, else the end.
     var caretOffset: Int {
         switch self {
         case .code: return 4
+        case .math: return 3
+        case .mermaid: return 11
         default: return markdown.utf16.count
         }
     }
