@@ -30,6 +30,10 @@ struct ImageFileView: View {
     @State private var renaming = false
     @State private var renameText = ""
     @State private var pendingExternal: URL?
+    /// The shared network rules for the SVG/WebP/GIF webview, compiled before it is created.
+    @State private var imageRules: WKContentRuleList?
+    /// The rules failed to compile: the image shows an error and nothing loads.
+    @State private var rulesFailed = false
 
     /// Double-tap zoom.
     private static let zoomedScale = 2.5
@@ -51,12 +55,28 @@ struct ImageFileView: View {
             case .raster(let image):
                 rasterViewer(image)
             case .web:
-                PageWebView(
-                    url: currentURL, root: currentURL.deletingLastPathComponent(),
-                    contentRules: nil, webView: .constant(nil),
-                    onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 }
-                )
-                .background(Color.white)
+                if let imageRules {
+                    // The same rule list as pages, with scripts off: images never need JavaScript.
+                    PageWebView(
+                        url: currentURL, root: currentURL.deletingLastPathComponent(),
+                        contentRules: imageRules, allowsJavaScript: false, webView: .constant(nil),
+                        onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 }
+                    )
+                    .background(Color.white)
+                } else if rulesFailed {
+                    errorBox(message: "This image cannot open safely.")
+                } else {
+                    ProgressView()
+                        .task {
+                            if imageRules == nil, !rulesFailed {
+                                if let list = await PageContentRules.compiled() {
+                                    imageRules = list
+                                } else {
+                                    rulesFailed = true
+                                }
+                            }
+                        }
+                }
             case .broken:
                 errorBox(message: "Couldn't open this image.")
             case .missing(let message):
