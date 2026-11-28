@@ -47,7 +47,7 @@ pub fn fonts() -> Arc<usvg::fontdb::Database> {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .for_each(|data| db.load_font_data(data.clone()));
-        db.load_system_fonts();
+        load_system_fonts(&mut db);
         let families = FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
         db.set_sans_serif_family(&families.0);
         db.set_serif_family(&families.1);
@@ -62,6 +62,23 @@ fn options() -> usvg::Options<'static> {
         fontdb: fonts(),
         ..Default::default()
     }
+}
+
+/// The system fonts: on iOS they live in `/System/Library/Fonts` (fontdb only knows the macOS
+/// and Linux folders); elsewhere fontdb knows where to look.
+#[cfg(target_os = "ios")]
+fn load_system_fonts(db: &mut usvg::fontdb::Database) {
+    use std::path::Path;
+    db.load_fonts_dir(Path::new("/System/Library/Fonts"));
+    if Path::new("/System/Library/Fonts/Core").is_dir() {
+        db.load_fonts_dir(Path::new("/System/Library/Fonts/Core"));
+    }
+}
+
+/// The system fonts, wherever fontdb looks for them.
+#[cfg(not(target_os = "ios"))]
+fn load_system_fonts(db: &mut usvg::fontdb::Database) {
+    db.load_system_fonts();
 }
 
 /// The SVG tree, ready to draw; `None` if it is unreadable.
