@@ -3,7 +3,7 @@
 //! the Swift side does the file IO with `NSFileCoordinator`. `None` for a path that the desktop
 //! would not map (empty, absolute, or climbing with `..`).
 
-use inkuno_logic::trash;
+use inkuno_logic::{revision, trash};
 
 /// The parts of a vault-relative path: `.` parts and empty parts are dropped, `..` refused.
 fn parts_of(rel: &str) -> Option<Vec<&str>> {
@@ -39,10 +39,11 @@ pub fn revision_folder(note_path: String) -> Option<String> {
     ))
 }
 
-/// The folder of the revisions of a scratch note, named `name`: `.revisions/<name>`.
+/// The folder of the revisions of a scratch note, named `name`: `.inkuno/revisions/<name>`, the layout
+/// of a vault (the scratch folder has the same one).
 #[uniffi::export]
 pub fn scratch_revision_folder(name: String) -> Option<String> {
-    Some(format!(".revisions/{}", name_of(&name)?))
+    Some(format!(".inkuno/revisions/{}", name_of(&name)?))
 }
 
 /// The pending-changes list of a vault note: `.inkuno/pending/<note path>.json`. A scratch note's
@@ -101,29 +102,45 @@ pub fn trash_origin_folder(text: String) -> Option<String> {
         .then(|| rel.to_string())
 }
 
-/// The vault's trash, where deleted notes and folders go: `.trash` at the root.
+/// The trash of a vault, where deleted notes and folders go: `.inkuno/trash` at the root. The same
+/// for the scratch folder (`scratch_trash_folder`): one layout for every folder.
 #[uniffi::export]
 pub fn vault_trash_folder() -> String {
-    ".trash".to_string()
+    trash::DIR.to_string()
 }
 
-/// The trash of a vault's revision histories: `.inkuno/trash`, under the name the item got in
-/// `.trash`.
+/// The bin of a vault's revision histories, inside its trash: `.inkuno/trash/.revisions`. A trashed
+/// note's history waits there under the name the note got in the trash.
 #[uniffi::export]
 pub fn vault_revision_bin() -> String {
-    ".inkuno/trash".to_string()
+    format!("{}/{}", trash::DIR, trash::REVISIONS)
 }
 
-/// The trash of a scratch folder: `.trash` in the scratch folder.
+/// The trash of a scratch folder: `.inkuno/trash` in the scratch folder.
 #[uniffi::export]
 pub fn scratch_trash_folder() -> String {
-    ".trash".to_string()
+    trash::DIR.to_string()
 }
 
-/// The trash of the scratch folder's revision histories: `.revisions/.trash`.
+/// The bin of the scratch folder's revision histories: `.inkuno/trash/.revisions`.
 #[uniffi::export]
 pub fn scratch_revision_bin() -> String {
-    ".revisions/.trash".to_string()
+    format!("{}/{}", trash::DIR, trash::REVISIONS)
+}
+
+/// The trash of a vault before `vault_trash_folder`: `.trash` at the root. Its notes move into the
+/// trash on open, and the revision bin of an older version (`.inkuno/trash`, before it held the trash)
+/// into `vault_revision_bin`.
+#[uniffi::export]
+pub fn legacy_trash_folder() -> String {
+    trash::LEGACY_DIR.to_string()
+}
+
+/// The folder an older scratch folder kept its revisions in: `.revisions`, moved into
+/// `.inkuno/revisions` on open (its `.trash` into the revision bin).
+#[uniffi::export]
+pub fn legacy_scratch_revision_folder() -> String {
+    revision::LEGACY_SCRATCH_DIR.to_string()
 }
 
 /// The name an item gets in a trash folder: `name` if no item of that name is there, else `2 name`,
@@ -162,7 +179,7 @@ mod tests {
     fn a_scratch_note_has_its_own_folder_and_list() {
         assert_eq!(
             scratch_revision_folder("2026-11-24-103200.md".into()).as_deref(),
-            Some(".revisions/2026-11-24-103200.md")
+            Some(".inkuno/revisions/2026-11-24-103200.md")
         );
         assert_eq!(scratch_revision_folder("a/b.md".into()), None);
         assert_eq!(
@@ -252,10 +269,12 @@ mod tests {
 
     #[test]
     fn the_bins_are_where_the_desktop_keeps_them() {
-        assert_eq!(vault_trash_folder(), ".trash");
-        assert_eq!(vault_revision_bin(), ".inkuno/trash");
-        assert_eq!(scratch_trash_folder(), ".trash");
-        assert_eq!(scratch_revision_bin(), ".revisions/.trash");
+        assert_eq!(vault_trash_folder(), ".inkuno/trash");
+        assert_eq!(vault_revision_bin(), ".inkuno/trash/.revisions");
+        assert_eq!(legacy_trash_folder(), ".trash");
+        assert_eq!(legacy_scratch_revision_folder(), ".revisions");
+        assert_eq!(scratch_trash_folder(), ".inkuno/trash");
+        assert_eq!(scratch_revision_bin(), ".inkuno/trash/.revisions");
     }
 
     #[test]
