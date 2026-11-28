@@ -1542,7 +1542,7 @@ impl Editor {
             let [r, g, b] = rgb(c);
             format!("#{r:02x}{g:02x}{b:02x}")
         };
-        let look = figure::Look::of(&t);
+        let look = figure::look_of(&t);
         // A figure's key, and the key of its source alone.
         let key = |kind: u8, source: &str| {
             let (mut hasher, mut family) = (Fast::default(), Fast::default());
