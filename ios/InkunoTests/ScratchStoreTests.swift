@@ -70,7 +70,7 @@ final class ScratchStoreTests: XCTestCase {
     func testTheListSkipsHiddenAndNonNoteFiles() throws {
         try write("2026-11-14-103200", "a")
         try write(".2026-11-14-110000", "hidden")
-        try FileManager.default.createDirectory(at: folder.appendingPathComponent(".trash"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent(".inkuno/trash"), withIntermediateDirectories: true)
         try "x".write(to: folder.appendingPathComponent("image.png"), atomically: true, encoding: .utf8)
 
         XCTAssertEqual(ScratchStore.list(in: folder).map(\.lastPathComponent), ["2026-11-14-103200.md"])
@@ -118,10 +118,30 @@ final class ScratchStoreTests: XCTestCase {
         let again = try write("2026-11-14-103200", "deux")
         let second = try ScratchStore.trash(again, in: folder)
 
-        XCTAssertEqual(first, folder.appendingPathComponent(".trash/2026-11-14-103200.md"))
-        XCTAssertEqual(second, folder.appendingPathComponent(".trash/2 2026-11-14-103200.md"))
+        XCTAssertEqual(first, folder.appendingPathComponent(".inkuno/trash/2026-11-14-103200.md"))
+        XCTAssertEqual(second, folder.appendingPathComponent(".inkuno/trash/2 2026-11-14-103200.md"))
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "deux")
         XCTAssertEqual(ScratchStore.list(in: folder).count, 0, "the bin is not a note of the list")
+        // The layout of a vault: the trash comes with its revision bin.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(".inkuno/trash/.revisions").path))
+    }
+
+    func testAnOlderScratchFolderMovesItsHistoriesAndBinIntoTheLayout() throws {
+        let fm = FileManager.default
+        for path in [".revisions/2026-11-14-103200.md/0001.md", ".revisions/.trash/Gone.md/0001.md", ".trash/Gone.md"] {
+            let url = folder.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        let note = try write("2026-11-14-103200", "a")
+
+        try ScratchStore.trash(note, in: folder)
+
+        XCTAssertTrue(fm.fileExists(atPath: folder.appendingPathComponent(".inkuno/revisions/2026-11-14-103200.md/0001.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: folder.appendingPathComponent(".inkuno/trash/.revisions/Gone.md/0001.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: folder.appendingPathComponent(".inkuno/trash/Gone.md").path))
+        XCTAssertFalse(fm.fileExists(atPath: folder.appendingPathComponent(".revisions").path))
+        XCTAssertFalse(fm.fileExists(atPath: folder.appendingPathComponent(".trash").path))
     }
 
     func testAScratchNoteIsOnlyOneOfTheFolder() throws {

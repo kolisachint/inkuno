@@ -4,7 +4,8 @@ import InkunoCore
 /// Scratch notes: raw thoughts kept outside the vault, in `Application Support/Scratch` of the app
 /// container. Mirrors the desktop (`platform/scratch.rs`): named by the moment they were made
 /// (`scratchName`), listed newest first, titled by their first line (`scratchTitle`), a blank one is
-/// dropped when it is left, and a trashed one goes to `.trash` inside the folder, never destroyed.
+/// dropped when it is left, and a trashed one goes to `.inkuno/trash` inside the folder (the layout of a vault,
+/// `FolderLayout`), never destroyed.
 /// A note is written to the vault only when the person keeps it there (not in v1).
 ///
 /// The folder is a parameter so the tests use a temporary one. The app uses `ScratchStore.directory`.
@@ -73,12 +74,13 @@ enum ScratchStore {
         }
     }
 
-    /// Moves a scratch note into `folder/.trash` under its name, numbered when taken (core `trashName`).
+    /// Moves a scratch note into `folder/.inkuno/trash` under its name, numbered when taken (core `trashName`).
     /// Returns the new URL.
     @discardableResult
     static func trash(_ url: URL, in folder: URL = directory) throws -> URL {
+        try FolderLayout.migrate(folder, scratch: true)
+        try FolderLayout.makeTrash(in: folder)
         let bin = folder.appendingPathComponent(scratchTrashFolder(), isDirectory: true)
-        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let taken = (try? FileManager.default.contentsOfDirectory(atPath: bin.path)) ?? []
         let free = bin.appendingPathComponent(trashName(name: url.lastPathComponent, taken: taken))
         try FileManager.default.moveItem(at: url, to: free)

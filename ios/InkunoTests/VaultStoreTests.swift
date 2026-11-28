@@ -42,7 +42,7 @@ final class VaultStoreTests: XCTestCase {
         _ = try touch("Ideas.md", "x")
         _ = try touch("picture.png")
         _ = try touch("clip.mp4")
-        _ = try touch(".trash/gone.md")
+        _ = try touch(".inkuno/trash/gone.md")
         _ = try touch(".hidden.md")
 
         let entries = try store.entries(in: root)

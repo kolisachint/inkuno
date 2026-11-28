@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The vault's Trash: trashed notes with Restore buttons. Restoring brings a note back to the folder it
-/// came from, numbered when taken (`platform/vault.rs` `restore`), then shows a "Restored" notice.
+/// came from, numbered when taken (`platform/vault.rs` `restore`), then shows a "Restored" notice. Empty Trash
+/// deletes everything in it for good, after a confirmation that names how many items go.
 struct TrashView: View {
     /// The notice the stack shows over its screens (see `RootView`).
     @Binding var notice: InkNotice?
@@ -10,6 +11,8 @@ struct TrashView: View {
     @Environment(VaultStore.self) private var vault
     @State private var trashed: [VaultEntry] = []
     @State private var error: String?
+    @State private var itemCount = 0
+    @State private var confirmEmpty = false
 
     var body: some View {
         List {
@@ -55,6 +58,12 @@ struct TrashView: View {
                     Text("Restore brings a note back to the folder it came from.")
                 }
             }
+            if itemCount > 0 {
+                Section {
+                    Button("Empty Trash…", role: .destructive) { confirmEmpty = true }
+                        .accessibilityIdentifier("trash-empty")
+                }
+            }
             if let error {
                 Section {
                     Text(error)
@@ -70,14 +79,35 @@ struct TrashView: View {
         .navigationBarTitleDisplayMode(.large)
         .task { reload() }
         .refreshable { reload() }
+        .confirmationDialog(
+            "Delete \(itemCount) \(itemCount == 1 ? "item" : "items") for good?",
+            isPresented: $confirmEmpty,
+            titleVisibility: .visible
+        ) {
+            Button("Delete \(itemCount) \(itemCount == 1 ? "item" : "items") for good", role: .destructive) { emptyTrash() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The notes and their saved versions leave the trash. This cannot be undone.")
+        }
     }
 
     private func reload() {
         do {
             trashed = try vault.trashedNotes()
+            itemCount = vault.trashItemCount()
             error = nil
         } catch {
             trashed = []
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func emptyTrash() {
+        do {
+            let count = try vault.emptyTrash()
+            reload()
+            notice = InkNotice("Deleted \(count) \(count == 1 ? "item" : "items")")
+        } catch {
             self.error = error.localizedDescription
         }
     }
