@@ -116,7 +116,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 12 Project Plan: the outline of a note with a table and a code fence; tapping a heading scrolls.
         goBack(app)
-        app.staticTexts["Project Plan"].tap()
+        tapRow(app, "Project Plan")
         expect(app.textViews["editor.text"], "Project Plan editor")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
@@ -204,6 +204,11 @@ final class InkunoWalkTests: XCTestCase {
         }
         XCTAssertTrue(panel.isEnabled, "the new note loaded before leaving")
         goBack(app)
+        // The pop, the leave's discard and the recount all land after the tap: poll for the count.
+        let settled = Date().addingTimeInterval(10)
+        while app.buttons["home.tile.notes"].label != notesLabel, Date() < settled {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
         XCTAssertEqual(app.buttons["home.tile.notes"].label, notesLabel, "the dropped blank note leaves the count")
         shot("20-home")
     }
@@ -225,7 +230,7 @@ final class InkunoWalkTests: XCTestCase {
         shot("03-note")
         goBack(app)
 
-        app.staticTexts["Project Plan"].tap()
+        tapRow(app, "Project Plan")
         expect(app.textViews["editor.text"], "Project Plan editor")
         shot("04-note-project")
         app.buttons["Panel"].tap()
@@ -315,6 +320,19 @@ final class InkunoWalkTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         return false
+    }
+
+    /// Taps a tree row, scrolling the list until the row is on screen. New rows can push the later
+    /// rows below the fold, where a plain tap finds no hittable match.
+    private func tapRow(_ app: XCUIApplication, _ text: String, timeout: TimeInterval = 10) {
+        let row = app.staticTexts[text]
+        let deadline = Date().addingTimeInterval(timeout)
+        while !row.isHittable {
+            XCTAssertTrue(Date() < deadline, "row never on screen: \(text)")
+            guard Date() < deadline else { return }
+            app.swipeUp()
+        }
+        row.tap()
     }
 
     /// The leading back button of the navigation bar.
