@@ -6,7 +6,7 @@
 //! as a browser would, and the second with the theme color.
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use resvg::{tiny_skia, usvg};
 use usvg::roxmltree::{self, Node};
@@ -23,12 +23,24 @@ static FAMILIES: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>>
     });
 
 /// Draw with `fonts` (their bytes) before the system fonts, and resolve the generic families to
-/// `sans`, `serif` and `mono`. Only the first call counts: the database is built once.
+/// `sans`, `serif` and `mono`. The latest call counts: it drops the built database and the
+/// measured widths, so the next render rebuilds them with these fonts, even after earlier renders.
 pub fn register_fonts(fonts: &[&[u8]], sans: &str, serif: &str, mono: &str) {
+    // The database lock is held across the update, so no render builds from half the new state.
+    let mut db = DB.write().unwrap_or_else(|e| e.into_inner());
     *EXTRA_FONTS.lock().unwrap_or_else(|e| e.into_inner()) =
         fonts.iter().map(|f| f.to_vec()).collect();
     *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) = (sans.into(), serif.into(), mono.into());
+    WIDTHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *db = None;
 }
+
+/// The built font database: none until the first render, dropped by `register_fonts`.
+static DB: RwLock<Option<Arc<usvg::fontdb::Database>>> = RwLock::new(None);
+
+/// The measured width of each character at 100 px, by family, bold and italic (`measure`).
+type WidthKey = (char, String, bool, bool);
+static WIDTHS: LazyLock<Mutex<HashMap<WidthKey, f32>>> = LazyLock::new(Default::default);
 
 /// Maximum side of an image sent to the GPU: 8,192 px work everywhere.
 pub const MAX_SIDE: f32 = 8192.;
@@ -60,7 +72,21 @@ const TEST_FONT_FILES: [&[u8]; 14] = [
 /// System fonts and the app's; a missing font (Helvetica, Arial on
 /// Linux…) is replaced by the app's text font, never by whichever comes first.
 pub fn fonts() -> Arc<usvg::fontdb::Database> {
-    static DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+    if let Some(db) = DB.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return db.clone();
+    }
+    let mut slot = DB.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(db) = slot.as_ref() {
+        return db.clone();
+    }
+    let db = Arc::new(build_fonts());
+    *slot = Some(db.clone());
+    db
+}
+
+/// Builds the database from the registered fonts, the system's and the families.
+fn build_fonts() -> usvg::fontdb::Database {
+    {
         let mut db = usvg::fontdb::Database::new();
         // The registered fonts first: for an equal name, they come before the system's, which are
         // reread from disk for each piece of text (ten times slower).
@@ -82,22 +108,21 @@ pub fn fonts() -> Arc<usvg::fontdb::Database> {
                 .iter()
                 .for_each(|data| db.load_font_data(data.to_vec()));
         }
-        // Tests only: `INKUNO_FIGURES_NO_SYSTEM_FONTS` skips the system faces, so the tests
-        // draw with the bundled faces only, as on a runner with none installed (Linux CI).
-        // Release builds always load the system faces.
-        #[cfg(test)]
+        // Tests and debug builds only: `INKUNO_FIGURES_NO_SYSTEM_FONTS` skips the system faces,
+        // so tests (this crate's and its users', e.g. `inkuno-ffi`) draw with the bundled faces
+        // only, as on a runner with none installed (Linux CI). Release builds always load them.
+        #[cfg(any(test, debug_assertions))]
         if std::env::var("INKUNO_FIGURES_NO_SYSTEM_FONTS").is_err() {
             load_system_fonts(&mut db);
         }
-        #[cfg(not(test))]
+        #[cfg(not(any(test, debug_assertions)))]
         load_system_fonts(&mut db);
         let families = FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
         db.set_sans_serif_family(&families.0);
         db.set_serif_family(&families.1);
         db.set_monospace_family(&families.2);
-        Arc::new(db)
-    });
-    DB.clone()
+        db
+    }
 }
 
 fn options() -> usvg::Options<'static> {
@@ -690,12 +715,10 @@ fn wrap(pieces: &[Piece], width: Option<f32>) -> Vec<Line> {
 // words if a line breaks badly. Shaping a word with resvg: 0.2 ms, too much
 // for the thousands of words of a big diagram.
 fn measure<'a>(words: impl Iterator<Item = &'a (String, Style)>) -> Vec<f32> {
-    type Key = (char, String, bool, bool);
-    static WIDTHS: LazyLock<Mutex<HashMap<Key, f32>>> = LazyLock::new(Default::default);
     let words: Vec<_> = words.collect();
     let key = |c: char, s: &Style| (c, s.family.clone(), s.bold, s.italic);
     let mut widths = WIDTHS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut missing: Vec<Key> = words
+    let mut missing: Vec<WidthKey> = words
         .iter()
         .flat_map(|(t, s)| t.chars().map(|c| key(c, s)))
         .filter(|k| !widths.contains_key(k))
