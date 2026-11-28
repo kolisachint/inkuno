@@ -733,19 +733,26 @@ pub fn trash(root: &Path, path: &Path) -> io::Result<PathBuf> {
 /// the revision bin that was `.inkuno/trash`) and, for the scratch folder (`scratch`), its `.revisions`
 /// (the histories, and the bin in `.revisions/.trash`) are moved to their places under `.inkuno`. Each
 /// entry moves under its name, numbered when taken: nothing is overwritten. Running it again finds
-/// nothing to move. Its marker is the bin's own `.revisions` folder, which every trash created by this
-/// version has.
+/// nothing to move. Its marker is `.inkuno/layout` (`trash::LAYOUT`): a folder that has it is never
+/// migrated again, and it is written whenever the layout is created or migrated.
 pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
+    // A stamped folder keeps its files where they are, whatever they look like.
+    if root.join(trash::LAYOUT).exists() {
+        return Ok(());
+    }
     let trash_dir = trash::dir(root);
     let bin = trash::revision_bin(root);
     // The revision bin of an older layout sat at `.inkuno/trash`, where the notes' trash is now: it is
     // set aside, then made the `.revisions` folder of the new trash (the set-aside name is kept if the
-    // move is interrupted, and the next run finishes it).
+    // move is interrupted, and the next run finishes it). Only a trash holding nothing but revision
+    // histories moves: a trash of notes whose `.revisions` folder was lost (or never written) keeps
+    // them, and an `.md` file is never filed as a revision history.
     let aside = root.join(MOVING);
-    if !aside.exists() && trash_dir.is_dir() && !bin.exists() {
-        fs::rename(&trash_dir, &aside)?;
-    }
     if aside.is_dir() {
+        fs::create_dir_all(&trash_dir)?;
+        fs::rename(&aside, &bin)?;
+    } else if !bin.exists() && trash_dir.is_dir() && is_revision_bin(&trash_dir)? {
+        fs::rename(&trash_dir, &aside)?;
         fs::create_dir_all(&trash_dir)?;
         fs::rename(&aside, &bin)?;
     }
@@ -766,7 +773,44 @@ pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
         move_entries(&notes, &trash_dir, None)?;
         let _ = fs::remove_dir(&notes);
     }
-    Ok(())
+    stamp_layout(root)
+}
+
+/// Whether the trash at `trash_dir` holds the revision bin of an older layout: every entry a folder
+/// of revision files only (see `trash::is_legacy_revision_bin`). An entry that cannot be read is
+/// not a revision history: the trash keeps everything.
+fn is_revision_bin(trash_dir: &Path) -> io::Result<bool> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(trash_dir)? {
+        let entry = entry?;
+        let dir = entry.file_type()?.is_dir();
+        let children = match dir {
+            false => Vec::new(),
+            true => match fs::read_dir(entry.path()) {
+                Ok(children) => children
+                    .flatten()
+                    .map(|child| child.file_name().to_string_lossy().into_owned())
+                    .collect(),
+                Err(_) => return Ok(false),
+            },
+        };
+        entries.push(trash::TrashEntry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            dir,
+            children,
+        });
+    }
+    Ok(trash::is_legacy_revision_bin(&entries))
+}
+
+/// Writes the layout marker of `root` (`.inkuno/layout` holding `2\n`), atomically: a crash never
+/// leaves half a marker behind.
+fn stamp_layout(root: &Path) -> io::Result<()> {
+    let marker = root.join(trash::LAYOUT);
+    if let Some(parent) = marker.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    write(&marker, trash::LAYOUT_TEXT)
 }
 
 /// The set-aside name of the older revision bin while `migrate_folder` moves it.
@@ -2279,6 +2323,79 @@ mod tests {
         // Again: nothing left to move, nothing changes.
         migrate_folder(&root, false).unwrap();
         assert_eq!(trashed(&root).len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_trash_of_notes_without_its_revisions_keeps_them_and_gains_the_marker() {
+        // The new layout with a lost `.revisions` folder: notes in the trash, no bin.
+        let root = layout_dir("lost-bin");
+        write_file(&root.join(".inkuno/trash/Plan.md"), "plan");
+        write_file(&root.join(".inkuno/trash/Old.md"), "old");
+        migrate_folder(&root, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/trash/Plan.md")).unwrap(),
+            "plan"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/trash/Old.md")).unwrap(),
+            "old"
+        );
+        assert!(!root.join(".inkuno/trash/.revisions").exists());
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/layout")).unwrap(),
+            "2\n"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_mixed_trash_is_not_a_revision_bin() {
+        let root = layout_dir("mixed");
+        write_file(&root.join(".inkuno/trash/Gone.md/0001.md"), "rev");
+        write_file(&root.join(".inkuno/trash/Plan.md"), "plan");
+        migrate_folder(&root, false).unwrap();
+        assert!(root.join(".inkuno/trash/Gone.md/0001.md").is_file());
+        assert!(root.join(".inkuno/trash/Plan.md").is_file());
+        assert!(!root.join(".inkuno/trash/.revisions").exists());
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/layout")).unwrap(),
+            "2\n"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn only_a_trash_of_revision_folders_moves_into_the_bin() {
+        let root = layout_dir("legacy-bin");
+        write_file(&root.join(".inkuno/trash/Gone.md/0001.md"), "one");
+        write_file(&root.join(".inkuno/trash/Gone.md/0002.md"), "two");
+        migrate_folder(&root, false).unwrap();
+        assert!(
+            root.join(".inkuno/trash/.revisions/Gone.md/0001.md")
+                .is_file()
+        );
+        assert!(
+            root.join(".inkuno/trash/.revisions/Gone.md/0002.md")
+                .is_file()
+        );
+        assert!(root.join(".inkuno/trash").is_dir());
+        assert_eq!(
+            fs::read_to_string(root.join(".inkuno/layout")).unwrap(),
+            "2\n"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_stamped_folder_is_never_migrated() {
+        let root = layout_dir("stamped");
+        // Even a trash shaped like the old revision bin stays where it is once stamped.
+        write_file(&root.join(".inkuno/layout"), "2\n");
+        write_file(&root.join(".inkuno/trash/Gone.md/0001.md"), "rev");
+        migrate_folder(&root, false).unwrap();
+        assert!(root.join(".inkuno/trash/Gone.md/0001.md").is_file());
+        assert!(!root.join(".inkuno/trash/.revisions").exists());
         let _ = fs::remove_dir_all(root);
     }
 
