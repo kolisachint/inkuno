@@ -254,7 +254,7 @@ mod tests {
         let mut ink = 0;
         for y in 0..h as usize {
             let row = &bmp[54 + y * stride..54 + y * stride + w as usize * 3];
-            for px in row.chunks_exact(3) {
+            for px in row.as_chunks::<3>().0 {
                 let luminance = 0.2126 * f32::from(px[2])
                     + 0.7152 * f32::from(px[1])
                     + 0.0722 * f32::from(px[0]);
