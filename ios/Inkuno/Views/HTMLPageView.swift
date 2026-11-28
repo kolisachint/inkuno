@@ -207,7 +207,9 @@ enum PageContentRules {
     }
 }
 
-private struct PageWebView: UIViewRepresentable {
+/// The shared file-viewer webview (HTML pages and SVG/WebP/GIF images): `loadFileURL` with read
+/// access to the file's folder, so a file reaches its own folder and nothing else.
+struct PageWebView: UIViewRepresentable {
     /// The file on screen.
     let url: URL
     /// The folder the page is served from (the file it opened with): links may not climb out of it.
