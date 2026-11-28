@@ -529,3 +529,61 @@ fn accept_all_of_a_group_takes_its_changes_and_leaves_the_others_pending(cx: &mu
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// The journey of a comment by the keys alone: Ctrl+Shift+M on a word, Enter writes it, the feed lists it, a
+/// pick selects its passage, Resolve takes its markup out, and Ctrl+Z brings it back with its count.
+#[gpui::test]
+fn a_comment_is_written_read_resolved_and_brought_back_from_the_feed(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "review-journey");
+    let note = root.join("Note.md");
+    fs::write(&note, "un mot ici\nfin\n").unwrap();
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&note, window, cx));
+    cx.run_until_parked();
+    shell.update(cx, |s, _| s.prefs.author = "Ana".into());
+    shell.update(cx, |s, cx| {
+        s.pane()
+            .editor
+            .update(cx, |e, cx| e.select_passage(3..6, cx))
+    });
+    cx.simulate_keystrokes("secondary-shift-m");
+    settle(cx);
+    cx.simulate_input("à relire");
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(
+        stamped(&shell, cx),
+        "un mot<!-- comment @Ana <T>: à relire --> ici\nfin\n"
+    );
+    assert!(
+        cx.debug_bounds("review-card-0").is_some(),
+        "the card of the new comment"
+    );
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.review_title()),
+        "Review · 1 open"
+    );
+    pick(cx, 0);
+    let selected = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).selected().to_string());
+    assert_eq!(selected, "mot", "the card's passage is selected");
+    click(cx, "review-resolve");
+    assert_eq!(text(&shell, cx), "un mot ici\nfin\n");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.review_title()),
+        "Review · 0 open"
+    );
+    assert!(
+        cx.debug_bounds("review-empty").is_some(),
+        "the feed says there is nothing to review"
+    );
+    cx.simulate_keystrokes("secondary-z");
+    settle(cx);
+    assert_eq!(
+        stamped(&shell, cx),
+        "un mot<!-- comment @Ana <T>: à relire --> ici\nfin\n"
+    );
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.review_title()),
+        "Review · 1 open"
+    );
+    let _ = fs::remove_dir_all(root);
+}
