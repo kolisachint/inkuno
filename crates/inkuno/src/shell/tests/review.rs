@@ -564,7 +564,10 @@ fn a_comment_is_written_read_resolved_and_brought_back_from_the_feed(cx: &mut Te
     );
     pick(cx, 0);
     let selected = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).selected().to_string());
-    assert_eq!(selected, "mot", "the card's passage is selected");
+    assert_eq!(
+        selected, "un mot",
+        "the card's passage (its line up to the marker) is selected"
+    );
     click(cx, "review-resolve");
     assert_eq!(text(&shell, cx), "un mot ici\nfin\n");
     assert_eq!(
