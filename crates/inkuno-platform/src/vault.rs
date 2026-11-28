@@ -17,6 +17,7 @@ use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::{revisions, scratch, sidecar};
 use inkuno_logic::note::{self, Note, lowered};
+pub use inkuno_logic::title::{clean_name, h1_of, title_of};
 use inkuno_logic::{lang::tr, markdown, revision, trash};
 
 /// The user's configuration folder, per platform.
@@ -655,19 +656,6 @@ pub fn rescan_full(
     (notes, found, images, unreadable)
 }
 
-/// File or folder name stripped of what a file system or
-/// a wikilink refuses; `None` if nothing is left.
-pub fn clean_name(name: &str) -> Option<String> {
-    let name: String = name
-        .chars()
-        .filter(|c| !c.is_control() && !r#"/\:*?"<>|#^[]"#.contains(*c))
-        .take(80)
-        .collect();
-    // No leading dot (hidden file) nor trailing one (refused by Windows).
-    let name = name.trim().trim_matches('.').trim();
-    (!name.is_empty()).then(|| name.to_string())
-}
-
 /// Moves or renames, never overwriting what already has that name.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     if to.exists() && !same_file(from, to) {
@@ -1045,34 +1033,6 @@ pub fn free_path(dir: &Path, name: &str, extension: &str) -> PathBuf {
     numbered.into_iter().find(|p| !p.exists()).unwrap()
 }
 
-/// The line with its comment markup taken out and the commented text kept: `# Plan<!-- comment: x -->`
-/// reads `# Plan`, so a commented title does not put the comment into the file name.
-fn without_comments(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut at = 0;
-    for (whole, noted, _) in markdown::comments(line) {
-        out.push_str(&line[at..noted.end]);
-        at = whole.end;
-    }
-    out.push_str(&line[at..]);
-    out
-}
-
-/// File name (without extension) taken from the first non-empty line.
-pub fn title_of(content: &str) -> String {
-    let content = &content[markdown::front_matter(content)..];
-    let first = content.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-    clean_name(without_comments(first).trim().trim_start_matches('#'))
-        .unwrap_or_else(|| tr("Untitled", "Sans titre").to_string())
-}
-
-/// `# …` title at the top of the note, as a file name.
-pub fn h1_of(content: &str) -> Option<String> {
-    let content = &content[markdown::front_matter(content)..];
-    let first = content.lines().find(|l| !l.trim().is_empty())?;
-    clean_name(without_comments(first.trim_start()).strip_prefix("# ")?)
-}
-
 /// A dropped item, stored in the vault: where it is, whether it is a folder, how many files it holds.
 #[derive(Debug, PartialEq)]
 #[cfg(test)]
@@ -1418,23 +1378,6 @@ mod tests {
     }
 
     #[test]
-    fn derives_titles() {
-        assert_eq!(title_of("\n# Courses: lundi\nlait"), "Courses lundi");
-        assert_eq!(title_of("  [[x]] / y  "), "x  y");
-        assert_eq!(title_of("\n\n"), "Untitled");
-        assert_eq!(title_of("# .."), "Untitled");
-        // A comment on the title is not part of the name: its text stays out, its passage stays in.
-        assert_eq!(title_of("# Plan<!-- comment: check -->\nx"), "Plan");
-        assert_eq!(title_of("<!-- comment: check -->\nx"), "Untitled");
-        assert_eq!(h1_of("# Plan<!-- comment: check -->"), Some("Plan".into()));
-        assert_eq!(h1_of("\n# Courses: lundi\n"), Some("Courses lundi".into()));
-        assert_eq!(
-            (h1_of("## Sous-titre"), h1_of("texte"), h1_of("# ")),
-            (None, None, None)
-        );
-    }
-
-    #[test]
     fn quiet_save_writes_only_while_the_disk_holds_the_base() {
         let root = env::temp_dir().join(format!("inkuno-quiet-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -1554,8 +1497,6 @@ mod tests {
         );
         assert!(notes.iter().any(|n| n.lower != n.body));
         assert_eq!(images, [root.join("vide/Photo.PNG")]);
-        assert_eq!(clean_name(" ../a:b. "), Some("ab".into()));
-        assert_eq!(clean_name(" . "), None);
         fs::remove_dir_all(&root).unwrap();
     }
 

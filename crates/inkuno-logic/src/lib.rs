@@ -26,5 +26,6 @@ pub mod revision;
 pub mod scratch;
 pub mod session;
 pub mod sidecar;
+pub mod title;
 pub mod trash;
 pub mod wiki;
