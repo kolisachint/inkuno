@@ -26,6 +26,8 @@ struct PanelSheet: View {
     /// The note's text after this sheet's last write: `text` is the editor's, which is stale until it reloads.
     @State private var written: String?
     @State private var versions: [Result<RevisionHeader, VaultStore.UnreadableVersion>] = []
+    /// The version count the clear-history dialog was confirmed with, read off the main thread when asked.
+    @State private var clearCount = 0
     @State private var versionsError: String?
     @State private var confirmClear = false
     @State private var backlinks: [(url: URL, title: String)] = []
@@ -79,7 +81,7 @@ struct PanelSheet: View {
                 Text("The current text is saved as a version first, so nothing is lost.")
             }
             .confirmationDialog(
-                "Delete \(vault.versionCount(of: noteURL)) saved \(vault.versionCount(of: noteURL) == 1 ? "version" : "versions") of this note for good?",
+                "Delete \(clearCount) saved \(clearCount == 1 ? "version" : "versions") of this note for good?",
                 isPresented: $confirmClear,
                 titleVisibility: .visible
             ) {
@@ -197,7 +199,7 @@ struct PanelSheet: View {
         .padding(.vertical, 4)
 
         if !versions.isEmpty {
-            Button("Clear history…", role: .destructive) { confirmClear = true }
+            Button("Clear history…", role: .destructive) { clearTapped() }
                 .font(.system(size: 15))
                 .padding(.horizontal, InkMetrics.cardMarginH + 4)
                 .accessibilityIdentifier("version-clear")
@@ -329,10 +331,26 @@ struct PanelSheet: View {
         "Restore “\(restoreCandidate.map { versionName($0) } ?? "")”?"
     }
 
+    /// Reads this note's version count off the main thread, then asks: the dialog names the count it
+    /// was confirmed with.
+    private func clearTapped() {
+        guard let dir = vault.revisionDir(for: noteURL) else { return }
+        Task {
+            let count = await Task.detached(priority: .userInitiated) { FolderLayout.count(dir) }.value
+            clearCount = count
+            if count > 0 {
+                confirmClear = true
+            } else {
+                reload()
+            }
+        }
+    }
+
     /// Clear history: every saved version of the note is deleted, after the confirmation above.
     private func clearHistory() {
         do {
             let count = try vault.clearHistory(of: noteURL)
+            clearCount = 0
             notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
             reload()
         } catch {

@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var error: String?
     @State private var trashCount = 0
     @State private var confirmPurge = false
+    /// The version count the purge dialog was confirmed with, read off the main thread when asked.
+    @State private var purgeCount: Int?
     @State private var notice: String?
 
     var body: some View {
@@ -73,8 +75,10 @@ struct SettingsView: View {
                         Image(systemName: "trash")
                     }
                 }
-                Button("Purge saved versions…", role: .destructive) { confirmPurge = true }
-                    .accessibilityIdentifier("revisions-purge")
+                if purgeCount ?? 1 > 0 {
+                    Button("Purge saved versions…", role: .destructive) { purgeTapped() }
+                        .accessibilityIdentifier("revisions-purge")
+                }
                 if let notice {
                     Text(notice)
                         .font(InkType.caption)
@@ -98,18 +102,12 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.large)
         .task { trashCount = vault.trashCount() }
         .confirmationDialog(
-            "Delete \(vault.versionCount()) saved \(vault.versionCount() == 1 ? "version" : "versions") for good?",
+            "Delete \(purgeCount ?? 0) saved \((purgeCount ?? 0) == 1 ? "version" : "versions") for good?",
             isPresented: $confirmPurge,
             titleVisibility: .visible
         ) {
-            Button("Delete \(vault.versionCount()) \(vault.versionCount() == 1 ? "version" : "versions") for good", role: .destructive) {
-                do {
-                    let count = try vault.purgeRevisions()
-                    notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
-                    error = nil
-                } catch {
-                    self.error = error.localizedDescription
-                }
+            Button("Delete \(purgeCount ?? 0) \((purgeCount ?? 0) == 1 ? "version" : "versions") for good", role: .destructive) {
+                purge()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -127,6 +125,32 @@ struct SettingsView: View {
             case .failure(let failure):
                 error = failure.localizedDescription
             }
+        }
+    }
+
+    /// Reads the saved-version count off the main thread, then asks: the walk can be slow on a big
+    /// vault, and the dialog names the count it was confirmed with. A zero count hides the button.
+    private func purgeTapped() {
+        guard let root = vault.vaultURL else { return }
+        Task {
+            let count = await Task.detached(priority: .userInitiated) { FolderLayout.versionCount(in: root) }.value
+            purgeCount = count
+            if count > 0 {
+                confirmPurge = true
+            } else {
+                notice = "No saved versions."
+            }
+        }
+    }
+
+    private func purge() {
+        do {
+            let count = try vault.purgeRevisions()
+            purgeCount = 0
+            notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
