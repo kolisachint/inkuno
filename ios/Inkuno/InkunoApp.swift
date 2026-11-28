@@ -45,11 +45,14 @@ struct RootView: View {
     /// The notice over the stack (Restored, Moved to Trash with Undo, Saved). It outlives the screen that
     /// raised it, so an Undo still shows after the note that was trashed has closed.
     @State private var notice: InkNotice?
+    /// The notes renamed on save to follow their title, by the URL their route still holds. The route is kept, so the
+    /// open editor keeps its caret and undo; the palette acts on the new URL (`currentNote`).
+    @State private var renamed: [URL: URL] = [:]
 
     /// The note on top of the stack, if any: the palette's This-note commands act on it.
     private var currentNote: URL? {
         switch path.last {
-        case .note(let url), .linked(let url, _): return url
+        case .note(let url), .linked(let url, _): return renamed[url] ?? url
         default: return nil
         }
     }
@@ -63,6 +66,12 @@ struct RootView: View {
                     }
             }
             .inkNotice($notice)
+            .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteRenamed)) { note in
+                guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
+                // A chain of renames keeps the route's first URL as the key.
+                let routeURL = renamed.first { $0.value == old }?.key ?? old
+                renamed[routeURL] = new
+            }
             .sheet(isPresented: $showPalette, onDismiss: sendQueued) {
                 PaletteSheet(
                     onOpen: { route in
