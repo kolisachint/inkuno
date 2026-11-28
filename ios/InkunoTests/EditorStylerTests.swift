@@ -265,10 +265,19 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertNil(layouts.codeBlock(containing: 6))
     }
 
-    func testTheCopyButtonSitsAtTheTopRightOfTheBlock() {
+    func testTheCopyButtonSitsInsideTheBlockFill() {
         let frame = MarkdownLayoutFragment.copyButtonFrame(top: 40, height: 20, containerRight: 300)
         XCTAssertEqual(frame.maxX, 300 - MarkdownLayoutFragment.copyButtonInset)
-        XCTAssertEqual(frame.midY, 50, accuracy: 0.01, "centred on the opening fence line")
+        XCTAssertEqual(frame.minY, 40 + MarkdownLayoutFragment.copyButtonInset, "inset from the fill's top edge")
+        XCTAssertEqual(frame.size, CGSize(width: 26, height: 26))
+    }
+
+    func testTheCopyButtonHitAreaIs44Points() {
+        let button = MarkdownLayoutFragment.copyButtonFrame(top: 40, height: 20, containerRight: 300)
+        let hit = MarkdownLayoutFragment.copyButtonHitFrame(for: button)
+        XCTAssertEqual(hit.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(hit.midX, button.midX, accuracy: 0.01)
+        XCTAssertEqual(hit.midY, button.midY, accuracy: 0.01)
     }
 
     // MARK: Text and attributes stay in sync

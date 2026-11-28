@@ -146,15 +146,24 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     static let commentDotMargin: CGFloat = 14
     /// The space between a code block's edge and its text, on the left and the right.
     static let codePadding: CGFloat = 12
-    /// The side of a code block's copy button, and its distance from the block's right edge.
+    /// The side of a code block's copy button, its inset from the block's fill, and the side of its
+    /// tap area: the icon is small, but the tap lands anywhere in the 44 pt square around its centre.
     static let copyButtonSize: CGFloat = 26
-    static let copyButtonInset: CGFloat = 8
+    static let copyButtonInset: CGFloat = 6
+    static let copyButtonHitSize: CGFloat = 44
 
-    /// The copy button of a code block: a square at the top right of its first line, centred on that line. `top` is
-    /// the line's top and `containerRight` the right edge of the text container, in the same space.
+    /// The copy button of a code block: a square inside the block's fill, inset from its top and right
+    /// edges. `top` is the line's top and `containerRight` the right edge of the text container,
+    /// in the same space. The copy button draws on every code block, a single line one included.
     static func copyButtonFrame(top: CGFloat, height: CGFloat, containerRight: CGFloat) -> CGRect {
-        CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + (height - copyButtonSize) / 2,
+        CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + copyButtonInset,
                width: copyButtonSize, height: copyButtonSize)
+    }
+
+    /// The tap area of a code block's copy button, centred on the drawn square.
+    static func copyButtonHitFrame(for button: CGRect) -> CGRect {
+        let grow = (copyButtonHitSize - copyButtonSize) / 2
+        return button.insetBy(dx: -grow, dy: -grow)
     }
 
     /// The width of the text container. A callout's box spans it, and a table's visible part is measured in it.
@@ -285,7 +294,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         path.fill()
     }
 
-    /// The copy button of a code block, drawn over its first line at the right edge.
+    /// The copy button of a code block, drawn inside the block's fill at the top right of its first line.
     private func drawCopyButton(origin: CGPoint, in context: CGContext) {
         let rect = Self.copyButtonFrame(top: origin.y, height: layoutFragmentFrame.height,
                                         containerRight: -layoutFragmentFrame.minX + containerWidth)
