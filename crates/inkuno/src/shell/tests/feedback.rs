@@ -240,7 +240,8 @@ fn a_missing_vault_is_said_on_the_welcome_page(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (shell, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), String::new(), window, cx));
     cx.run_until_parked();
     assert!(
         !shell.read_with(cx, |s, _| s.lost.is_some()),
@@ -406,7 +407,7 @@ fn a_panel_with_notes_says_nothing(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), vec![], window, cx)
+        |window, cx| Shell::new(Some(root), vec![], String::new(), window, cx)
     });
     // Inkuno's own chrome (the band, the foot, the tree header): Quiet, the default, has its own sidebar.
     pin_inkuno(&shell, cx);

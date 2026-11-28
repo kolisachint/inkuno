@@ -232,7 +232,7 @@ fn tabs_open_switch_close_and_come_back(cx: &mut TestAppContext) {
 
     // The tabs come back at the next start, in their order, the shown one shown; a file gone
     // since is dropped without a word.
-    let saved = vault::load_file("panes");
+    let saved = saved_panes();
     assert!(
         saved.starts_with("v3 0\n")
             && saved.contains(&format!(
@@ -244,8 +244,9 @@ fn tabs_open_switch_close_and_come_back(cx: &mut TestAppContext) {
     );
     fs::remove_file(root.join("Ici/Plan.md")).unwrap();
     let recent = vec![note("Gamma")];
-    let (again, cx2) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, window, cx));
+    let (again, cx2) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), recent, saved_panes(), window, cx)
+    });
     cx2.run_until_parked();
     let (open, shown) = tabs(&again, cx2, 0);
     assert_eq!(open.len(), 32);
@@ -430,7 +431,13 @@ fn tabs_are_text_that_stay_clear_of_the_window_buttons(cx: &mut TestAppContext) 
         fs::write(note, "# Titre\n").unwrap();
     }
     let (shell, cx) = cx.add_window_view(|window, cx| {
-        let mut shell = Shell::new(Some(root.clone()), vec![notes[0].clone()], window, cx);
+        let mut shell = Shell::new(
+            Some(root.clone()),
+            vec![notes[0].clone()],
+            String::new(),
+            window,
+            cx,
+        );
         shell.client = true;
         shell
     });
@@ -772,8 +779,9 @@ fn tabs_close_in_bulk_from_their_menu(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let recent = vec![note("Gamma")];
-    let (again, cx2) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, window, cx));
+    let (again, cx2) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), recent, saved_panes(), window, cx)
+    });
     cx2.run_until_parked();
     again.read_with(cx2, |s, cx| {
         assert_eq!(s.panes.len(), 1);

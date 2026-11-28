@@ -939,6 +939,7 @@ impl Shell {
             this.drop_if_empty(cx);
             this.drop_blank_scratch(cx);
         });
+        self.publish(cx);
         true
     }
 

@@ -181,8 +181,9 @@ fn panes_split_move_resize_and_come_back(cx: &mut TestAppContext) {
     apart(&areas(&shell, cx));
 
     // The tree comes back at the next start, each pane on what it showed.
-    let (again, cx2) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (again, cx2) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), saved_panes(), window, cx)
+    });
     cx2.run_until_parked();
     let back = again.read_with(cx2, |s, _| {
         (

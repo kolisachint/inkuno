@@ -84,7 +84,7 @@ fn end_to_end(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     let j = Journey { shell, root };

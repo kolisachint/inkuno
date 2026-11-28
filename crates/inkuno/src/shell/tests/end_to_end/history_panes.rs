@@ -210,7 +210,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     assert_eq!(shown(cx), sides(1, &["D", "B"]));
     // The layout is remembered: the width, and what each pane shows.
     assert_eq!(
-        vault::load_file("panes"),
+        saved_panes(),
         format!(
             "v3 row(0.5 0, 0.5 1)\n*{}\n*{}\n",
             pane("D").display(),
@@ -218,8 +218,5 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         )
     );
     cx.simulate_keystrokes("secondary-w");
-    assert_eq!(
-        vault::load_file("panes"),
-        format!("v3 0\n*{}\n", pane("D").display())
-    );
+    assert_eq!(saved_panes(), format!("v3 0\n*{}\n", pane("D").display()));
 }

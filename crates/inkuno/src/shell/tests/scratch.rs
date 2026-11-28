@@ -59,7 +59,8 @@ fn ctrl_n_works_without_a_vault(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (shell, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), String::new(), window, cx));
     cx.run_until_parked();
     cx.simulate_keystrokes("secondary-n");
     cx.simulate_input("sans coffre");
@@ -212,8 +213,9 @@ fn scratch_tabs_come_back_after_a_restart(cx: &mut TestAppContext) {
     let file = platform::scratch::list().remove(0);
     drop(shell);
     // A restart: a new window on the same vault and the same config folder.
-    let (restarted, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (restarted, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), saved_panes(), window, cx)
+    });
     cx.run_until_parked();
     assert_eq!(text_of(&restarted, cx), "# Reprise\n\nencore");
     assert!(restarted.read_with(cx, |s, _| {
@@ -233,7 +235,8 @@ fn scratch_tabs_come_back_without_a_vault(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (shell, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), String::new(), window, cx));
     cx.run_until_parked();
     cx.simulate_keystrokes("secondary-n");
     cx.simulate_input("sans coffre");
@@ -241,7 +244,8 @@ fn scratch_tabs_come_back_without_a_vault(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     drop(shell);
-    let (restarted, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (restarted, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), saved_panes(), window, cx));
     cx.run_until_parked();
     assert_eq!(text_of(&restarted, cx), "sans coffre");
     assert!(restarted.read_with(cx, |s, _| s.pane().scratch));
@@ -403,7 +407,8 @@ fn without_a_vault_closing_a_scratch_note_offers_two_choices(cx: &mut TestAppCon
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (shell, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), String::new(), window, cx));
     cx.run_until_parked();
     cx.simulate_keystrokes("secondary-n");
     cx.simulate_input("sans coffre");

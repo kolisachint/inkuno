@@ -14,7 +14,7 @@ fn paste_scale(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     // Paste the TSV of a big table into a fresh note.
@@ -59,7 +59,7 @@ fn md_table_scale(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     for n in std::env::var("INKUNO_ROWS")
@@ -174,7 +174,7 @@ fn profile_typing(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     // `INKUNO_PROFILE_LINES=n`: length of the note (5000 by default).
@@ -301,7 +301,7 @@ fn bench_scale(cx: &mut TestAppContext) {
         let start = Instant::now();
         let (shell, cx) = cx.add_window_view({
             let root = root.clone();
-            |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+            |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
         });
         cx.run_until_parked();
         let startup = start.elapsed();
@@ -403,7 +403,7 @@ fn bench(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     shell.update(cx, |s, cx| s.open_note(&root.join("Grosse.md"), cx));
@@ -573,7 +573,7 @@ fn motion_cost(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     shell.update(cx, |s, cx| s.open_note(&root.join("Grosse.md"), cx));
@@ -635,8 +635,9 @@ fn comments_frame(cx: &mut TestAppContext) {
     fs::write(&note, format!("# Cent\n\n{lines}")).unwrap();
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     shell.update(cx, |s, cx| s.open_note(&note, cx));
     cx.run_until_parked();
@@ -689,8 +690,9 @@ fn links_frame(cx: &mut TestAppContext) {
     cx.update(bind_keys);
     cx.update(init_fonts);
     let start = Instant::now();
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     println!("startup + indexing + first frame: {:?}", start.elapsed());
     println!(
@@ -728,8 +730,9 @@ fn help_scroll(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     shell.update_in(cx, |s, window, cx| {
         s.open_settings(Section::Shortcuts, window, cx)
@@ -822,8 +825,9 @@ fn listing_frame(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     let start = Instant::now();
     shell.update_in(cx, |s, window, cx| s.open_listing(dir.clone(), window, cx));

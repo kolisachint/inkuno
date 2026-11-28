@@ -198,12 +198,9 @@ impl Render for Shell {
                     .size_full(),
                 )
                 .child(panes);
-            // The pane layout is saved as soon as it changes.
-            let state = self.panes_state();
-            if state != self.panes_saved {
-                vault::save_file("panes", &state);
-                self.panes_saved = state;
-            }
+            // The window's place and tabs are kept in the session as soon as they change.
+            self.bounds = Some(window.window_bounds().get_bounds());
+            self.publish(cx);
             let toasts = self.render_toasts(cx);
             // The stack's top edge, recorded at each paint by the canvas below: an HTML page ends above
             // it. A change asks for a redraw, so the page is placed again.
@@ -281,7 +278,7 @@ impl Render for Shell {
             })
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
                 cx.stop_propagation();
-                if this.may_close_window(window, cx) {
+                if this.may_close_window(window, cx) && windows::others_may_close(this.wid, cx) {
                     cx.quit();
                 }
             }))
@@ -360,6 +357,15 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenVault, window, cx| this.choose_vault(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenVaultInNewWindow, window, cx| {
+                this.choose_vault_in_new_window(window, cx)
+            }))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| windows::open_blank(cx)))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                if this.may_close_window(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .on_action(cx.listener(|this, _: &CopyAll, _, cx| this.copy_all(true, cx)))
             .on_action(
                 cx.listener(|this, _: &SplitPane, window, cx| this.split(Side::Right, window, cx)),

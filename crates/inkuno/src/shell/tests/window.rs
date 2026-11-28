@@ -71,8 +71,9 @@ fn keys_survive_a_restart(cx: &mut TestAppContext) {
     vault::save_file("keys", "nav::ShowTree=secondary-shift-y\nno::Such=f8\n");
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     assert_eq!(
         shell.read_with(cx, |s, _| s.changes.clone()),
@@ -106,13 +107,14 @@ fn panes_come_back(cx: &mut TestAppContext) {
     let (left, right) = (root.join("Gauche.md"), root.join("Droite.md"));
     fs::write(&left, "# Gauche\n").unwrap();
     fs::write(&right, "# Droite\n").unwrap();
-    vault::save_file("panes", &format!("0.4\n{}\n", right.display()));
+    // The layout the version that kept one window saved (its `panes` file): what a launch reads back.
+    let panes = format!("0.4\n{}\n", right.display());
     cx.update(bind_keys);
     cx.update(init_fonts);
     // The right note is the last opened: the first pane takes the next one.
     let recent = vec![right.clone(), left.clone()];
     let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, window, cx));
+        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, panes, window, cx));
     cx.run_until_parked();
     let open = shell.read_with(cx, |s, _| {
         (
@@ -149,7 +151,8 @@ fn starts_in_a_new_vault(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), window, cx));
+    let (shell, cx) =
+        cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), String::new(), window, cx));
     cx.run_until_parked();
     let at = cx.debug_bounds("welcome-create").unwrap().center();
     cx.simulate_click(at, gpui::Modifiers::none());
@@ -181,7 +184,13 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
     cx.update(bind_keys);
     cx.update(init_fonts);
     let (_shell, cx) = cx.add_window_view(|window, cx| {
-        Shell::new(Some(root.clone()), vec![plan.clone()], window, cx)
+        Shell::new(
+            Some(root.clone()),
+            vec![plan.clone()],
+            String::new(),
+            window,
+            cx,
+        )
     });
     cx.run_until_parked();
     cx.simulate_input("x");
@@ -239,8 +248,9 @@ fn empty_page(cx: &mut TestAppContext) {
         .unwrap();
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     let open = |cx: &mut gpui::VisualTestContext| shell.read_with(cx, |s, _| s.pane().path.clone());
     let text_of = |cx: &mut gpui::VisualTestContext| {
@@ -340,7 +350,13 @@ fn window_buttons_leave_the_header_and_the_title_clear(cx: &mut TestAppContext) 
     cx.update(bind_keys);
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view(|window, cx| {
-        let mut shell = Shell::new(Some(root.clone()), vec![note.clone()], window, cx);
+        let mut shell = Shell::new(
+            Some(root.clone()),
+            vec![note.clone()],
+            String::new(),
+            window,
+            cx,
+        );
         shell.client = true;
         shell
     });
@@ -485,7 +501,13 @@ fn window_buttons_have_the_top_row_to_themselves(cx: &mut TestAppContext) {
         .unwrap();
     }
     let (shell, cx) = cx.add_window_view(|window, cx| {
-        let mut shell = Shell::new(Some(root.clone()), vec![notes[0].clone()], window, cx);
+        let mut shell = Shell::new(
+            Some(root.clone()),
+            vec![notes[0].clone()],
+            String::new(),
+            window,
+            cx,
+        );
         shell.client = true;
         shell
     });
@@ -558,7 +580,13 @@ fn the_window_can_always_be_grabbed_at_the_top(cx: &mut TestAppContext) {
     .unwrap();
     fs::write(&two, "# Autre\n\nTexte\n").unwrap();
     let (shell, cx) = cx.add_window_view(|window, cx| {
-        let mut shell = Shell::new(Some(root.clone()), vec![one.clone()], window, cx);
+        let mut shell = Shell::new(
+            Some(root.clone()),
+            vec![one.clone()],
+            String::new(),
+            window,
+            cx,
+        );
         shell.client = true;
         shell
     });
@@ -1041,8 +1069,9 @@ fn the_title_bar_hides_and_comes_back_from_the_sidebar(cx: &mut TestAppContext) 
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     // The test platform draws no bar of its own: this one is the app's, as on Linux.
     shell.update(cx, |s, _| s.client = true);
@@ -1086,8 +1115,9 @@ fn the_title_bar_hides_and_comes_back_from_the_sidebar(cx: &mut TestAppContext) 
 
     // Hidden again: a restart opens without it.
     cx.simulate_keystrokes("secondary-shift-s");
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     assert!(
         !shell.read_with(cx, |s, _| s.nav.title_bar),
@@ -1326,8 +1356,9 @@ fn a_press_on_the_peeked_band_starts_no_window_move(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     shell.update(cx, |s, _| s.client = true);
     cx.simulate_keystrokes("secondary-shift-s");

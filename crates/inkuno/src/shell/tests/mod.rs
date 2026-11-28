@@ -19,6 +19,7 @@ mod layout;
 mod line_numbers;
 mod menus;
 mod motion;
+mod multiwindow;
 mod outline;
 mod panel_rows;
 mod panes;
@@ -315,10 +316,20 @@ pub(super) fn start<'a>(
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     (root, shell, cx, config)
+}
+
+/// The tabs the session kept for the first window: what a window that reopens its folder is given
+/// (`Shell::new`'s `panes`).
+pub(super) fn saved_panes() -> String {
+    session::read(&vault::load_session())
+        .into_iter()
+        .next()
+        .map(|window| window.panes)
+        .unwrap_or_default()
 }
 
 /// Pins a shell to Inkuno Light: the tests of Inkuno's own chrome. Quiet (the default) has its own
