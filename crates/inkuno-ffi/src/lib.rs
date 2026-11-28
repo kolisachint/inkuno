@@ -8,7 +8,7 @@
 //! rest. No function here touches the disk, a window or a clock: the dates are passed in, and the
 //! Swift side reads and writes the vault's files itself (with `NSFileCoordinator`). The desktop's
 //! file formats are here as pure functions: the pending-changes list (`changes`), the revisions
-//! (`history`), the paths and trash names (`files`), the links (`wiki`), the comments (`comments`),
+//! (`history`), the paths and trash names (`files`), the links (`wiki`), the comments (`comments`), the note's name from its text (`titles`),
 //! the merge of an outside change (`merging`), and the vault index with its search (`index`).
 
 mod changes;
@@ -22,6 +22,7 @@ mod merging;
 mod notes;
 mod search;
 mod text;
+mod titles;
 mod wiki;
 
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
@@ -38,6 +39,7 @@ pub use lines::{
 pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
 pub use search::SnippetLine;
+pub use titles::{h1_of, title_of};
 pub use wiki::{LinkAnchor, LinkTarget};
 
 uniffi::setup_scaffolding!();
