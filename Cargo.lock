@@ -3469,6 +3469,7 @@ dependencies = [
 name = "inkuno-ffi"
 version = "0.0.1"
 dependencies = [
+ "inkuno-figures",
  "inkuno-logic",
  "uniffi",
 ]

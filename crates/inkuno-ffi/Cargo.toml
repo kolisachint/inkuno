@@ -21,6 +21,7 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/bindgen"]
 
 [dependencies]
+inkuno-figures = { version = "0.0.1", path = "../inkuno-figures" }
 inkuno-logic = { version = "0.0.1", path = "../inkuno-logic" }
 # Proc-macro mode: no build script, no UDL file. `default-features = false` drops `cargo-metadata`.
 uniffi = { version = "=0.31.2", default-features = false }
