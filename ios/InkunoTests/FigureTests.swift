@@ -128,7 +128,7 @@ final class FigureCacheTests: XCTestCase {
     func testRendersMermaidThroughTheCore() {
         let cache = FigureCache()
         let done = expectation(description: "render lands")
-        cache.onChange = { done.fulfill() }
+        _ = cache.observeChanges { done.fulfill() }
         XCTAssertEqual(cache.entry(for: mermaidRequest()), .loading)
         wait(for: [done], timeout: 30)
         guard case .ready(let image, let pixels) = cache.entry(for: mermaidRequest()) else {
@@ -146,7 +146,7 @@ final class FigureCacheTests: XCTestCase {
             widthPx: 600, display: false, ink: ink(.black), sizePt: 16
         )
         let done = expectation(description: "render lands")
-        cache.onChange = { done.fulfill() }
+        _ = cache.observeChanges { done.fulfill() }
         _ = cache.entry(for: request)
         wait(for: [done], timeout: 30)
         guard case .ready(_, let pixels) = cache.entry(for: request) else {
@@ -162,7 +162,7 @@ final class FigureCacheTests: XCTestCase {
             widthPx: 600, display: false, ink: ink(.black), sizePt: 16
         )
         let done = expectation(description: "failure lands")
-        cache.onChange = { done.fulfill() }
+        _ = cache.observeChanges { done.fulfill() }
         _ = cache.entry(for: request)
         wait(for: [done], timeout: 30)
         XCTAssertEqual(cache.entry(for: request), .failed)
@@ -173,7 +173,7 @@ final class FigureCacheTests: XCTestCase {
         let image = UIImage(systemName: "square")!
         cache.render = { _ in .success((image, CGSize(width: 10, height: 10))) }
         let done = expectation(description: "stub lands")
-        cache.onChange = { done.fulfill() }
+        _ = cache.observeChanges { done.fulfill() }
         _ = cache.entry(for: mermaidRequest())
         wait(for: [done], timeout: 5)
         guard case .ready(let got, let pixels) = cache.entry(for: mermaidRequest()) else {
@@ -341,5 +341,82 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, 0))
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.errorHeight + FigureLayout.gap)
         XCTAssertGreaterThan(spacingAfter(storage, line: layouts[2]), 0)
+    }
+}
+
+/// Drives the editor's controller with figures: views appear under their blocks, and figure editing reports.
+@MainActor
+final class FigureControllerTests: XCTestCase {
+    private var window: UIWindow?
+
+    private func hosted(_ controller: MarkdownEditorController) {
+        // Figures refresh through the window: host the text view, as the note does.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.addSubview(controller.textView)
+        controller.textView.frame = window.bounds
+        controller.textView.layoutIfNeeded()
+        self.window = window
+    }
+
+    private func figureViews(of controller: MarkdownEditorController) -> [FigureView] {
+        controller.textView.subviews.compactMap { $0 as? FigureView }
+    }
+
+    func testFigureViewAppearsUnderItsBlock() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\nflowchart LR\n  A --> B\n```\n")
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        XCTAssertGreaterThan(views[0].frame.height, 50)
+        XCTAssertEqual(views[0].accessibilityLabel, nil) // the image inside carries the source
+        let labels = views[0].subviews.compactMap { $0.accessibilityLabel }
+        XCTAssertTrue(labels.contains("flowchart LR\n  A --> B"))
+    }
+
+    func testUnreadableFigureShowsAnErrorView() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "failure lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\n[invalid mermaid syntax\n```\n")
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        XCTAssertEqual(views[0].frame.height, FigureLayout.gap + FigureLayout.errorHeight + FigureLayout.gap,
+                       accuracy: 0.5)
+    }
+
+
+    func testFigureEditingReports() {
+        let controller = MarkdownEditorController()
+        controller.update(text: "before\n\n```mermaid\nA --> B\n```\n")
+        var editing: [Bool] = []
+        controller.onFigureEditing = { editing.append($0) }
+        controller.textView.selectedRange = NSRange(location: 0, length: 0)
+        controller.selectionChanged()
+        controller.textView.selectedRange = NSRange(location: 10, length: 0)
+        controller.selectionChanged()
+        XCTAssertEqual(editing, [true])
+    }
+
+    func testInlineFigureViewSitsOverItsRun() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "render lands") // inline math renders once, no probe
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "see $a+b$ here\n")
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        XCTAssertGreaterThan(views[0].frame.width, 10)
+        XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
     }
 }
