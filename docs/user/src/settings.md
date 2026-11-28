@@ -1,6 +1,6 @@
 # Settings and appearance
 
-Every choice is in the **Settings** tab, `Ctrl + ,` (also the foot of the sidebar), with the pages Appearance, Editor, Files, Shortcuts and About. Each choice is also a command of the palette: type its name, and see the result at once.
+Every choice is in the **Settings** tab, `Ctrl + ,` (also the foot of the sidebar), with the pages Appearance, Editor, Files, Windows, Shortcuts and About. Each choice is also a command of the palette: type its name, and see the result at once.
 
 ## Theme
 
@@ -46,6 +46,7 @@ Headings, code and the width of the text column scale with it. The interface aro
 - **Settings > Editor > Line numbers**: the number of each line of the note's file, in a faint column left of the text, the same numbers the Review view and `git` use. Text the file does not hold (a pending change's added text and its marks) has no number. A wrapped line has one number, on its first row. On by default.
 - **Settings > Editor > Code line numbers**: the numbers beside the lines of a code block. On by default. While **Line numbers** is on, the code blocks show no numbers of their own.
 - **Settings > Files > Open last notes on start**: when off, Inkuno starts with one empty pane instead of the tabs of last time. On by default.
+- **Settings > Windows > On launch**: which windows come back when Inkuno starts: all of them, the last folder only, or a blank note (which is the same as turning the tabs off). **Open folder** says whether a folder you choose opens in this window or in a new one. See [Windows](windows.md).
 - **Settings > Files > Config files**: **Show folder** opens the configuration folder, with `themes.json` and `keybindings.json`. Both are reloaded as soon as they are saved.
 
 ## Page width

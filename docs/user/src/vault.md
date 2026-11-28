@@ -87,7 +87,7 @@ Inkuno keeps its own state in a configuration folder, outside the vault:
 |---|---|
 | `config` | the vault, and the notes you opened, most recent first |
 | `layout` | the sidebar and the right panel |
-| `panes` | the panes and their tabs |
+| `session` | the [windows](windows.md): each one's folder, place, panes and tabs (`panes` is the older, one-window file, read when there is no `session`) |
 | `settings` | the [appearance and other choices](settings.md#the-settings-file) |
 | `keys` | the [shortcuts you changed](settings.md#changing-a-shortcut) |
 | `crash` | the last crash, with the version of Inkuno, to attach to a bug report |
