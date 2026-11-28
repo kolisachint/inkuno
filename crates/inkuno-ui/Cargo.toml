@@ -9,10 +9,10 @@ license = "MIT"
 [dependencies]
 # Same versions as the app's Cargo.lock: never re-resolve, keep --locked/--offline green.
 gpui = { package = "gpui-pre", version = "=0.3.14" }
+inkuno-figures = { version = "0.0.1", path = "../inkuno-figures" }
 inkuno-logic = { version = "0.0.1", path = "../inkuno-logic" }
 inkuno-platform = { version = "0.0.1", path = "../inkuno-platform" }
-latex-rust = "=2.1.0"
-mermaid-rs-renderer = { version = "=0.3.1", default-features = false }
+# resvg stays for the bundled-font tests of `assets` (`figure` and `svg` moved to `inkuno-figures`).
 resvg = { version = "=0.45.1", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 serde_json = "=1.0.145"
 unicode-segmentation = "=1.13.3"

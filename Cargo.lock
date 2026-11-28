@@ -3474,6 +3474,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkuno-figures"
+version = "0.0.1"
+dependencies = [
+ "latex-rust",
+ "mermaid-rs-renderer",
+ "resvg 0.45.1",
+]
+
+[[package]]
 name = "inkuno-logic"
 version = "0.0.1"
 dependencies = [
@@ -3501,10 +3510,9 @@ name = "inkuno-ui"
 version = "0.0.1"
 dependencies = [
  "gpui-pre",
+ "inkuno-figures",
  "inkuno-logic",
  "inkuno-platform",
- "latex-rust",
- "mermaid-rs-renderer",
  "resvg 0.45.1",
  "serde_json",
  "unicode-segmentation",

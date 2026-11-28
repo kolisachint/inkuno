@@ -56,6 +56,8 @@ pub fn needs_system_font(c: char) -> bool {
 }
 
 pub fn init_fonts(cx: &mut App) {
+    let face = sans();
+    inkuno_figures::svg::register_fonts(&FONT_FILES, face, face, mono());
     cx.text_system()
         .add_fonts(FONT_FILES.iter().map(|f| Cow::Borrowed(*f)).collect())
         .ok();

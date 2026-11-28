@@ -313,7 +313,7 @@ impl Viewer {
         }
         let load = Load {
             source: self.source.clone(),
-            look: figure::Look::of(&self.theme),
+            look: figure::look_of(&self.theme),
         };
         // One read at a time: the one for a theme already left finishes before the next starts.
         if let Some(running) = self.waiting.clone().filter(|running| *running != load) {

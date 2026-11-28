@@ -1,0 +1,13 @@
+[package]
+name = "inkuno-figures"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.98"
+description = "Figures of Inkuno: Mermaid diagrams and LaTeX formulas, rasterized (no window, no gpui)"
+license = "MIT"
+
+[dependencies]
+# Same versions as the app's Cargo.lock: never re-resolve, keep --locked/--offline green.
+latex-rust = "=2.1.0"
+mermaid-rs-renderer = { version = "=0.3.1", default-features = false }
+resvg = { version = "=0.45.1", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
