@@ -149,15 +149,18 @@ struct HTMLPageView: View {
         }
     }
 
-    /// A file link inside the page's own folder: another page moves this view, anything else pushes.
+    /// A file link inside the page's own folder: another page moves this view, an image pushes, and only
+    /// a `.md` file pushes a note — anything else has no viewer and stays unopened, never in the editor.
     private func openVaultFile(_ file: URL) {
         switch file.pathExtension.lowercased() {
         case "html", "htm":
             currentURL = file
         case let ext where VaultEntry.imageExtensions.contains(ext):
             path.append(.image(file))
-        default:
+        case "md":
             path.append(.note(file))
+        default:
+            break
         }
     }
 

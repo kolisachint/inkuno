@@ -55,14 +55,15 @@ final class ImageFileTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.kind == .page })
     }
 
-    func testImagePlaceholderIsACloudPlaceholder() throws {
+    func testImagePlaceholderKeepsItsRealKind() throws {
         let (root, store) = try makeVault()
         defer { try? FileManager.default.removeItem(at: root) }
         try touch(root, ".Pic.png.icloud")
 
         let entries = try store.entries(in: root)
         XCTAssertEqual(entries.count, 1)
-        XCTAssertEqual(entries.first?.kind, .cloudPlaceholder)
+        XCTAssertEqual(entries.first?.kind, .image)
+        XCTAssertEqual(entries.first?.notDownloaded, true)
         XCTAssertEqual(entries.first?.url.lastPathComponent, "Pic.png")
     }
 

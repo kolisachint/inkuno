@@ -227,11 +227,12 @@ struct ImageFileView: View {
         }
     }
 
-    /// A file link out of an SVG: another image pushes as an image, anything else as a note.
+    /// A file link out of an SVG: another image pushes as an image, and only a `.md` file as a note —
+    /// anything else has no viewer and stays unopened, never in the editor.
     private func openVaultFile(_ file: URL) {
         if VaultEntry.isImageFile(file) {
             path.append(.image(file))
-        } else {
+        } else if file.pathExtension.lowercased() == "md" {
             path.append(.note(file))
         }
     }

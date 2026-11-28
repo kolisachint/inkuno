@@ -53,7 +53,7 @@ struct NoteRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.kind == .cloudPlaceholder ? "icloud.and.arrow.down" : "doc.text")
+            Image(systemName: entry.notDownloaded ? "icloud.and.arrow.down" : "doc.text")
                 .frame(width: InkMetrics.markerIconSize)
                 .foregroundStyle(InkColor.icon)
             VStack(alignment: .leading, spacing: 2) {
@@ -66,7 +66,7 @@ struct NoteRow: View {
                         .font(InkType.caption)
                         .foregroundStyle(InkColor.soft)
                         .lineLimit(1)
-                } else if entry.kind == .cloudPlaceholder {
+                } else if entry.notDownloaded {
                     Text("In iCloud")
                         .font(InkType.caption)
                         .foregroundStyle(InkColor.faint)
