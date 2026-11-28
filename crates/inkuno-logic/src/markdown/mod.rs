@@ -2657,6 +2657,7 @@ mod tests {
         assert!(images("![a](b.png \"t\")").is_empty());
     }
 
+    #[test]
     fn relinks_renamed_notes() {
         let text =
             "[[Test]] et [[test|alias]], [[ Test#titre]]\n```\n[[Test]]\n```\n[[Testé]] [[Test]]";
