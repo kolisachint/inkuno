@@ -323,7 +323,7 @@ pub fn headings(text: String) -> Vec<HeadingInfo> {
             at = start;
             HeadingInfo {
                 level,
-                title: title.to_string(),
+                title,
                 line,
                 start_utf16: units,
             }

@@ -80,16 +80,16 @@ pub fn hidden(areas: &[Area]) -> Vec<Range<usize>> {
 
 /// The label of the heading that byte `at` is under: the last heading above it. `heads` is
 /// `markdown::headings` of the text, read once by the caller. None before the first heading.
-pub fn section<'a>(heads: &[(u8, &'a str, usize)], at: usize) -> Option<&'a str> {
+pub fn section(heads: &[(u8, String, usize)], at: usize) -> Option<&str> {
     heads
         .iter()
         .rev()
         .find(|(_, _, start)| *start <= at)
-        .map(|(_, label, _)| *label)
+        .map(|(_, label, _)| label.as_str())
 }
 
 /// The headings of `text`, as `section` takes them.
-pub fn headings(text: &str) -> Vec<(u8, &str, usize)> {
+pub fn headings(text: &str) -> Vec<(u8, String, usize)> {
     markdown::headings(text)
 }
 
