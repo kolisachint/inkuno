@@ -3725,6 +3725,9 @@ mod tests {
         assert_eq!(hidden("  - nested"), Vec::<&str>::new());
         assert_eq!(hidden("1. first"), Vec::<&str>::new());
         assert_eq!(hidden("> quote"), ["> "]);
+        // Nested quote markers hide whole, off the live line (one bar per level is drawn).
+        assert_eq!(hidden("> > deep"), ["> > "]);
+        assert_eq!(hidden("  > > # Title"), ["> > # "]);
         assert_eq!(hidden("- [ ] open"), Vec::<&str>::new());
         // A checked task keeps its struck text, bullet or number.
         assert_eq!(hidden("- [x] done"), Vec::<&str>::new());
