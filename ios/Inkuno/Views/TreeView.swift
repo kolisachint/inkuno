@@ -18,6 +18,8 @@ struct TreeView: View {
     @State private var entries: [VaultEntry] = []
     @State private var childCounts: [URL: Int] = [:]
     @State private var error: String?
+    /// The display title of each HTML page on screen (`<title>`, else the file name).
+    @State private var pageTitles: [URL: String] = [:]
     @State private var renaming: VaultEntry?
     @State private var renameText = ""
     @State private var moving: VaultEntry?
@@ -52,10 +54,24 @@ struct TreeView: View {
             if !notes.isEmpty {
                 Section {
                     ForEach(notes) { entry in
-                        NavigationLink(value: Route.note(entry.url)) {
-                            NoteRow(entry: entry)
+                        if entry.kind == .page {
+                            NavigationLink {
+                                HTMLPageView(url: entry.url, path: $path, notice: $notice)
+                            } label: {
+                                pageRow(entry)
+                            }
+                        } else if entry.isConflictCopy {
+                            NavigationLink {
+                                ConflictSheet(conflictURL: entry.url, path: $path, notice: $notice)
+                            } label: {
+                                conflictRow(entry)
+                            }
+                        } else {
+                            NavigationLink(value: Route.note(entry.url)) {
+                                NoteRow(entry: entry)
+                            }
+                            .contextMenu { rowMenu(for: entry) }
                         }
-                        .contextMenu { rowMenu(for: entry) }
                     }
                 } header: {
                     InkSectionTitle("Notes")
@@ -257,7 +273,51 @@ struct TreeView: View {
         .frame(minHeight: InkMetrics.rowMinHeight)
     }
 
+    /// An HTML page row: a page icon, the `<title>` (else the file name), an HTML tag and the age.
+    private func pageRow(_ entry: VaultEntry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.richtext")
+                .frame(width: InkMetrics.markerIconSize)
+                .foregroundStyle(InkColor.icon)
+            Text(pageTitles[entry.url] ?? entry.title)
+                .font(InkType.rowTitle)
+                .foregroundStyle(InkColor.ink)
+                .lineLimit(1)
+            Text("HTML")
+                .font(InkType.caption)
+                .foregroundStyle(InkColor.faint)
+            Spacer(minLength: 8)
+            Text(InkFormat.age(entry.modified))
+                .font(InkType.caption)
+                .foregroundStyle(InkColor.faint)
+        }
+        .frame(minHeight: InkMetrics.rowMinHeight)
+    }
+
+    /// A conflict-copy row: like a note, with a warning dot for the clash.
+    private func conflictRow(_ entry: VaultEntry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.text")
+                .frame(width: InkMetrics.markerIconSize)
+                .foregroundStyle(InkColor.icon)
+            Text(entry.title)
+                .font(InkType.rowTitle)
+                .foregroundStyle(InkColor.ink)
+                .lineLimit(1)
+            Circle()
+                .fill(InkColor.alertWarning)
+                .frame(width: 8, height: 8)
+                .accessibilityLabel("Sync conflict")
+            Spacer(minLength: 8)
+            Text(InkFormat.age(entry.modified))
+                .font(InkType.caption)
+                .foregroundStyle(InkColor.faint)
+        }
+        .frame(minHeight: InkMetrics.rowMinHeight)
+    }
+
     /// Reads the folder and the visible-entry count of each subfolder once, not on every render.
+    /// HTML page titles come from the first 16 KB of each page, as the Mac tab names them.
     private func reload() {
         do {
             let listed = try vault.entries(in: folder)
@@ -265,11 +325,17 @@ struct TreeView: View {
                 (entry.url, try vault.entries(in: entry.url).count)
             })
             entries = listed
+            pageTitles = Dictionary(
+                uniqueKeysWithValues: listed.filter { $0.kind == .page }.map { entry in
+                    (entry.url, HTMLTitle.displayTitle(for: entry.url, vault: vault))
+                }
+            )
             scratches = isRoot ? scratchItems() : []
             error = nil
         } catch {
             entries = []
             childCounts = [:]
+            pageTitles = [:]
             self.error = error.localizedDescription
         }
     }
