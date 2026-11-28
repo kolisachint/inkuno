@@ -148,6 +148,7 @@ pub(super) fn help_sections(bound: &[keys::Bind], changes: &keys::Changes) -> ke
             tr("Diagrams", "Schémas"),
             vec![
                 t("![](Schéma.svg)", tr("Show the diagram in a note", "Afficher le schéma dans une note")),
+                t(".png .jpg .gif .webp", tr("A picture of the vault opens in a tab of its own, fitted and never enlarged, with its name and size under it: Cmd + and Cmd − zoom (Ctrl on Linux and Windows), Cmd 0 fits again, a pinch zooms, the wheel moves a zoomed picture", "Une image du coffre s'ouvre dans son propre onglet, ajustée sans jamais être agrandie, avec son nom et sa taille dessous : Cmd + et Cmd − zooment (Ctrl sous Linux et Windows), Cmd 0 ajuste de nouveau, un pincement zoome, la molette déplace une image agrandie")),
                 t(".svg", tr("An SVG from elsewhere (draw.io, Mermaid.js…) opens in a viewer: drag or wheel to move, + - 0 to zoom", "Un SVG d'ailleurs (draw.io, Mermaid.js…) s'ouvre dans une visionneuse : glisser ou molette pour se déplacer, + - 0 pour zoomer")),
                 t(tr("Picture, formula, diagram", "Image, formule, schéma"), tr("Point at one in a note: a button at its corner shows it full size, to zoom and move around (Esc goes back)", "Pointer l'un d'eux dans une note : un bouton à son coin l'affiche en grand, pour zoomer et se déplacer (Échap revient)")),
             ],
