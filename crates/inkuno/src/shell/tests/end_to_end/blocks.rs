@@ -118,6 +118,30 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     }
 }
 
+/// Nested quotes hide every `> ` marker off the live line: clicks on the hidden markers land on
+/// the line, as with a plain quote (one bar per level is drawn beside it).
+pub(super) fn quotes(j: &Journey, cx: &mut gpui::VisualTestContext) {
+    let shell = &j.shell;
+    // The caret sits on the first line: both quote lines below show their rendered form.
+    let note = "titre\n\n> > profond\n\napres\n";
+    j.load(cx, note, 0);
+    shell.update_in(cx, |s, window, cx| {
+        window.focus(&s.pane().editor.focus_handle(cx), cx)
+    });
+    cx.run_until_parked();
+    // A click on a hidden marker lands on the line start: the markers take no room.
+    let line = |s: &str| note.find(s).unwrap();
+    let (target, expected) = (line("> >") + 2, line("> > profond"));
+    {
+        let p = shell.read_with(cx, |s, cx| {
+            s.pane().editor.read(cx).point_of(target).unwrap()
+        });
+        cx.simulate_click(p + point(px(1.), px(0.)), gpui::Modifiers::none());
+        let caret = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).position());
+        assert_eq!(caret, expected, "click on byte {target}");
+    }
+}
+
 /// The six heading levels: a scale, room above (none on the first line), `#` markers that are no title when there
 /// are seven or no space, and a caret and clicks that agree on the marker and on the title.
 pub(super) fn headings(j: &Journey, cx: &mut gpui::VisualTestContext) {

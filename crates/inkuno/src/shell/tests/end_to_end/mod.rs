@@ -98,6 +98,7 @@ fn end_to_end(cx: &mut TestAppContext) {
     blocks::headings(&j, cx);
     blocks::tags(&j, cx);
     blocks::run(&j, cx);
+    blocks::quotes(&j, cx);
     outline::run(&j, cx);
     cursors_comments::run(&j, cx);
     dates_lists::run(&j, cx);
