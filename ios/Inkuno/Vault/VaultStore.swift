@@ -153,8 +153,10 @@ final class VaultStore {
     }
 
     /// Every note under the vault, found recursively. Used by the palette and the recall cards.
-    /// HTML pages are not notes: they list through `entries(in:)` and `allPages()` instead, so the
-    /// search index never sees their markup.
+    /// Only `.md` counts: HTML pages list through `entries(in:)` and `allPages()` instead, images through
+    /// `allImages()`, so the search index never sees their markup or bytes. Placeholders keep their real
+    /// kind, so a not-yet-downloaded note is listed (it reads as empty until its download finishes) while
+    /// a placeholder image or page never reaches the note editor.
     func allNotes() throws -> [VaultEntry] {
         guard let root = vaultURL else { throw VaultError.noVault }
         var notes: [VaultEntry] = []
@@ -163,7 +165,7 @@ final class VaultStore {
             for entry in try entries(in: folder) {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
-                case .note, .cloudPlaceholder: notes.append(entry)
+                case .note: notes.append(entry)
                 case .page, .image: break
                 }
             }
@@ -181,7 +183,7 @@ final class VaultStore {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
                 case .page: pages.append(entry)
-                case .note, .cloudPlaceholder, .image: break
+                case .note, .image: break
                 }
             }
         }
@@ -199,7 +201,7 @@ final class VaultStore {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
                 case .image: images.append(entry)
-                case .note, .cloudPlaceholder, .page: break
+                case .note, .page: break
                 }
             }
         }
@@ -421,13 +423,22 @@ final class VaultStore {
             let name = item.lastPathComponent
             if let realName = placeholderRealName(name) {
                 // An iCloud placeholder for a note, page or image: `.Name.md.icloud` stands for `Name.md`.
+                // It keeps its real kind and routes by its extension; only the download is missing.
                 let lowered = realName.lowercased()
-                guard lowered.hasSuffix(".md") || lowered.hasSuffix(".html") || lowered.hasSuffix(".htm")
-                    || VaultEntry.imageExtensions.contains(where: { lowered.hasSuffix("." + $0) })
-                else { continue }
+                let kind: VaultEntry.Kind?
+                if lowered.hasSuffix(".md") {
+                    kind = .note
+                } else if lowered.hasSuffix(".html") || lowered.hasSuffix(".htm") {
+                    kind = .page
+                } else if VaultEntry.imageExtensions.contains(where: { lowered.hasSuffix("." + $0) }) {
+                    kind = .image
+                } else {
+                    kind = nil
+                }
+                guard let kind else { continue }
                 let real = folder.appendingPathComponent(realName)
                 let modified = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                notes.append(VaultEntry(url: real, kind: .cloudPlaceholder, modified: modified))
+                notes.append(VaultEntry(url: real, kind: kind, notDownloaded: true, modified: modified))
                 continue
             }
             if name.hasPrefix(".") { continue }
@@ -453,7 +464,8 @@ final class VaultStore {
                     && values.ubiquitousItemDownloadingStatus == .notDownloaded
                 notes.append(VaultEntry(
                     url: item,
-                    kind: notDownloaded ? .cloudPlaceholder : kind,
+                    kind: kind,
+                    notDownloaded: notDownloaded,
                     modified: values.contentModificationDate
                 ))
             }

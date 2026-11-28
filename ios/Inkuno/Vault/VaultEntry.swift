@@ -10,9 +10,6 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
         case page
         /// An image of the vault (png, jpg, gif, webp, heic, bmp, tiff, svg): read-only, shown fitted.
         case image
-        /// iCloud placeholder (`.Name.md.icloud`, or a file whose download status is not downloaded).
-        /// `url` is the real file name, which does not exist on disk until the download finishes.
-        case cloudPlaceholder
     }
 
     /// The image file extensions, lowercase and without the dot.
@@ -28,9 +25,20 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
     /// The real URL: the folder itself, or the `.md` / `.html` file (even for a placeholder).
     let url: URL
     let kind: Kind
+    /// An iCloud placeholder (`.Name.md.icloud`) stands in for this entry, or the file is ubiquitous
+    /// and not yet downloaded: the file is not on disk until its download finishes. The kind stays real
+    /// (a placeholder image is `.image`), so every entry routes by its extension.
+    let notDownloaded: Bool
     let modified: Date?
 
     var id: URL { url }
+
+    init(url: URL, kind: Kind, notDownloaded: Bool = false, modified: Date?) {
+        self.url = url
+        self.kind = kind
+        self.notDownloaded = notDownloaded
+        self.modified = modified
+    }
 
     /// Folder name, or the note name without its extension (an HTML page shows its `<title>`).
     var title: String {

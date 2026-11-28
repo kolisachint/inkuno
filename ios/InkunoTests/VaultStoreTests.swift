@@ -58,9 +58,25 @@ final class VaultStoreTests: XCTestCase {
         let entries = try store.entries(in: root)
 
         XCTAssertEqual(entries.count, 1)
-        XCTAssertEqual(entries.first?.kind, .cloudPlaceholder)
+        XCTAssertEqual(entries.first?.kind, .note)
+        XCTAssertEqual(entries.first?.notDownloaded, true)
         XCTAssertEqual(entries.first?.url.lastPathComponent, "Later.md")
         XCTAssertEqual(entries.first?.title, "Later")
+    }
+
+    func testPlaceholdersKeepTheirRealKindAndAllNotesReturnsOnlyMd() throws {
+        _ = try touch(".Pic.png.icloud")
+        _ = try touch(".Sheet.html.icloud")
+        _ = try touch(".Later.md.icloud")
+
+        let entries = try store.entries(in: root)
+        let kinds = Dictionary(uniqueKeysWithValues: entries.map { ($0.url.lastPathComponent, $0.kind) })
+
+        XCTAssertEqual(kinds, ["Pic.png": .image, "Sheet.html": .page, "Later.md": .note])
+        XCTAssertTrue(entries.allSatisfy(\.notDownloaded))
+        XCTAssertEqual(try store.allNotes().map(\.title), ["Later"])
+        XCTAssertEqual(try store.allPages().map(\.title), ["Sheet"])
+        XCTAssertEqual(try store.allImages().map(\.title), ["Pic"])
     }
 
     func testAllNotesWalksSubfolders() throws {
