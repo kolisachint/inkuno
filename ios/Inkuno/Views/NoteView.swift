@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import InkunoCore
 
 /// A request from the palette's `>` commands to open a segment of the panel for a note. `id` makes each
@@ -18,6 +19,11 @@ struct FormatRequest: Equatable {
     let format: EditorFormat
     /// Makes this request distinct from an earlier one for the same command.
     var id = UUID()
+}
+
+extension Notification.Name {
+    /// Posted after a note was renamed on save to follow its title. The object is the old URL, `userInfo["to"]` the new one.
+    static let inkunoNoteRenamed = Notification.Name("inkunoNoteRenamed")
 }
 
 /// The note editor: the live Markdown text view, loaded and saved through VaultStore.
@@ -42,6 +48,14 @@ struct NoteView: View {
     /// Pushes a note a tapped link opens, with the 0-based line of the link's heading or block (see `RootView`).
     let openLinked: (URL, Int?) -> Void
 
+    /// Where the note is now: `url` until the note is renamed on save to follow its title.
+    @State private var file: URL
+    /// The note's file name follows its title (desktop `Pane.synced`): a save renames the file to the title.
+    @State private var followsTitle = false
+    /// The `#` title the note loaded with (desktop `Pane.h1`); a new or changed one makes the file follow it.
+    @State private var loadedH1: String?
+    /// This session created the note (`VaultStore.takeCreated`): left blank, it is removed (desktop `drop_if_empty`).
+    @State private var createdHere = false
     @State private var text = ""
     /// The text last read from or written to disk. Saves only when the text differs from it.
     @State private var savedText = ""
@@ -69,6 +83,7 @@ struct NoteView: View {
 
     init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }) {
         self.url = url
+        _file = State(initialValue: url)
         self.createIfMissing = createIfMissing
         _panelRequest = panelRequest
         _formatRequest = formatRequest
@@ -79,7 +94,7 @@ struct NoteView: View {
 
     /// A scratch note lives outside the vault (`ScratchStore`): no versions, pending list or vault trash.
     private var isScratch: Bool {
-        ScratchStore.holds(url)
+        ScratchStore.holds(file)
     }
 
     var body: some View {
@@ -109,7 +124,7 @@ struct NoteView: View {
             .padding(.horizontal, pageWidth.gutter)
         }
         .background(InkColor.sheet)
-        .navigationTitle(url.deletingPathExtension().lastPathComponent)
+        .navigationTitle(file.deletingPathExtension().lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -132,6 +147,9 @@ struct NoteView: View {
                     Toggle(isOn: $showMarkdownOnLiveLine) {
                         Label("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right")
                     }
+                    Button(action: copyMarkdown) {
+                        Label("Copy Markdown", systemImage: "doc.on.doc")
+                    }
                     Divider()
                     Button(role: .destructive, action: moveToTrash) {
                         Label("Move to Trash", systemImage: "trash")
@@ -146,7 +164,7 @@ struct NoteView: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if !isScratch {
-                    PendingPill(noteURL: url) {
+                    PendingPill(noteURL: file) {
                         flush()
                         showPending = true
                     }
@@ -163,7 +181,7 @@ struct NoteView: View {
             wireEditor()
         }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteChanged)) { note in
-            guard (note.object as? URL) == url else { return }
+            guard (note.object as? URL) == file else { return }
             reloadFromDisk()
         }
         .onDisappear(perform: leave)
@@ -177,10 +195,10 @@ struct NoteView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $panelTab) { tab in
-            PanelSheet(noteURL: url, text: text, initialTab: tab, onSelectLine: { editor.reveal(line: $0) })
+            PanelSheet(noteURL: file, text: text, initialTab: tab, onSelectLine: { editor.reveal(line: $0) })
         }
         .sheet(isPresented: $showPending) {
-            PendingSheet(noteURL: url, notice: $notice)
+            PendingSheet(noteURL: file, notice: $notice)
         }
         .sheet(item: $commentDraft) { draft in
             CommentComposer(draft: draft) { said in
@@ -213,9 +231,13 @@ struct NoteView: View {
         error = nil
         do {
             if createIfMissing {
-                try vault.createIfMissing(at: url)
+                try vault.createIfMissing(at: file)
             }
-            let content = try vault.readNote(at: url)
+            if !isScratch, vault.takeCreated(file) {
+                createdHere = true
+            }
+            let content = try vault.readNote(at: file)
+            adoptTitle(of: content)
             savedText = content
             text = content
             editor.update(text: content)
@@ -250,21 +272,57 @@ struct NoteView: View {
 
     private func save() {
         guard loaded, !trashed, text != savedText else { return }
+        followTitle()
         do {
-            try vault.writeNote(text, to: url)
+            try vault.writeNote(text, to: file)
             savedText = text
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    /// Leaving the note: the text is saved, and a scratch note left blank is dropped (`clean_blank`).
+    /// Sets whether the file follows its title, from the text just read (desktop `load_note`: the file bears its
+    /// title, or the note is new). A scratch note keeps its moment as its name.
+    private func adoptTitle(of content: String) {
+        loadedH1 = h1Of(content: content)
+        followsTitle = !isScratch && NoteName.followsAtLoad(
+            stem: file.deletingPathExtension().lastPathComponent, text: content, created: createdHere
+        )
+    }
+
+    /// Renames the file to the note's title before it is written, as the desktop's `vault::save` does. A new or
+    /// changed `#` title makes the file follow its title. A name already taken keeps the file where it is: nothing
+    /// is overwritten (the rename refuses), and the text is saved under the current name.
+    private func followTitle() {
+        guard !isScratch, vault.hasVault else { return }
+        followsTitle = NoteName.follows(followsTitle, loadedH1: loadedH1, text: text)
+        guard followsTitle else { return }
+        let stem = NoteName.wantedStem(text: text)
+        guard stem != file.deletingPathExtension().lastPathComponent else { return }
+        let target = file.deletingLastPathComponent().appendingPathComponent(stem + ".md")
+        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        guard let renamed = try? vault.renameItem(at: file, to: stem + ".md") else { return }
+        let old = file
+        file = renamed
+        NotificationCenter.default.post(name: .inkunoNoteRenamed, object: old, userInfo: ["to": renamed])
+    }
+
+    /// Leaving the note: the text is saved, and a scratch note left blank is dropped (`clean_blank`), as is a
+    /// vault note this session created and left blank (`drop_if_empty`).
     private func leave() {
         guard !trashed else { return }
         flush()
         if isScratch {
-            ScratchStore.discardIfBlank(url)
+            ScratchStore.discardIfBlank(file)
+        } else if createdHere, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            vault.discardBlankNote(at: file)
         }
+    }
+
+    /// Copies the whole file's text, as it is on screen, to the pasteboard.
+    private func copyMarkdown() {
+        UIPasteboard.general.string = text
+        flash("Markdown copied.")
     }
 
     /// The file changed on disk under the editor: after accept or reject, or a comment resolved from the
@@ -272,8 +330,10 @@ struct NoteView: View {
     private func reloadFromDisk() {
         guard loaded, !trashed else { return }
         do {
-            let content = try vault.readNote(at: url)
+            let content = try vault.readNote(at: file)
             guard content != text else { return }
+            createdHere = false
+            adoptTitle(of: content)
             savedText = content
             text = content
             editor.update(text: content)
@@ -285,7 +345,7 @@ struct NoteView: View {
     /// Opens the panel segment a palette command asked for. The palette has closed by now (RootView sends the
     /// request from the palette's dismissal), so the panel can present.
     private func openRequested(_ request: PanelRequest?) {
-        guard let request, request.url == url else { return }
+        guard let request, request.url == file else { return }
         panelRequest = nil
         flush()
         panelTab = request.tab
@@ -293,7 +353,7 @@ struct NoteView: View {
 
     /// Applies the formatting the palette asked for, in the editor, as an ordinary edit: it can be undone.
     private func applyRequested(_ request: FormatRequest?) {
-        guard let request, request.url == url, loaded else { return }
+        guard let request, request.url == file, loaded else { return }
         formatRequest = nil
         editor.apply(request.format)
     }
@@ -311,8 +371,8 @@ struct NoteView: View {
         flush()
         do {
             let updated = try CommentFormat.reply(in: text, comment: comment, said: said)
-            try vault.writeNote(updated, to: url)
-            NotificationCenter.default.post(name: .inkunoNoteChanged, object: url)
+            try vault.writeNote(updated, to: file)
+            NotificationCenter.default.post(name: .inkunoNoteChanged, object: file)
             openedComment = CommentFormat.parse(updated).first { $0.startUtf16 == comment.startUtf16 }
             return true
         } catch {
@@ -326,8 +386,8 @@ struct NoteView: View {
         flush()
         do {
             let updated = try CommentFormat.resolve(in: text, comment: comment)
-            try vault.writeNote(updated, to: url)
-            NotificationCenter.default.post(name: .inkunoNoteChanged, object: url)
+            try vault.writeNote(updated, to: file)
+            NotificationCenter.default.post(name: .inkunoNoteChanged, object: file)
             openedComment = nil
         } catch {
             self.error = error.localizedDescription
@@ -351,7 +411,7 @@ struct NoteView: View {
             showNote(noteURL, anchor: target.anchor)
         case .note:
             let isFromRoot = link.target.hasPrefix("/")
-            let folder = isFromRoot ? vault.vaultURL : url.deletingLastPathComponent()
+            let folder = isFromRoot ? vault.vaultURL : file.deletingLastPathComponent()
             let path = isFromRoot ? String(link.target.dropFirst()) : link.target
             let anchor = link.anchor.map { InkunoCore.LinkAnchor.heading(title: $0) } ?? .whole
             guard let noteURL = folder?.appendingPathComponent(path) else { return }
@@ -412,7 +472,7 @@ struct NoteView: View {
     private func saveVersion() {
         flush()
         do {
-            if try vault.saveVersion(of: url) == nil {
+            if try vault.saveVersion(of: file) == nil {
                 flash("Already saved: nothing changed.")
             } else {
                 flash("Version saved.")
@@ -426,13 +486,13 @@ struct NoteView: View {
     /// folder it came from. The notice belongs to the stack, so it stays once this screen has closed.
     private func moveToTrash() {
         flush()
-        let title = url.deletingPathExtension().lastPathComponent
+        let title = file.deletingPathExtension().lastPathComponent
         do {
             if isScratch {
-                try ScratchStore.trash(url)
+                try ScratchStore.trash(file)
                 notice = InkNotice("Moved “\(title)” to Trash", duration: 4)
             } else {
-                let trashedURL = try vault.trashItem(at: url)
+                let trashedURL = try vault.trashItem(at: file)
                 notice = InkNotice("Moved “\(title)” to Trash", duration: 4, actionTitle: "Undo") {
                     do {
                         try vault.restoreFromTrash(at: trashedURL)

@@ -49,6 +49,8 @@ final class VaultStore {
     private let defaults: UserDefaults
     /// The folder whose security-scoped access this store started and must stop.
     private var scopedURL: URL?
+    /// The notes this store created and no note view has opened since (`takeCreated`).
+    private var createdNotes: Set<URL> = []
 
     /// The app's store: restores the folder from the saved bookmark.
     init(defaults: UserDefaults = .standard) {
@@ -258,7 +260,30 @@ final class VaultStore {
         let data = Data(text.utf8)
         try coordinateWrite(url) { try data.write(to: $0, options: .withoutOverwriting) }
         indexNote(at: url, text: text)
+        createdNotes.insert(url)
         return url
+    }
+
+    /// Whether this store created the note at `url` and no note view has opened it since. The first call answers
+    /// true and clears the mark: a note created here and left blank is removed (`discardBlankNote`).
+    func takeCreated(_ url: URL) -> Bool {
+        createdNotes.remove(url) != nil
+    }
+
+    /// Removes the note at `url` when its text is blank: only a blank file goes, anything written stays. True when
+    /// it was removed (desktop `drop_if_empty`).
+    @discardableResult
+    func discardBlankNote(at url: URL) -> Bool {
+        guard let text = try? readNote(at: url),
+              text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return false }
+        do {
+            try coordinateWrite(url) { try FileManager.default.removeItem(at: $0) }
+        } catch {
+            return false
+        }
+        indexRemoved(at: url, isFolder: false)
+        return true
     }
 
     /// `Untitled.md`, `Untitled 2.md`, … in `folder`: the first name not taken.
