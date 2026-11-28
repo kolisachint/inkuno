@@ -91,7 +91,24 @@ final class FigureCache {
     }
 
     /// Called on the main thread when a render lands or fails, so the editor redraws its figures.
-    var onChange: (() -> Void)?
+    /// Multicast: the editor and the fullscreen viewer both observe.
+    private var changeHandlers: [UUID: () -> Void] = [:]
+
+    /// Observes render completions on the main thread. The token removes the observation.
+    func observeChanges(_ handler: @escaping () -> Void) -> UUID {
+        lock.lock()
+        let id = UUID()
+        changeHandlers[id] = handler
+        lock.unlock()
+        return id
+    }
+
+    /// Removes an observation added by `observeChanges`.
+    func removeObserver(_ id: UUID) {
+        lock.lock()
+        changeHandlers.removeValue(forKey: id)
+        lock.unlock()
+    }
 
     private let lock = NSLock()
     private var entries: [Key: Entry] = [:]
@@ -145,8 +162,11 @@ final class FigureCache {
         } else {
             entries[key] = .failed
         }
+        let handlers = Array(changeHandlers.values)
         lock.unlock()
-        onChange?()
+        for handler in handlers {
+            handler()
+        }
     }
 
     /// An image entry of the core's rendered PNG, nil when the PNG is not an image.

@@ -169,12 +169,27 @@ struct FigureBlock: Hashable {
 /// Where the editor draws one figure: its display size, and whether its source shows (its line is live).
 struct PlacedFigure: Equatable {
     let figure: FigureBlock
+    /// The request that renders the figure at its display size.
+    let request: FigureCache.Request
     /// The image size in points. A block wider than the column scrolls sideways at this size.
     let displaySize: CGSize
     /// The render this size draws: ready, loading, or failed.
     let entry: FigureCache.Entry
     /// The caret is in the figure's lines: the source shows above it as Preview.
     let live: Bool
+
+    /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
+    var largeRequest: FigureCache.Request {
+        var large = request
+        switch figure.kind {
+        case .mermaid:
+            large.widthPx = min(2400, max(large.widthPx * 2, 1200))
+        case .mathDisplay, .mathInline:
+            large.display = true
+            large.sizePt = 30
+        }
+        return large
+    }
 }
 
 /// The layout of a note's figures: what the styler hides and reserves, and what the views draw.
@@ -213,17 +228,17 @@ struct FigureLayout: Equatable {
             let live = figure.lines.contains(caretLine ?? -1)
             switch figure.kind {
             case .mermaid, .mathDisplay:
-                let (size, entry) = blockSize(
+                let sized = blockSize(
                     figure: figure, columnWidth: columnWidth, scale: scale, dark: dark,
                     ink: ink, bodySize: bodySize, lookup: lookup
                 )
-                entries[figure] = entry
+                entries[figure] = sized.entry
                 // An unreadable block is an error box, not its source; on the caret the error drops its
                 // Show source button (the source already shows above it).
-                let height = size.height + (live ? captionHeight : 0)
-                placed.append(PlacedFigure(figure: figure,
-                                            displaySize: CGSize(width: size.width, height: height),
-                                            entry: entry, live: live))
+                let height = sized.size.height + (live ? captionHeight : 0)
+                placed.append(PlacedFigure(figure: figure, request: sized.request,
+                                            displaySize: CGSize(width: sized.size.width, height: height),
+                                            entry: sized.entry, live: live))
                 spacing[figure.lines.lowerBound] = gap + height + gap
             case .mathInline:
                 let request = FigureCache.Request(
@@ -254,7 +269,8 @@ struct FigureLayout: Equatable {
                 if !live {
                     inlineWidths[figure.range.location] = width
                 }
-                placed.append(PlacedFigure(figure: figure, displaySize: CGSize(width: width, height: height),
+                placed.append(PlacedFigure(figure: figure, request: request,
+                                           displaySize: CGSize(width: width, height: height),
                                            entry: entry, live: live))
             }
         }
@@ -266,7 +282,7 @@ struct FigureLayout: Equatable {
     static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
                           ink: FigureCache.Ink, bodySize: CGFloat,
                           lookup: (FigureCache.Request) -> FigureCache.Entry)
-        -> (size: CGSize, entry: FigureCache.Entry) {
+        -> (size: CGSize, entry: FigureCache.Entry, request: FigureCache.Request) {
         let probe = FigureCache.Request(
             kind: figure.kind, source: figure.source, dark: dark, widthPx: 0,
             display: figure.kind == .mathDisplay, ink: ink,
@@ -275,9 +291,9 @@ struct FigureLayout: Equatable {
         let probed = lookup(probe)
         guard case .ready(_, let pixels) = probed, pixels.width > 0, pixels.height > 0 else {
             if case .failed = probed {
-                return (CGSize(width: columnWidth, height: errorHeight), probed)
+                return (CGSize(width: columnWidth, height: errorHeight), probed, probe)
             }
-            return (CGSize(width: columnWidth, height: estimatedBlockHeight), probed)
+            return (CGSize(width: columnWidth, height: estimatedBlockHeight), probed, probe)
         }
         // The probe renders at twice the SVG's natural size: half its pixels are the natural size in units,
         // and a unit draws as a point.
@@ -290,7 +306,7 @@ struct FigureLayout: Equatable {
             sizePt: figure.kind == .mathDisplay ? bodySize : 16
         )
         let entry = lookup(request)
-        return (size, entry)
+        return (size, entry, request)
     }
 
     /// The size a natural diagram or formula draws at in a column: its natural size when it fits, the column
