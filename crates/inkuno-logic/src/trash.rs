@@ -1,5 +1,38 @@
-//! Names in a trash folder: a trashed item keeps its name, numbered when the name is taken. Pure:
-//! `taken` says whether a name is already in the folder (the shell asks the disk).
+//! The trash of a folder (a vault, or the scratch folder): a trashed item keeps its name, numbered
+//! when the name is taken. Pure: `taken` says whether a name is already in the folder (the shell asks
+//! the disk). The layout is the same for every folder:
+//!
+//! ```text
+//! <folder>/.inkuno/trash/             the trashed notes and folders, under their names
+//! <folder>/.inkuno/trash/.revisions/  the revision histories of the trashed items
+//! ```
+//!
+//! Nothing in it is deleted, except by the two confirmed gestures: Empty Trash and Purge Revisions.
+
+use std::path::{Path, PathBuf};
+
+/// The trash of a folder, relative to its root: `.inkuno/trash`.
+pub const DIR: &str = ".inkuno/trash";
+/// The bin of the revision histories of the trashed items, inside the trash: a trashed note's history
+/// waits here under the name the note got in the trash.
+pub const REVISIONS: &str = ".revisions";
+/// The trash of a vault before `DIR`: its notes and folders are moved from it on open.
+pub const LEGACY_DIR: &str = ".trash";
+
+/// The trash of the folder at `root`: `root/.inkuno/trash`.
+pub fn dir(root: &Path) -> PathBuf {
+    root.join(DIR)
+}
+
+/// The bin of the revision histories of the trashed items of the folder at `root`.
+pub fn revision_bin(root: &Path) -> PathBuf {
+    dir(root).join(REVISIONS)
+}
+
+/// Whether a name in the trash folder is a trashed item (a note or a folder), not the revision bin.
+pub fn is_item(name: &str) -> bool {
+    name != REVISIONS
+}
 
 /// The name a trashed item gets in a folder: `name` when free, else `2 name`, `3 name`… (the first
 /// free one). Nothing in the folder is replaced.
@@ -26,5 +59,18 @@ mod tests {
     fn a_taken_name_is_numbered_with_the_first_free_number() {
         let taken = ["Plan.md", "2 Plan.md"];
         assert_eq!(name("Plan.md", |c| taken.contains(&c)), "3 Plan.md");
+    }
+
+    #[test]
+    fn the_trash_and_its_revision_bin_sit_under_the_folder_inkuno() {
+        let root = Path::new("/home/a/vault");
+        assert_eq!(dir(root), PathBuf::from("/home/a/vault/.inkuno/trash"));
+        assert_eq!(
+            revision_bin(root),
+            PathBuf::from("/home/a/vault/.inkuno/trash/.revisions")
+        );
+        // The bin is not an item of the trash; a note is.
+        assert!(!is_item(".revisions"));
+        assert!(is_item("Plan.md"));
     }
 }
