@@ -33,11 +33,21 @@ struct HTMLPageView: View {
         _currentURL = State(initialValue: url)
     }
 
-    /// The compiled network-blocking rules, loaded once per page (see `PageContentRules`).
+    /// The compiled network-blocking rules, installed before the webview is created (see `PageContentRules`).
     @State private var contentRules: WKContentRuleList?
+    /// The rules failed to compile: the page shows an error and nothing loads.
+    @State private var rulesFailed = false
 
     var body: some View {
-        PageWebView(url: currentURL, root: url.deletingLastPathComponent(), contentRules: contentRules, webView: $webView, onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 })
+        Group {
+            if let contentRules {
+                PageWebView(url: currentURL, root: url.deletingLastPathComponent(), contentRules: contentRules, webView: $webView, onVaultFile: openVaultFile, onExternal: { pendingExternal = $0 })
+            } else if rulesFailed {
+                ContentUnavailableView("This page cannot open safely", systemImage: "exclamationmark.shield", description: Text("The network block failed to compile, so nothing loads."))
+            } else {
+                ProgressView()
+            }
+        }
             .background(Color.white)
             .navigationTitle(title.isEmpty ? currentURL.deletingPathExtension().lastPathComponent : title)
             .navigationBarTitleDisplayMode(.inline)
@@ -71,9 +81,14 @@ struct HTMLPageView: View {
             }
             .task(id: currentURL) { title = HTMLTitle.displayTitle(for: currentURL, vault: vault) }
             .task {
-                // Compiled once: compiling the same identifier again returns the cached list.
-                if contentRules == nil {
-                    contentRules = await PageContentRules.compiled()
+                // Compiled before the webview is created (cached by id): a failure shows an error and
+                // nothing loads.
+                if contentRules == nil, !rulesFailed {
+                    if let list = await PageContentRules.compiled() {
+                        contentRules = list
+                    } else {
+                        rulesFailed = true
+                    }
                 }
             }
             .sheet(isPresented: $showBacklinks) {
@@ -189,7 +204,7 @@ struct HTMLPageView: View {
 /// link still reaches the navigation policy below and asks before Safari. Vault-relative files keep
 /// loading, so a page's own images and scripts work with no network.
 enum PageContentRules {
-    /// The store identifier: compiling twice returns the cached list.
+    /// The store identifier: the compiled list is looked up by this id and cached after compiling once.
     static let identifier = "inkuno.block-network"
 
     /// Blocks `http`/`https` loads of every subresource type (`document` and `popup` excluded).
@@ -197,28 +212,88 @@ enum PageContentRules {
     [{"trigger": {"url-filter": "^https?://", "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media"]}, "action": {"type": "block"}}]
     """
 
-    /// Compiles the rules, or nil when the store fails (the page still opens; its CSP and the
-    /// navigation policy below keep the network closed).
+    /// The compiled list, cached after the first compile, so every page and image webview shares one.
+    private static var cached: WKContentRuleList?
+
+    /// Looks the list up by id, compiling it once when it is not there yet. A compile failure is not
+    /// cached: nil returns and the next page retries, while the failing page shows an error and loads nothing.
     static func compiled() async -> WKContentRuleList? {
+        if let cached { return cached }
+        guard let store = WKContentRuleListStore.default() else { return nil }
+        if let found = await store.ruleList(forIdentifier: identifier) {
+            cached = found
+            return found
+        }
+        let list = await store.compileRuleList(identifier: identifier, json: json)
+        cached = list
+        return list
+    }
+}
+
+extension WKContentRuleListStore {
+    /// The compiled list for `identifier`, if the store has one.
+    fileprivate func ruleList(forIdentifier identifier: String) async -> WKContentRuleList? {
         await withCheckedContinuation { continuation in
-            WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: identifier, encodedContentRuleList: json
-            ) { list, _ in
+            lookUpContentRuleList(forIdentifier: identifier) { list, _ in
+                continuation.resume(returning: list)
+            }
+        }
+    }
+
+    /// Compiles `json` under `identifier`.
+    fileprivate func compileRuleList(identifier: String, json: String) async -> WKContentRuleList? {
+        await withCheckedContinuation { continuation in
+            compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { list, _ in
                 continuation.resume(returning: list)
             }
         }
     }
 }
 
+/// Where a navigation in a file-viewer webview goes: the policy of `PageWebView.Coordinator`, by URL.
+/// `allow` loads in the webview, `vaultFile` opens the same-folder `.md` file, `ask` asks before Safari,
+/// and `cancel` stops silently. Only a main-frame link the person tapped (`isUserLink`) ever asks: every
+/// other navigation out of the folder — a subframe, a scripted hop — stops silently.
+enum PageNavigation: Equatable {
+    case allow
+    case vaultFile(URL)
+    case ask(URL)
+    case cancel
+
+    /// Routes `url`: in-folder files load (`.md` as their note), anything climbing out or off the disk
+    /// asks only for a tapped main-frame link and otherwise stops silently.
+    static func route(url: URL, root: URL, isUserLink: Bool) -> PageNavigation {
+        if url.isFileURL {
+            let folder = root.standardizedFileURL.path
+            let path = url.standardizedFileURL.path
+            guard path == root.standardizedFileURL.path || path.hasPrefix(folder + "/") else {
+                return isUserLink ? .ask(url) : .cancel
+            }
+            if url.pathExtension.lowercased() == "md" {
+                return .vaultFile(url)
+            }
+            return .allow
+        }
+        if url.scheme == nil || url.scheme?.lowercased() == "about" {
+            return .allow
+        }
+        return isUserLink ? .ask(url) : .cancel
+    }
+}
+
 /// The shared file-viewer webview (HTML pages and SVG/WebP/GIF images): `loadFileURL` with read
-/// access to the file's folder, so a file reaches its own folder and nothing else.
+/// access to the file's folder, so a file reaches its own folder and nothing else. The compiled
+/// network block is installed on the configuration before the webview is created, so no subresource
+/// loads before it lands.
 struct PageWebView: UIViewRepresentable {
     /// The file on screen.
     let url: URL
     /// The folder the page is served from (the file it opened with): links may not climb out of it.
     let root: URL
-    /// The compiled network block, added once (see `PageContentRules`).
-    let contentRules: WKContentRuleList?
+    /// The compiled network block, installed before the first load (see `PageContentRules`).
+    let contentRules: WKContentRuleList
+    /// Whether page scripts run. HTML pages draw their own charts; images never need scripts.
+    var allowsJavaScript = true
     @Binding var webView: WKWebView?
     var onVaultFile: (URL) -> Void
     var onExternal: (URL) -> Void
@@ -228,7 +303,14 @@ struct PageWebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView()
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(contentRules)
+        if !allowsJavaScript {
+            let prefs = WKWebpagePreferences()
+            prefs.allowsContentJavaScript = false
+            config.defaultWebpagePreferences = prefs
+        }
+        let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
         // Served only from its own folder: the same rule as the Mac tab (`html_page_root`).
@@ -243,13 +325,6 @@ struct PageWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        // The network block lands after the first paint (it compiles off the main thread): adding
-        // it then reloading once keeps every subresource closed from the start.
-        if let contentRules, !context.coordinator.rulesApplied {
-            context.coordinator.rulesApplied = true
-            view.configuration.userContentController.add(contentRules)
-            view.reload()
-        }
         // Same-folder page links move within this view (no router change).
         if context.coordinator.loaded != url {
             context.coordinator.loaded = url
@@ -260,8 +335,6 @@ struct PageWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         let parent: PageWebView
         var loaded: URL?
-        /// Whether the network block is in the page's content controller.
-        var rulesApplied = false
 
         init(parent: PageWebView) {
             self.parent = parent
@@ -272,31 +345,21 @@ struct PageWebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if target.isFileURL {
-                // Own-folder files load in-app; anything climbing out only asks before Safari.
-                let folder = parent.root.standardizedFileURL.path
-                let path = target.standardizedFileURL.path
-                guard path == parent.root.standardizedFileURL.path || path.hasPrefix(folder + "/") else {
-                    parent.onExternal(target)
-                    decisionHandler(.cancel)
-                    return
-                }
-                // A same-folder `.md` link opens its note instead of showing source.
-                if target.pathExtension.lowercased() == "md" {
-                    parent.onVaultFile(target)
-                    decisionHandler(.cancel)
-                    return
-                }
+            // Only a tapped main-frame link ever asks: a target of `_blank` has no frame yet and
+            // counts as tapped.
+            let isUserLink = action.navigationType == .linkActivated && (action.targetFrame?.isMainFrame ?? true)
+            switch PageNavigation.route(url: target, root: parent.root, isUserLink: isUserLink) {
+            case .allow:
                 decisionHandler(.allow)
-                return
+            case .vaultFile(let file):
+                parent.onVaultFile(file)
+                decisionHandler(.cancel)
+            case .ask(let external):
+                parent.onExternal(external)
+                decisionHandler(.cancel)
+            case .cancel:
+                decisionHandler(.cancel)
             }
-            if target.scheme?.lowercased() == "about" || target.scheme == nil {
-                decisionHandler(.allow)
-                return
-            }
-            // Outside links (`https:`, `mailto:`, …) ask before Safari: no script bridge to the app.
-            parent.onExternal(target)
-            decisionHandler(.cancel)
         }
     }
 }
