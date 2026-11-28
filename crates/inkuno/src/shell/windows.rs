@@ -10,6 +10,17 @@ use crate::logic::{
 };
 use gpui::{AnyWindowHandle, Global, WeakEntity, WindowId};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The session is written on every change of folder or tabs, but a window being moved or resized
+/// (every frame of it, through `Shell::publish`) writes at most once per `SAVE_GAP`: the place is
+/// held back and flushed after the gap, or when a window closes.
+const SAVE_GAP: Duration = Duration::from_millis(500);
+
+/// When the session was last written, and the windows it holds.
+static LAST_SAVE: Mutex<(Option<Instant>, Vec<Saved>)> = Mutex::new((None, Vec::new()));
+/// A place-only change held back by the throttle: the newest windows, written after the gap.
+static PENDING: Mutex<Option<Vec<Saved>>> = Mutex::new(None);
 
 /// A window open now: its handle, its shell, and what the session holds for it (kept up to date by
 /// `record`, which saves the session when it changes).
@@ -70,7 +81,9 @@ pub(super) fn record(id: WindowId, saved: Saved, cx: &mut App) {
     save(cx);
 }
 
-/// Writes the session: every open window, in the order they were opened.
+/// Writes the session: every open window, in the order they were opened. A change of folder or tabs
+/// writes at once; a window that only moved writes at most once per `SAVE_GAP` (the rest waits in
+/// `PENDING` for the gap or the quit).
 fn save(cx: &mut App) {
     let windows: Vec<Saved> = cx
         .default_global::<Windows>()
@@ -78,16 +91,56 @@ fn save(cx: &mut App) {
         .iter()
         .map(|open| open.saved.clone())
         .collect();
+    let mut last = LAST_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+    if windows == last.1 {
+        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    }
+    if holds_back(&last.1, &windows, last.0.map(|at| at.elapsed())) {
+        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(windows);
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(SAVE_GAP).await;
+            cx.update(|_| flush());
+        })
+        .detach();
+        return;
+    }
     vault::save_session(&session::write(&windows));
+    *last = (Some(Instant::now()), windows);
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// A window was closed. The others stay and the session forgets it; the last one closing quits the
-/// app, and the session keeps the place it was saved at (the next start reopens it).
+/// Whether a session change waits for the gap: the windows are the same ones showing the same
+/// things, and only their place changed since a recent write. Anything else (a folder opened, a tab
+/// changed, nothing written yet) writes at once.
+fn holds_back(before: &[Saved], after: &[Saved], since_write: Option<Duration>) -> bool {
+    before != after
+        && before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(old, new)| old.folder == new.folder && old.panes == new.panes)
+        && since_write.is_some_and(|gap| gap < SAVE_GAP)
+}
+
+/// Writes a held-back session, if there is one.
+fn flush() {
+    let pending = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(windows) = pending {
+        vault::save_session(&session::write(&windows));
+        *LAST_SAVE.lock().unwrap_or_else(|e| e.into_inner()) = (Some(Instant::now()), windows);
+    }
+}
+
+/// A window was closed. The others stay and the session forgets it; the last one closing flushes
+/// the session (so the place it was saved at is the last one) and quits the app, and the next start
+/// reopens it.
 pub(super) fn closed(cx: &mut App, id: WindowId) {
     let windows = cx.default_global::<Windows>();
     let before = windows.open.len();
     windows.open.retain(|open| open.window.window_id() != id);
     if windows.open.is_empty() {
+        flush();
         cx.quit();
     } else if windows.open.len() != before {
         save(cx);
@@ -290,5 +343,39 @@ fn show_asked(path: &Path, cx: &mut App) -> Result<(), String> {
     }) {
         Ok(Ok(answer)) => answer,
         _ => Err(format!("no window shows {}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved(folder: Option<&str>, bounds: Option<[f32; 4]>, panes: &str) -> Saved {
+        Saved {
+            folder: folder.map(PathBuf::from),
+            bounds,
+            panes: panes.into(),
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_place_change_waits_for_the_gap() {
+        let before = vec![saved(Some("/v"), Some([0., 0., 800., 600.]), "tabs")];
+        let moved = vec![saved(Some("/v"), Some([10., 0., 800., 600.]), "tabs")];
+        // Only the place changed, and the last write is fresh: held back.
+        assert!(holds_back(&before, &moved, Some(Duration::from_millis(100))));
+        // The gap passed: written at once.
+        assert!(!holds_back(&before, &moved, Some(Duration::from_millis(600))));
+        // Nothing written yet: written at once.
+        assert!(!holds_back(&before, &moved, None));
+        // Nothing changed: nothing to write.
+        assert!(!holds_back(&before, &before, Some(Duration::ZERO)));
+        // Another folder, other tabs, another window: content, written at once.
+        let elsewhere = vec![saved(Some("/w"), Some([10., 0., 800., 600.]), "tabs")];
+        assert!(!holds_back(&before, &elsewhere, Some(Duration::ZERO)));
+        let retabbed = vec![saved(Some("/v"), Some([10., 0., 800., 600.]), "other")];
+        assert!(!holds_back(&before, &retabbed, Some(Duration::ZERO)));
+        let closed = vec![];
+        assert!(!holds_back(&before, &closed, Some(Duration::ZERO)));
     }
 }

@@ -74,10 +74,11 @@ pub fn load_file(name: &str) -> String {
 pub fn save_file(name: &str, text: &str) {
     let path = config_dir().join("inkuno").join(name);
     // Mere convenience: if writing fails, the app will reopen with its original settings.
+    // Atomic (`write`): a crash never leaves half a file behind.
     let _ = path
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|_| fs::write(path, text));
+        .and_then(|_| write(&path, text));
 }
 
 /// The session: every open window's folder, bounds and tabs (`inkuno_logic::session`), saved on each
