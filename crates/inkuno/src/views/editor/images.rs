@@ -73,8 +73,17 @@ pub(super) fn loading_size(column: f32) -> (f32, f32) {
     (column.min(480.), 180.)
 }
 
+/// Height of the caption under a picture: its alternative text, dimmed and centred.
+pub(super) const CAPTION: Pixels = px(20.);
+
+/// Left edge of a box `wide` across, centred in a column `column` wide.
+pub(super) fn centred(column: Pixels, wide: Pixels) -> Pixels {
+    ((column - wide) / 2.).max(px(0.))
+}
+
 /// Size on screen of a picture of `natural` size, with its `width=` and `height=` attributes if
-/// any: never wider than the column, the aspect kept.
+/// any, the aspect kept. With attributes, the picture is never wider than the column. Without
+/// them, a picture of half the column or more fills the column; a narrower one stays natural.
 pub(super) fn fit(
     natural: (f32, f32),
     attrs: (Option<f32>, Option<f32>),
@@ -86,13 +95,18 @@ pub(super) fn fit(
         attrs.0.filter(|v| v.is_finite() && *v > 0.),
         attrs.1.filter(|v| v.is_finite() && *v > 0.),
     );
+    let explicit = attrs.0.is_some() || attrs.1.is_some();
     let (w, h) = match attrs {
         (Some(w), Some(h)) => (w, h),
         (Some(w), None) => (w, w * nh / nw),
         (None, Some(h)) => (h * nw / nh, h),
         (None, None) => (nw, nh),
     };
-    let scale = (column / w.max(1.)).min(1.);
+    let scale = match explicit {
+        true => (column / w.max(1.)).min(1.),
+        false if w < column / 2. => 1.,
+        false => column / w.max(1.),
+    };
     (w * scale, h * scale)
 }
 
@@ -215,10 +229,16 @@ mod tests {
     #[test]
     fn sizes_follow_the_column_and_the_attributes() {
         assert_eq!(fit((400., 200.), (None, None), 200.), (200., 100.));
-        assert_eq!(fit((100., 50.), (None, None), 200.), (100., 50.));
+        // Half the column or more fills it; a narrower picture stays natural.
+        assert_eq!(fit((90., 45.), (None, None), 200.), (90., 45.));
+        assert_eq!(fit((100., 50.), (None, None), 200.), (200., 100.));
+        assert_eq!(fit((40., 20.), (None, None), 800.), (40., 20.));
+        assert_eq!(fit((500., 250.), (None, None), 800.), (800., 400.));
+        // Attributes give the size: only a picture wider than the column shrinks.
         assert_eq!(fit((100., 50.), (Some(300.), None), 200.), (200., 100.));
         assert_eq!(fit((100., 50.), (Some(50.), Some(20.)), 200.), (50., 20.));
         assert_eq!(fit((100., 50.), (None, Some(100.)), 800.), (200., 100.));
+        assert_eq!(fit((100., 50.), (Some(300.), None), 800.), (300., 150.));
     }
 
     #[test]

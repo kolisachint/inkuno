@@ -494,7 +494,7 @@ impl Editor {
     pub(super) fn image_bounds(&self, row: &Row) -> Option<Bounds<Pixels>> {
         let (_, s) = row.image.as_ref()?;
         Some(Bounds::new(
-            self.origin + point(px(0.), row.image_top()),
+            self.origin + point(centred(self.width, s.width), row.image_top()),
             *s,
         ))
     }

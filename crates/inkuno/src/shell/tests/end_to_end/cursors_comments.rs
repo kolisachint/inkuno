@@ -213,7 +213,8 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     });
     cx.run_until_parked();
     assert!(shell.read_with(cx, |s, _| s.menu.as_ref().is_some_and(|m| m.commented)));
-    shell.update(cx, |s, _| s.menu = None);
+    cx.simulate_keystrokes("escape");
+    assert!(shell.read_with(cx, |s, _| s.menu.is_none()));
     // The badge at its limits: one comment or a hundred and twenty. It stays in the window, away from the
     // band's toggle, and its size does not change.
     let kept = text(cx);
