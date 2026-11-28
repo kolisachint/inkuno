@@ -1696,17 +1696,73 @@ pub fn callout(line: &str) -> Option<Range<usize>> {
 // body). A "visible" rank does not count the dash line: 0 is the header, 1 the first body row.
 // Each gesture returns the changed grid, always rectangular and with its dashes; `None` when nothing is left.
 
+/// A setext heading underline: `===` (level 1) or `---` (level 2). Up to three
+/// spaces of indent, then one run of the same character, trailing spaces or tabs only.
+/// `***`, `= =` and four-space indented runs are not underlines.
+pub fn setext_level(line: &str) -> Option<u8> {
+    if indent_columns(line) > 3 || line.trim().is_empty() {
+        return None;
+    }
+    let rest = &line[indent_len(line)..];
+    let c = rest.as_bytes()[0];
+    if c != b'=' && c != b'-' {
+        return None;
+    }
+    // One run of the same character, trailing spaces or tabs only: `= =` is no underline.
+    let run = rest.trim_end_matches([' ', '\t']);
+    run.bytes()
+        .all(|b| b == c)
+        .then_some(if c == b'=' { 1 } else { 2 })
+}
+
 /// Headings of the text: level (1 to 6), label, start of their line. A code block line
 /// is not a heading, nor is a front matter line; as on screen, a ``` without a
-/// closing fence opens no block.
+/// closing fence opens no block. A paragraph line (or run of lines) underlined with
+/// `===` or `---` is a setext heading (levels 1 and 2); the underline itself is not listed.
 pub fn headings(text: &str) -> Vec<(u8, &str, usize)> {
     let meta = front_matter(text);
+    let body = &text[meta..];
+    let prose = prose_lines(body);
+    let kinds: Vec<Kind> = prose
+        .iter()
+        .map(|(_, line)| classify(line, false).0)
+        .collect();
+    let next_at = |i: usize| prose[i].0 + prose[i].1.len() + 1;
     let mut found = Vec::new();
-    for (at, line) in prose_lines(&text[meta..]) {
+    let mut i = 0;
+    while i < prose.len() {
+        let (at, line) = prose[i];
         if let (Kind::Heading(_), marker) = classify(line, false) {
             let level = line.trim_start().bytes().take_while(|&b| b == b'#').count() as u8;
             found.push((level, line[marker..].trim(), meta + at));
+            i += 1;
+            continue;
         }
+        // A setext heading: a run of paragraph lines closed by a `===`/`---` underline.
+        // Only adjacent lines (no fence between them) belong to one heading, and the
+        // underline itself never joins the run as content.
+        if kinds[i] == Kind::Para && !line.trim().is_empty() && setext_level(line).is_none() {
+            let mut end = i;
+            while end + 1 < prose.len()
+                && prose[end + 1].0 == next_at(end)
+                && kinds[end + 1] == Kind::Para
+                && !prose[end + 1].1.trim().is_empty()
+                && setext_level(prose[end + 1].1).is_none()
+            {
+                end += 1;
+            }
+            if end + 1 < prose.len()
+                && prose[end + 1].0 == next_at(end)
+                && let Some(level) = setext_level(prose[end + 1].1)
+            {
+                let start = prose[i].0;
+                let stop = prose[end].0 + prose[end].1.len();
+                found.push((level, body[start..stop].trim(), meta + start));
+                i = end + 2;
+                continue;
+            }
+        }
+        i += 1;
     }
     found
 }
@@ -1948,6 +2004,30 @@ mod tests {
         assert_eq!(classify("#######", false), (Kind::Para, 0));
         assert_eq!(classify("#a", false), (Kind::Para, 0));
         assert_eq!(headings("# \n#\n"), [(1, "", 0), (1, "", 3)]);
+    }
+
+    #[test]
+    fn setext_underline_makes_the_line_above_a_heading() {
+        assert_eq!(setext_level("==="), Some(1));
+        assert_eq!(setext_level("  ---  "), Some(2));
+        assert_eq!(setext_level("-"), Some(2));
+        assert_eq!(setext_level("***"), None);
+        assert_eq!(setext_level("= ="), None);
+        assert_eq!(setext_level("    ---"), None);
+        assert_eq!(setext_level("> ---"), None);
+        // The underline makes the line above a heading; it is not listed itself.
+        assert_eq!(headings("Title\n=====\n"), [(1, "Title", 0)]);
+        assert_eq!(headings("Sub\n---\n"), [(2, "Sub", 0)]);
+        // A blank line breaks the paragraph: only the line above the underline counts.
+        assert_eq!(headings("Title\n\n=====\n"), []);
+        // Several lines share one underline; the label spans them.
+        assert_eq!(headings("a\nb\n===\n"), [(1, "a\nb", 0)]);
+        // After a heading, a list item, a quote or a fence the underline is text, not a closer.
+        assert_eq!(headings("# Atx\n===\n"), [(1, "Atx", 0)]);
+        assert_eq!(headings("- item\n---\n"), []);
+        assert_eq!(headings("> quote\n---\n"), []);
+        assert_eq!(headings("```\n---\n```\n"), []);
+        assert_eq!(headings("===\n"), []);
     }
 
     #[test]
