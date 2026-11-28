@@ -147,12 +147,14 @@ final class VaultStore {
 
     // MARK: Listing
 
-    /// Folders first, then notes. Hidden entries (`.trash`, `.DS_Store`) are skipped; other files are ignored.
+    /// Folders first, then notes and pages. Hidden entries (`.trash`, `.DS_Store`) are skipped; other files are ignored.
     func entries(in folder: URL) throws -> [VaultEntry] {
         try coordinateRead(folder) { try Self.scan($0) }
     }
 
     /// Every note under the vault, found recursively. Used by the palette and the recall cards.
+    /// HTML pages are not notes: they list through `entries(in:)` and `allPages()` instead, so the
+    /// search index never sees their markup.
     func allNotes() throws -> [VaultEntry] {
         guard let root = vaultURL else { throw VaultError.noVault }
         var notes: [VaultEntry] = []
@@ -162,10 +164,36 @@ final class VaultStore {
                 switch entry.kind {
                 case .folder: pending.append(entry.url)
                 case .note, .cloudPlaceholder: notes.append(entry)
+                case .page: break
                 }
             }
         }
         return notes
+    }
+
+    /// Every HTML page under the vault, found recursively.
+    func allPages() throws -> [VaultEntry] {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        var pages: [VaultEntry] = []
+        var pending = [root]
+        while let folder = pending.popLast() {
+            for entry in try entries(in: folder) {
+                switch entry.kind {
+                case .folder: pending.append(entry.url)
+                case .page: pages.append(entry)
+                case .note, .cloudPlaceholder: break
+                }
+            }
+        }
+        return pages
+    }
+
+    /// The first `limit` bytes of a page, for its `<title>` (app-ui §25: the first 16 KB of the file).
+    func readPageHead(at url: URL, limit: Int) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: limit) ?? Data()
+        return String(decoding: data, as: UTF8.self)
     }
 
     // MARK: Index, recall and search
@@ -374,8 +402,9 @@ final class VaultStore {
         for item in items {
             let name = item.lastPathComponent
             if let realName = placeholderRealName(name) {
-                // An iCloud placeholder for a note: `.Name.md.icloud` stands for `Name.md`.
-                guard realName.lowercased().hasSuffix(".md") else { continue }
+                // An iCloud placeholder for a note or page: `.Name.md.icloud` stands for `Name.md`.
+                let lowered = realName.lowercased()
+                guard lowered.hasSuffix(".md") || lowered.hasSuffix(".html") || lowered.hasSuffix(".htm") else { continue }
                 let real = folder.appendingPathComponent(realName)
                 let modified = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                 notes.append(VaultEntry(url: real, kind: .cloudPlaceholder, modified: modified))
@@ -385,12 +414,17 @@ final class VaultStore {
             let values = try item.resourceValues(forKeys: Set(scanKeys))
             if values.isDirectory == true {
                 folders.append(VaultEntry(url: item, kind: .folder, modified: values.contentModificationDate))
-            } else if item.pathExtension.lowercased() == "md" {
+            } else {
+                // Notes and HTML pages list; other files are ignored. A page is named by its
+                // `<title>` (see `HTMLTitle`), a conflict copy shows a warning dot (see `TreeView`).
+                let ext = item.pathExtension.lowercased()
+                let kind: VaultEntry.Kind? = ext == "md" ? .note : (ext == "html" || ext == "htm" ? .page : nil)
+                guard let kind else { continue }
                 let notDownloaded = values.isUbiquitousItem == true
                     && values.ubiquitousItemDownloadingStatus == .notDownloaded
                 notes.append(VaultEntry(
                     url: item,
-                    kind: notDownloaded ? .cloudPlaceholder : .note,
+                    kind: notDownloaded ? .cloudPlaceholder : kind,
                     modified: values.contentModificationDate
                 ))
             }
