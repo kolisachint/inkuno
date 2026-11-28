@@ -308,7 +308,7 @@ impl Shell {
             return false;
         }
         // A picture takes the note's place; the note stays loaded underneath.
-        // An SVG file opens in the viewer: zoom in, move around.
+        // A picture opens in its own tab (`views/image_tab.rs`); an SVG file in the viewer: zoom in, move around.
         if vault::is_image(path) {
             let svg = path
                 .extension()
@@ -321,8 +321,11 @@ impl Shell {
                 .map(|file| file.kind.clone());
             let theme = self.theme;
             let kind = match open {
-                _ if !svg => FileKind::Image,
-                Some(FileKind::Svg(viewer)) => FileKind::Svg(viewer),
+                Some(FileKind::Image(image)) if !svg => FileKind::Image(image),
+                Some(FileKind::Svg(viewer)) if svg => FileKind::Svg(viewer),
+                _ if !svg => FileKind::Image(
+                    cx.new(|cx| crate::views::image_tab::ImageTab::new(path, theme, cx)),
+                ),
                 _ => {
                     let source = viewer::Source::File(path.to_path_buf(), None);
                     FileKind::Svg(cx.new(|cx| viewer::Viewer::new(source, theme, cx)))

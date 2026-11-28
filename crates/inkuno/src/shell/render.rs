@@ -1074,26 +1074,9 @@ impl Shell {
                     }
                 }
             }
-            Some((path, FileKind::Image)) => {
-                // A big picture takes a while: it says so after a moment; a file that is no picture says so too.
-                let said = move |text: &'static str| {
-                    move || {
-                        div()
-                            .debug_selector(|| "image-said".into())
-                            .text_size(t.px(13.))
-                            .text_color(t.soft)
-                            .child(text)
-                            .into_any_element()
-                    }
-                };
-                note.p_6().flex().items_center().justify_center().child(
-                    img(path)
-                        .max_w_full()
-                        .max_h_full()
-                        .object_fit(ObjectFit::ScaleDown)
-                        .with_loading(said(tr("Loading…", "Chargement…")))
-                        .with_fallback(said(tr("Unreadable image", "Image illisible"))),
-                )
+            Some((path, FileKind::Image(image))) => {
+                image.update(cx, |image, _| image.sync(t, &path));
+                note.child(image)
             }
             None => {
                 let empty = self

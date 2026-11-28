@@ -140,8 +140,8 @@ pub(super) struct FileView {
 /// What shows the file.
 #[derive(Clone)]
 pub(super) enum FileKind {
-    /// A picture, drawn as is.
-    Image,
+    /// A picture of the vault, in its own read-only tab (`views/image_tab.rs`).
+    Image(Entity<crate::views::image_tab::ImageTab>),
     /// An SVG file, in the zoomable viewer.
     Svg(Entity<viewer::Viewer>),
     /// An HTML page, in a webview laid over the tab (macOS). Restored at startup there, where it is a
@@ -289,7 +289,7 @@ impl Shell {
         ) {
             (Some(listing), _) => window.focus(&listing.filter.focus_handle(cx), cx),
             (None, Some(FileKind::Svg(viewer))) => window.focus(&viewer.focus_handle(cx), cx),
-            (None, Some(FileKind::Image)) => window.focus(&self.pane().zone, cx),
+            (None, Some(FileKind::Image(image))) => window.focus(&image.focus_handle(cx), cx),
             #[cfg(all(target_os = "macos", feature = "viewer"))]
             (None, Some(FileKind::Html(_))) => window.focus(&self.pane().zone, cx),
             (None, None) => window.focus(&self.pane().editor.focus_handle(cx), cx),
@@ -307,6 +307,7 @@ impl Shell {
         let pane = &self.panes[tab];
         let file = match pane.file.as_ref().map(|file| &file.kind) {
             Some(FileKind::Svg(viewer)) => viewer.focus_handle(cx).is_focused(window),
+            Some(FileKind::Image(image)) => image.focus_handle(cx).is_focused(window),
             _ => false,
         };
         file || pane.zone.is_focused(window)
