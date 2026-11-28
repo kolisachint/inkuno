@@ -608,6 +608,27 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
             Vault,
         ),
         (
+            "app::NewWindow",
+            tr("New window", "Nouvelle fenêtre"),
+            "c-split.svg",
+            Vault,
+        ),
+        (
+            "app::OpenVaultInNewWindow",
+            tr(
+                "Open folder in new window",
+                "Ouvrir un dossier dans une nouvelle fenêtre",
+            ),
+            "tree.svg",
+            Vault,
+        ),
+        (
+            "app::CloseWindow",
+            tr("Close window", "Fermer la fenêtre"),
+            "c-split.svg",
+            Vault,
+        ),
+        (
             "app::ChooseTheme",
             tr("Theme…", "Thème…"),
             "theme.svg",
