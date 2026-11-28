@@ -48,7 +48,11 @@ pub fn render_mermaid(
     let svg = figure::mermaid(&source, &look).map_err(|_| FigureError::Unreadable)?;
     let tree = figure::parse(&svg).ok_or(FigureError::Unreadable)?;
     let (w, h) = (tree.size().width().max(1.), tree.size().height().max(1.));
-    let want = if width_px > 0. { width_px as f32 / w } else { 2. };
+    let want = if width_px > 0. {
+        width_px as f32 / w
+    } else {
+        2.
+    };
     let scale = figure::scale_for(w, h, want);
     let ground = if dark { 0x1e1e1e } else { 0xffffff };
     let png = figure::png(&svg, scale, ground).ok_or(FigureError::Unreadable)?;
@@ -105,7 +109,11 @@ fn image_of(png: Vec<u8>) -> FigureImage {
             .map(u32::from_be_bytes)
             .unwrap_or(0)
     };
-    let (width, height) = if png.len() >= 24 { (word(16), word(20)) } else { (0, 0) };
+    let (width, height) = if png.len() >= 24 {
+        (word(16), word(20))
+    } else {
+        (0, 0)
+    };
     FigureImage { png, width, height }
 }
 
@@ -113,7 +121,8 @@ fn image_of(png: Vec<u8>) -> FigureImage {
 mod tests {
     use super::*;
 
-    const DIAGRAM: &str = "classDiagram\nclass Note {\n+String title\n+save()\n}\nNote --> Vault : stored in";
+    const DIAGRAM: &str =
+        "classDiagram\nclass Note {\n+String title\n+save()\n}\nNote --> Vault : stored in";
 
     fn png_magic(png: &[u8]) -> bool {
         png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10])
@@ -145,7 +154,11 @@ mod tests {
 
     #[test]
     fn renders_inline_and_display_math() {
-        let ink = FigureInk { red: 0x1c, green: 0x1c, blue: 0x1c };
+        let ink = FigureInk {
+            red: 0x1c,
+            green: 0x1c,
+            blue: 0x1c,
+        };
         let inline = render_math("e^{i\\pi}+1=0".into(), false, ink, 16.).unwrap();
         assert!(png_magic(&inline.png));
         assert!(inline.width > 0 && inline.height > 0);
@@ -156,7 +169,11 @@ mod tests {
 
     #[test]
     fn an_unreadable_formula_is_an_error() {
-        let ink = FigureInk { red: 0x1c, green: 0x1c, blue: 0x1c };
+        let ink = FigureInk {
+            red: 0x1c,
+            green: 0x1c,
+            blue: 0x1c,
+        };
         assert_eq!(
             render_math("\\unknowncommand".into(), false, ink, 16.),
             Err(FigureError::Unreadable)
@@ -174,9 +191,17 @@ mod tests {
     #[test]
     fn a_light_ink_draws_on_a_dark_ground() {
         // White ink on white would be invisible: the ground follows the darker side.
-        let light = FigureInk { red: 0xe6, green: 0xe6, blue: 0xe6 };
+        let light = FigureInk {
+            red: 0xe6,
+            green: 0xe6,
+            blue: 0xe6,
+        };
         let dark_png = render_math("x".into(), false, light, 16.).unwrap().png;
-        let dark_ink = FigureInk { red: 0x1c, green: 0x1c, blue: 0x1c };
+        let dark_ink = FigureInk {
+            red: 0x1c,
+            green: 0x1c,
+            blue: 0x1c,
+        };
         let light_png = render_math("x".into(), false, dark_ink, 16.).unwrap().png;
         assert_ne!(dark_png, light_png);
     }

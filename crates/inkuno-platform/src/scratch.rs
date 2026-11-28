@@ -185,11 +185,7 @@ mod tests {
             Some(home),
             std::slice::from_ref(&vault)
         ));
-        assert!(!refused(
-            Path::new("/home/a/scratch"),
-            Some(home),
-            &[vault]
-        ));
+        assert!(!refused(Path::new("/home/a/scratch"), Some(home), &[vault]));
         assert!(!refused(Path::new("/tmp/scratch"), None, &[]));
     }
 

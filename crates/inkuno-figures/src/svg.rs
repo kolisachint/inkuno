@@ -26,8 +26,7 @@ static FAMILIES: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>>
 pub fn register_fonts(fonts: &[&[u8]], sans: &str, serif: &str, mono: &str) {
     *EXTRA_FONTS.lock().unwrap_or_else(|e| e.into_inner()) =
         fonts.iter().map(|f| f.to_vec()).collect();
-    *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) =
-        (sans.into(), serif.into(), mono.into());
+    *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) = (sans.into(), serif.into(), mono.into());
 }
 
 /// Maximum side of an image sent to the GPU: 8,192 px work everywhere.
