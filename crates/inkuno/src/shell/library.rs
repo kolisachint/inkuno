@@ -570,8 +570,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = vault::trashed(&folder).len();
-        if count == 0 {
+        // The listing the confirmation names: only these paths go, anything trashed after stays.
+        let items = vault::trashed(&folder);
+        if items.is_empty() {
             return self.say(
                 Tone::Info,
                 tr("The trash is empty", "La corbeille est vide"),
@@ -587,8 +588,9 @@ impl Shell {
             vault::shown(&logic::trash::dir(&folder))
         );
         let yes = format!(
-            "{} {count} {}",
+            "{} {} {}",
             tr("Delete", "Supprimer"),
+            items.len(),
             tr("items for good", "éléments pour toujours")
         );
         self.ask_destroy(
@@ -596,7 +598,7 @@ impl Shell {
             yes,
             window,
             cx,
-            move |this, _, cx| match vault::empty_trash(&folder) {
+            move |this, _, cx| match vault::empty_trash(&folder, &items) {
                 Ok(n) => this.say(
                     Tone::Done,
                     format!(
