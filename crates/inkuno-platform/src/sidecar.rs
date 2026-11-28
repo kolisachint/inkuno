@@ -354,6 +354,16 @@ pub fn move_along(vault: Option<&Path>, from: &Path, to: &Path) -> io::Result<()
     move_lists(&src, &dst)
 }
 
+/// Empty Trash: the list of a trashed item, in the bin under its name, is deleted with the item. A
+/// list that is not there is nothing.
+pub fn purge_trashed(home: &Home, trashed_name: &std::ffi::OsStr) -> io::Result<()> {
+    let bin = bin_root(home);
+    for slot in [bin.join(trashed_name), json_of(&bin.join(trashed_name))] {
+        super::vault::remove_entry(&slot)?;
+    }
+    Ok(())
+}
+
 /// A trashed note or folder: its pending lists go to the bin under the name it got in the trash
 /// (`trashed`). A stale entry of that name in the bin is moved aside, never deleted.
 pub fn trash_along(vault: Option<&Path>, path: &Path, trashed: &Path) -> io::Result<()> {
@@ -438,7 +448,7 @@ mod tests {
         let note = moved.join("Plan.md");
         assert_eq!(read(&home, &note), vec![entry.clone()]);
         // Trashed: the list leaves the note's place and waits in the bin under the trashed name.
-        let trashed = root.join(".trash").join("Plan.md");
+        let trashed = root.join(".inkuno/trash").join("Plan.md");
         trash_along(Some(&root), &note, &trashed).unwrap();
         assert!(read(&home, &note).is_empty());
         assert!(bin_root(&home).join("Plan.md.json").is_file());
