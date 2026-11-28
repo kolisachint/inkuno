@@ -107,6 +107,12 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     j.load(cx, "| a | b |\n| - | - |\n| c | d |\n", 0);
     let (_, _, frame, page, _) = state(cx);
     assert!(frame.size.width < page / 2., "{frame:?} {page:?}");
+    // The columns do not follow the caret: markers shown on the live row resize nothing.
+    let marked = "| **gras** | x |\n| -------- | --- |\n| y | z |\n";
+    j.load(cx, marked, marked.find("gras").unwrap());
+    let live_header = state(cx).2.size.width;
+    j.load(cx, marked, marked.find("| y |").unwrap());
+    assert_eq!(state(cx).2.size.width, live_header);
 
     // Pasting into a table: a cell keeps a single line and its `|`;
     // spreadsheet cells fill the grid; the table stays aligned.
