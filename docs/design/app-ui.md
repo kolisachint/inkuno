@@ -1310,11 +1310,13 @@ Already at or above target, unchanged: body and secondary text, the five syntax 
 
 ---
 
-## 23. Review feed (APPROVED 2026-11-24, not built)
+## 23. Review feed (APPROVED 2026-11-24; BUILT 2026-11-28)
 
-> Status: agreed design, recorded 2026-11-24. Not built. It replaces the Comments view and the
-> pending-change cards of §22.1. Until it lands,
-> the code is as §17 and §22 describe. Decision log: `revisions.md`, 2026-11-24.
+> Status: built (PRs #25 and #26, audited against this section 2026-11-28). It replaces the Comments view and the
+> pending-change cards of §22.1. Code: `shell/review.rs` (the view), `inkuno-logic/src/review.rs` (order, runs,
+> locations), `markdown/comments.rs` (markup), `views/editor/file_lines.rs` (§23.7). Tests: `shell/tests/review.rs`
+> (feed order, one open card, reply, Resolve, Accept/Reject, runs, and the keys-only journey), `line_numbers.rs`.
+> Decision log: `revisions.md`, 2026-11-24.
 
 ### 23.1 One panel
 
