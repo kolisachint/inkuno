@@ -27,6 +27,7 @@ struct PanelSheet: View {
     @State private var written: String?
     @State private var versions: [Result<RevisionHeader, VaultStore.UnreadableVersion>] = []
     @State private var versionsError: String?
+    @State private var confirmClear = false
     @State private var backlinks: [(url: URL, title: String)] = []
     @State private var restoreCandidate: RevisionHeader?
     @State private var error: String?
@@ -76,6 +77,16 @@ struct PanelSheet: View {
                 Button("Restore") { restore(candidate) }
             } message: { _ in
                 Text("The current text is saved as a version first, so nothing is lost.")
+            }
+            .confirmationDialog(
+                "Delete \(vault.versionCount(of: noteURL)) saved \(vault.versionCount(of: noteURL) == 1 ? "version" : "versions") of this note for good?",
+                isPresented: $confirmClear,
+                titleVisibility: .visible
+            ) {
+                Button("Clear history", role: .destructive) { clearHistory() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The note keeps its text. This cannot be undone.")
             }
             .task { reload() }
             .onChange(of: text) { _, _ in reload() }
@@ -185,6 +196,12 @@ struct PanelSheet: View {
         .padding(.horizontal, InkMetrics.cardMarginH)
         .padding(.vertical, 4)
 
+        if !versions.isEmpty {
+            Button("Clear history…", role: .destructive) { confirmClear = true }
+                .font(.system(size: 15))
+                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+                .accessibilityIdentifier("version-clear")
+        }
         if let versionsError {
             Text(versionsError)
                 .font(InkType.caption)
@@ -310,6 +327,17 @@ struct PanelSheet: View {
     /// The restore question's title, Restore “<memo>”?, for the version the row chose.
     private var restoreTitle: String {
         "Restore “\(restoreCandidate.map { versionName($0) } ?? "")”?"
+    }
+
+    /// Clear history: every saved version of the note is deleted, after the confirmation above.
+    private func clearHistory() {
+        do {
+            let count = try vault.clearHistory(of: noteURL)
+            notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
+            reload()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private var current: String {

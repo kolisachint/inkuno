@@ -40,7 +40,7 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: note.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: trashed.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno/revisions/Idea.md").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/Idea.md/0001.md").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/Idea.md/0001.md").path))
     }
 
     func testTrashPicksAFreeName() throws {
@@ -216,5 +216,92 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertEqual(VaultStore.restoreFolder(recordText: "../outside\n42\n", fileNumber: 42), "")
         XCTAssertEqual(VaultStore.restoreFolder(recordText: "/absolute\n42\n", fileNumber: 42), "")
         XCTAssertEqual(VaultStore.restoreFolder(recordText: ".trash\n42\n", fileNumber: 42), "")
+    }
+    // MARK: Layout of an older version — moved into place, nothing overwritten
+
+    func testAnOlderVaultMovesItsTrashAndItsRevisionBinIntoTheLayout() throws {
+        _ = try touch(".trash/Old.md", "old")
+        _ = try touch(".inkuno/trash/Old.md/0001.md", "history")   // the older revision bin
+        _ = try touch(".inkuno/revisions/Plan.md/0001.md", "plan")
+
+        let listed = try store.trashedNotes()
+
+        XCTAssertEqual(listed.map(\.title), ["Old"])
+        let fm = FileManager.default
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/Old.md"), encoding: .utf8), "old")
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/Old.md/0001.md").path))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent(".trash").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/revisions/Plan.md/0001.md").path))
+        // Again: nothing to move, nothing lost.
+        XCTAssertEqual(try store.trashedNotes().count, 1)
+    }
+
+    func testAMigratedNoteNeverReplacesOneAlreadyInTheTrash() throws {
+        _ = try touch(".inkuno/trash/.revisions/keep", "")
+        _ = try touch(".inkuno/trash/Old.md", "new")
+        _ = try touch(".trash/Old.md", "old")
+
+        store.migrateLayout()
+
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/Old.md"), encoding: .utf8), "new")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/trash/2 Old.md"), encoding: .utf8), "old")
+    }
+
+    // MARK: Empty Trash, Purge Revisions, Clear history — the only deletions
+
+    func testEmptyTrashDeletesTheItemsWithTheirHistoryAndKeepsTheRest() throws {
+        let keep = try touch("Keep.md", "kept")
+        _ = try store.saveVersion(of: keep)
+        let first = try touch("A.md", "a")
+        _ = try store.saveVersion(of: first)
+        let second = try touch("Folder/b.md", "b")
+        try store.trashItem(at: first)
+        try store.trashItem(at: root.appendingPathComponent("Folder", isDirectory: true))
+        XCTAssertEqual(second.lastPathComponent, "b.md")
+        XCTAssertEqual(store.trashItemCount(), 2)
+
+        let count = try store.emptyTrash()
+
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(store.trashItemCount(), 0)
+        let fm = FileManager.default
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/A.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions").path), "the bin's folder marks the layout")
+        XCTAssertEqual(try String(contentsOf: keep, encoding: .utf8), "kept")
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/revisions/Keep.md/0001.md").path))
+        XCTAssertEqual(try store.emptyTrash(), 0)
+    }
+
+    func testPurgeRevisionsDeletesEveryVersionAndKeepsTheNotesAndTheTrash() throws {
+        let plan = try touch("Plan.md", "one")
+        _ = try store.saveVersion(of: plan)
+        try Data("two".utf8).write(to: plan)
+        _ = try store.saveVersion(of: plan)
+        let gone = try touch("Gone.md", "g")
+        _ = try store.saveVersion(of: gone)
+        let trashed = try store.trashItem(at: gone)
+        XCTAssertEqual(store.versionCount(), 3)
+
+        let count = try store.purgeRevisions()
+
+        XCTAssertEqual(count, 3)
+        XCTAssertEqual(store.versionCount(), 0)
+        XCTAssertEqual(try String(contentsOf: plan, encoding: .utf8), "two")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trashed.path))
+        XCTAssertEqual(try store.trashedNotes().count, 1, "the trash is still listed after a purge")
+    }
+
+    func testClearHistoryDeletesOneNotesVersionsOnly() throws {
+        let plan = try touch("Plan.md", "one")
+        let other = try touch("Other.md", "other")
+        _ = try store.saveVersion(of: plan)
+        _ = try store.saveVersion(of: other)
+        XCTAssertEqual(store.versionCount(of: plan), 1)
+
+        XCTAssertEqual(try store.clearHistory(of: plan), 1)
+
+        XCTAssertEqual(store.versionCount(of: plan), 0)
+        XCTAssertEqual(store.versionCount(of: other), 1)
+        XCTAssertEqual(try String(contentsOf: plan, encoding: .utf8), "one")
     }
 }

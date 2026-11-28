@@ -11,18 +11,27 @@ extension Notification.Name {
 //
 // Mirrors the desktop's on-disk behavior (nothing is destroyed or overwritten). The paths, names,
 // version files and pending lists are the Rust core's (InkunoCore); this extension does the file IO:
-// - Trash is the vault's `.trash` folder, its history and pending lists wait in `.inkuno/trash` and
-//   `.inkuno/pending-trash`, and the folder it came from is kept in `.inkuno/trash-origin`, with the
-//   item's file number, so a record left for a gone item is not read for a later one.
+// - Trash is the vault's `.inkuno/trash` folder (the layout of every folder: `FolderLayout`), its history waits in
+//   `.inkuno/trash/.revisions` and its pending lists in `.inkuno/pending-trash`, and the folder it came from is
+//   kept in `.inkuno/trash-origin`, with the item's file number, so a record left for a gone item is not read
+//   for a later one. An older `.trash` is moved into place when it is first needed (`FolderLayout.migrate`).
+// - Empty Trash, Purge Revisions and Clear history are the only deletions, each confirmed by its caller.
 // - A version lives in `.inkuno/revisions/<note-rel-path>/NNNN.md`.
 // - Pending changes live in `.inkuno/pending/<note-rel-path>.json`.
 
 extension VaultStore {
     // MARK: Layout
 
-    /// The vault's trash folder (created on first use).
+    /// The vault's trash folder (created on first use, with its revision bin).
     var trashDir: URL? {
-        vaultURL?.appendingPathComponent(vaultTrashFolder(), isDirectory: true)
+        vaultURL.map { FolderLayout.trash(in: $0) }
+    }
+
+    /// Settles the vault's layout: what an older version left (`.trash`, the old revision bin) moves into place.
+    /// Idempotent; called before anything reads or writes the trash.
+    func migrateLayout() {
+        guard let root = vaultURL else { return }
+        try? FolderLayout.migrate(root)
     }
 
     /// The pending-changes list beside a note: `.inkuno/pending/<note path>.json` (core `sidecarPath`).
@@ -43,6 +52,7 @@ extension VaultStore {
     /// (`platform/vault.rs` `trashed`).
     func trashedNotes() throws -> [VaultEntry] {
         guard let root = vaultURL, let bin = trashDir else { throw VaultError.noVault }
+        migrateLayout()
         guard FileManager.default.fileExists(atPath: bin.path) else { return [] }
         let items = try coordinateRead(bin) {
             try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
@@ -57,6 +67,49 @@ extension VaultStore {
 
     func trashCount() -> Int {
         (try? trashedNotes().count) ?? 0
+    }
+
+    /// How many items (notes and folders) the trash holds: what Empty Trash deletes.
+    func trashItemCount() -> Int {
+        guard let root = vaultURL else { return 0 }
+        migrateLayout()
+        return FolderLayout.trashItems(in: root).count
+    }
+
+    /// Empty Trash: deletes every trashed item for good, with its history and pending list. The caller asks
+    /// first, naming `trashItemCount()`. Returns how many items went.
+    @discardableResult
+    func emptyTrash() throws -> Int {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        let count = try FolderLayout.emptyTrash(in: root)
+        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+        return count
+    }
+
+    /// How many saved versions the vault has (every note's, and the trashed notes'): what Purge Revisions deletes.
+    func versionCount() -> Int {
+        vaultURL.map { FolderLayout.versionCount(in: $0) } ?? 0
+    }
+
+    /// Purge Revisions: deletes every saved version of the vault. The notes stay. The caller asks first.
+    @discardableResult
+    func purgeRevisions() throws -> Int {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        return try FolderLayout.purgeRevisions(in: root)
+    }
+
+    /// How many saved versions `note` has.
+    func versionCount(of note: URL) -> Int {
+        revisionDir(for: note).map { FolderLayout.count($0) } ?? 0
+    }
+
+    /// Clear history: deletes every saved version of one note. The note stays. The caller asks first.
+    @discardableResult
+    func clearHistory(of note: URL) throws -> Int {
+        guard let dir = revisionDir(for: note) else { throw VaultError.noVault }
+        let count = FolderLayout.count(dir)
+        try FolderLayout.remove(dir)
+        return count
     }
 
     /// The folder a trashed item shows under its title, from its origin record: the folder it came from, or
@@ -136,7 +189,8 @@ extension VaultStore {
     @discardableResult
     func trashItem(at url: URL) throws -> URL {
         guard let root = vaultURL, let bin = trashDir else { throw VaultError.noVault }
-        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FolderLayout.migrate(root)
+        try FolderLayout.makeTrash(in: root)
         let free = bin.appendingPathComponent(trashName(name: url.lastPathComponent, taken: Self.names(in: bin)))
         let isFolder = Self.isFolder(url)
         let origin = relativePath(of: url).map(Self.originFolder(relativePath:)) ?? ""
@@ -160,6 +214,7 @@ extension VaultStore {
     @discardableResult
     func restoreFromTrash(at url: URL) throws -> URL {
         guard let root = vaultURL else { throw VaultError.noVault }
+        try FolderLayout.migrate(root)
         let folder = restoreDestination(of: url, root: root)
         let stem = url.deletingPathExtension().lastPathComponent
         let ext = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)"
