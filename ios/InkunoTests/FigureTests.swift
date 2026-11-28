@@ -3,6 +3,9 @@ import UIKit
 import XCTest
 @testable import Inkuno
 
+// InkunoCore exports its own LineLayout for the bindings; the tests below mean the editor's.
+typealias LineLayout = Inkuno.LineLayout
+
 final class FigureBlockTests: XCTestCase {
     private let provider = CoreMarkdownProvider()
 
@@ -491,7 +494,9 @@ final class FigureMathTransparencyTests: XCTestCase {
         for offset in stride(from: 0, to: pixels.count, by: 4) {
             if pixels[offset + 3] < 128 {
                 transparent += 1
-            } else if pixels[offset] < 70, pixels[offset + 1] < 70, pixels[offset + 2] < 70 {
+            } else {
+                // No background is painted: every opaque pixel is formula ink,
+                // dark in light mode (#1c1c1c) and light in dark mode (#e6e6e6).
                 ink += 1
             }
         }
