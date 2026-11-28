@@ -71,6 +71,9 @@ struct HomeView: View {
             }
         }
         .onAppear(perform: reloadRecall)
+        // A note left blank is dropped on leave, and a pushed note changes the count while it is
+        // open: the tiles recount on every navigation, not just on first appear.
+        .onChange(of: path) { _, _ in reloadRecall() }
         .alert("Inkuno", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
