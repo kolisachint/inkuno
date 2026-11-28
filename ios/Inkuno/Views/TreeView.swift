@@ -11,7 +11,8 @@ struct TreeView: View {
     let folder: URL
     @Binding var path: [Route]
     /// Opens the palette (search and commands), as the pull-down does on Home (see `RootView`).
-    @Binding var showPalette: Bool
+    /// Opens the command palette, remembering the note on top (if any) for its This-note commands.
+    var openPalette: () -> Void
     /// The notice the stack shows over its screens (see `RootView`).
     @Binding var notice: InkNotice?
 
@@ -133,7 +134,7 @@ struct TreeView: View {
         // The pull-down reloads the folder and opens the palette, as on Home.
         .refreshable {
             reload()
-            showPalette = true
+            openPalette()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -6,7 +6,8 @@ import SwiftUI
 struct HomeView: View {
     @Environment(VaultStore.self) private var vault
     @Binding var path: [Route]
-    @Binding var showPalette: Bool
+    /// Opens the command palette, remembering the note on top (if any) for its This-note commands.
+    var openPalette: () -> Void
 
     @State private var recall: [RecalledNote] = []
     @State private var todaySubtitle = Self.notWrittenYet
@@ -49,12 +50,12 @@ struct HomeView: View {
         .refreshable {
             try? vault.rebuildIndex()
             reloadRecall()
-            showPalette = true
+            openPalette()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showPalette = true
+                    openPalette()
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
@@ -133,7 +134,7 @@ struct HomeView: View {
         LazyVGrid(columns: columns, spacing: InkMetrics.gridGap) {
             tile("Today", subtitle: todaySubtitle, systemImage: "calendar", id: "today") { openToday() }
             tile("New note", subtitle: "In Notes", systemImage: "square.and.pencil", id: "newNote") { newNote() }
-            tile("Search", subtitle: "Or pull down", systemImage: "magnifyingglass", id: "search") { showPalette = true }
+            tile("Search", subtitle: "Or pull down", systemImage: "magnifyingglass", id: "search") { openPalette() }
             tile("Notes", subtitle: Self.notesSubtitle(count: noteCount), systemImage: "folder", id: "notes") { openNotes() }
         }
         .padding(.horizontal, InkMetrics.cardMarginH)

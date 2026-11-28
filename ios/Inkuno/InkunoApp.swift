@@ -34,6 +34,9 @@ struct RootView: View {
     @Environment(VaultStore.self) private var vault
     @State private var path: [Route] = []
     @State private var showPalette = false
+    /// The note the palette was opened from, captured when it opens: the sheet reads this instead of
+    /// the live stack, so a sheet built from a stale pass after going back cannot leak note commands.
+    @State private var paletteNote: URL?
     /// The panel segment the palette asked for on the note, sent to that note once the palette has closed.
     @State private var panelRequest: PanelRequest?
     @State private var queuedPanel: PanelRequest?
@@ -51,6 +54,13 @@ struct RootView: View {
     /// open editor keeps its caret and undo; the palette acts on the new URL (`currentNote`).
     @State private var renamed: [URL: URL] = [:]
 
+    /// Opens the palette, remembering the note on top (if any) for its This-note commands.
+    /// Read here, in the tap, not when the sheet builds: the build can lag behind the stack.
+    private func openPalette() {
+        paletteNote = currentNote
+        showPalette = true
+    }
+
     /// The note on top of the stack, if any: the palette's This-note commands act on it.
     private var currentNote: URL? {
         switch path.last {
@@ -62,7 +72,7 @@ struct RootView: View {
     var body: some View {
         if vault.hasVault {
             NavigationStack(path: $path) {
-                HomeView(path: $path, showPalette: $showPalette)
+                HomeView(path: $path, openPalette: openPalette)
                     .navigationDestination(for: Route.self) { route in
                         destination(for: route)
                     }
@@ -80,7 +90,7 @@ struct RootView: View {
                         queuedRoute = route
                         showPalette = false
                     },
-                    currentNote: currentNote,
+                    currentNote: paletteNote,
                     onPanelTab: { tab in
                         guard let url = currentNote else { return }
                         queuedPanel = PanelRequest(url: url, tab: tab)
@@ -100,7 +110,7 @@ struct RootView: View {
     private func destination(for route: Route) -> some View {
         switch route {
         case .tree(let folder):
-            TreeView(folder: folder, path: $path, showPalette: $showPalette, notice: $notice)
+            TreeView(folder: folder, path: $path, openPalette: openPalette, notice: $notice)
         case .note(let url):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote)
         case .image(let url):
