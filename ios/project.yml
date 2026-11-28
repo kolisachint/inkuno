@@ -90,6 +90,7 @@ targets:
       - path: InkunoTests
     dependencies:
       - target: Inkuno
+      - target: InkunoCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.inkuno.InkunoTests

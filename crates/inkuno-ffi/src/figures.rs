@@ -3,7 +3,37 @@
 //! The engine is `inkuno-figures` (shared with the desktop, no gpui). Rendering is synchronous:
 //! Swift calls it off the main thread and caches the image by the source (see `FigureCache`).
 
+use std::sync::Mutex;
+
 use inkuno_figures::{self as figure, Look};
+
+/// The text face the figures draw with: the app's bundled face once `register_figure_fonts`
+/// ran, Inter before that. The simulator has no readable system fonts, so diagrams render
+/// their labels with whatever the app passed in at startup.
+static FIGURE_SANS: Mutex<String> = Mutex::new(String::new());
+
+/// Loads the app's bundled fonts into the figure engine (Inter Regular/Bold and JetBrains Mono
+/// from the app bundle) and draws every figure's text with `sans`. Only the first call counts:
+/// the font database is built once, on the first render. The app calls this once at startup,
+/// before any render.
+#[uniffi::export]
+pub fn register_figure_fonts(fonts: Vec<Vec<u8>>, sans: String, mono: String) {
+    let refs: Vec<&[u8]> = fonts.iter().map(Vec::as_slice).collect();
+    figure::svg::register_fonts(&refs, &sans, &sans, &mono);
+    *FIGURE_SANS.lock().unwrap() = sans;
+}
+
+/// The light or dark look with the registered text face, so a diagram's `font-family`
+/// resolves to the bundled font.
+fn figure_look(dark: bool) -> Look {
+    let face = FIGURE_SANS.lock().unwrap().clone();
+    let base = if dark { Look::dark() } else { Look::light() };
+    if face.is_empty() {
+        base
+    } else {
+        base.with_font(&face)
+    }
+}
 
 /// A rendered figure: its PNG bytes and its size in pixels.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -44,7 +74,7 @@ pub fn render_mermaid(
     dark: bool,
     width_px: f64,
 ) -> Result<FigureImage, FigureError> {
-    let look = if dark { Look::dark() } else { Look::light() };
+    let look = figure_look(dark);
     let svg = figure::mermaid(&source, &look).map_err(|_| FigureError::Unreadable)?;
     let tree = figure::parse(&svg).ok_or(FigureError::Unreadable)?;
     let (w, h) = (tree.size().width().max(1.), tree.size().height().max(1.));
@@ -137,6 +167,42 @@ mod tests {
             assert!(image.width > 0 && image.height > 0);
             // The asked width is the target: within a pixel of rounding.
             assert!((f64::from(image.width) - 600.).abs() <= 1.);
+        }
+    }
+
+    #[test]
+    fn registered_fonts_shape_the_node_labels() {
+        // The simulator run showed blank node labels: the app passes its bundled fonts at
+        // startup, and with them every label of the repro diagram finds a font (no empty text).
+        register_figure_fonts(
+            vec![
+                include_bytes!("../../inkuno-ui/assets/fonts/Inter-Regular.otf").to_vec(),
+                include_bytes!("../../inkuno-ui/assets/fonts/Inter-Bold.otf").to_vec(),
+                include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono[wght].ttf").to_vec(),
+                include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf").to_vec(),
+            ],
+            "Inter".into(),
+            "JetBrains Mono".into(),
+        );
+        let image = render_mermaid(
+            "flowchart LR\n    A[Start] --> B{Ok?}\n    B -->|yes| C[Done]".into(),
+            false,
+            600.0,
+        )
+        .expect("the repro diagram renders");
+        assert!(image.width > 0 && image.height > 0);
+        let look = figure_look(false);
+        assert_eq!(look.font, "Inter");
+        let svg = figure::mermaid(
+            "flowchart LR\n    A[Start] --> B{Ok?}\n    B -->|yes| C[Done]",
+            &look,
+        )
+        .expect("the repro diagram reads");
+        let tree = figure::svg::parse(&svg).expect("the svg parses");
+        let runs = figure::svg::text_runs(&tree);
+        assert!(runs.len() >= 3, "labels for Start, Ok? and Done: {runs:?}");
+        for (box_, glyphs) in &runs {
+            assert!(*glyphs > 0, "a font is found for the label at {box_:?}");
         }
     }
 
