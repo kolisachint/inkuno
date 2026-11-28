@@ -44,10 +44,15 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
         let ext = url.pathExtension
         let stem = url.deletingPathExtension().lastPathComponent
         guard let open = stem.range(of: " (conflict ") else { return nil }
-        guard let close = stem.range(of: ")", range: open.upperBound..<stem.endIndex) else { return nil }
-        let base = (String(stem[..<open.lowerBound]) + String(stem[close.upperBound...]))
-            .trimmingCharacters(in: .whitespaces)
+        guard let close = stem.range(of: ")", range: open.upperBound..<stem.endIndex),
+              close.lowerBound > open.upperBound
+        else { return nil }
+        let base = String(stem[..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
         guard !base.isEmpty else { return nil }
+        // A numbered copy (`Name (conflict DATE) 2.md`) maps back like the unnumbered one; anything
+        // else after the marker is a plain note that happens to share the shape.
+        let after = String(stem[close.upperBound...]).trimmingCharacters(in: .whitespaces)
+        guard after.isEmpty || Int(after) != nil else { return nil }
         var target = url.deletingLastPathComponent().appendingPathComponent(base)
         if !ext.isEmpty { target = target.appendingPathExtension(ext) }
         return target

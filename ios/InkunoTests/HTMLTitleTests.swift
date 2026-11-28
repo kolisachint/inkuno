@@ -4,6 +4,7 @@ import XCTest
 
 /// The HTML page title (v4-ios row 9): `<title>` from the head, else the file name.
 /// Mirrors the core's `inkuno_logic::html::html_title`, so the tree matches the Mac tab.
+@MainActor
 final class HTMLTitleTests: XCTestCase {
     func testSimpleTitle() {
         XCTAssertEqual(HTMLTitle.title(of: "<html><head><title>My page</title></head>"), "My page")
