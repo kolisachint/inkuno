@@ -22,10 +22,12 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::merge;
 
-/// Where a vault keeps the revisions of its notes, under the vault root (hidden from the tree).
-pub const VAULT_DIR: &str = ".inkuno/revisions";
-/// Where the scratch folder keeps the revisions of its notes.
-pub const SCRATCH_DIR: &str = ".revisions";
+/// Where a folder keeps the revisions of its notes, under its root: a vault, or the scratch folder
+/// (one layout for both, hidden from the tree). A legacy scratch folder kept them in `.revisions`
+/// (`LEGACY_SCRATCH_DIR`), moved here on open.
+pub const DIR: &str = ".inkuno/revisions";
+/// The folder the scratch folder kept its revisions in before `DIR`, moved on open.
+pub const LEGACY_SCRATCH_DIR: &str = ".revisions";
 /// The line that opens and closes the front matter.
 const FENCE: &str = "---";
 /// Unchanged lines shown around each change in a unified diff.
@@ -304,11 +306,11 @@ pub fn next_number(saved: impl IntoIterator<Item = u32>) -> u32 {
     saved.into_iter().max().map_or(1, |last| last + 1)
 }
 
-/// The folder of the revisions of `path` (a note, or a folder whose notes have revisions): the
-/// same path under `root/dir`, so `ideas/plan.md` is `<vault>/.inkuno/revisions/ideas/plan.md`.
-/// `None` when `path` is not inside `root`, or when what follows `root` climbs out of `root/dir`
-/// (a `..`, a root or a prefix component): the folder would then be a place the vault does not own.
-pub fn folder(root: &Path, dir: &str, path: &Path) -> Option<PathBuf> {
+/// The folder of the revisions of `path` (a note, or a folder whose notes have revisions): the same
+/// path under `root/DIR`, so `ideas/plan.md` is `<folder>/.inkuno/revisions/ideas/plan.md`.
+/// `None` when `path` is not inside `root`, or when what follows `root` climbs out of `root/DIR`
+/// (a `..`, a root or a prefix component): the folder would then be a place the folder does not own.
+pub fn folder(root: &Path, path: &Path) -> Option<PathBuf> {
     let rel = path.strip_prefix(root).ok()?;
     if rel.as_os_str().is_empty() {
         return None;
@@ -319,17 +321,7 @@ pub fn folder(root: &Path, dir: &str, path: &Path) -> Option<PathBuf> {
     if !inside {
         return None;
     }
-    Some(root.join(dir).join(rel))
-}
-
-/// The folder of a vault's trash for revisions: `<vault>/.inkuno/trash`.
-pub fn vault_bin(vault: &Path) -> PathBuf {
-    vault.join(".inkuno").join("trash")
-}
-
-/// The folder of a scratch folder's trash for revisions: `<scratch>/.revisions/.trash`.
-pub fn scratch_bin(scratch: &Path) -> PathBuf {
-    scratch.join(SCRATCH_DIR).join(".trash")
+    Some(root.join(DIR).join(rel))
 }
 
 /// Which way the text of two revisions differs, by line, in the two renderings.
@@ -872,50 +864,37 @@ mod tests {
     fn maps_vault_and_scratch_notes_to_their_folders() {
         let vault = Path::new("/home/a/vault");
         assert_eq!(
-            folder(vault, VAULT_DIR, &vault.join("ideas/plan.md")),
+            folder(vault, &vault.join("ideas/plan.md")),
             Some(PathBuf::from(
                 "/home/a/vault/.inkuno/revisions/ideas/plan.md"
             ))
         );
         assert_eq!(
-            folder(vault, VAULT_DIR, &vault.join("Top.md")),
+            folder(vault, &vault.join("Top.md")),
             Some(PathBuf::from("/home/a/vault/.inkuno/revisions/Top.md"))
         );
+        // The scratch folder has the same layout as a vault.
         let scratch = Path::new("/home/a/.config/inkuno/scratch");
         assert_eq!(
-            folder(scratch, SCRATCH_DIR, &scratch.join("2026-11-14-103200.md")),
+            folder(scratch, &scratch.join("2026-11-14-103200.md")),
             Some(PathBuf::from(
-                "/home/a/.config/inkuno/scratch/.revisions/2026-11-14-103200.md"
+                "/home/a/.config/inkuno/scratch/.inkuno/revisions/2026-11-14-103200.md"
             ))
         );
-        assert_eq!(folder(vault, VAULT_DIR, Path::new("/elsewhere/x.md")), None);
-        assert_eq!(folder(vault, VAULT_DIR, vault), None);
-        assert_eq!(
-            vault_bin(vault),
-            PathBuf::from("/home/a/vault/.inkuno/trash")
-        );
-        assert_eq!(
-            scratch_bin(scratch),
-            PathBuf::from("/home/a/.config/inkuno/scratch/.revisions/.trash")
-        );
+        assert_eq!(folder(vault, Path::new("/elsewhere/x.md")), None);
+        assert_eq!(folder(vault, vault), None);
     }
 
     #[test]
     fn refuses_a_path_that_climbs_out_of_the_vault_folder() {
         let vault = Path::new("/home/a/vault");
         // `..` after the vault root would land outside `.inkuno/revisions`: nothing is mapped.
-        assert_eq!(
-            folder(vault, VAULT_DIR, &vault.join("sub/../../outside/x.md")),
-            None
-        );
-        assert_eq!(
-            folder(vault, VAULT_DIR, &vault.join("sub/../../../../x.md")),
-            None
-        );
-        assert_eq!(folder(vault, VAULT_DIR, &vault.join("a/../b.md")), None);
+        assert_eq!(folder(vault, &vault.join("sub/../../outside/x.md")), None);
+        assert_eq!(folder(vault, &vault.join("sub/../../../../x.md")), None);
+        assert_eq!(folder(vault, &vault.join("a/../b.md")), None);
         // A plain path under the vault is still mapped.
         assert_eq!(
-            folder(vault, VAULT_DIR, &vault.join("ideas/plan.md")),
+            folder(vault, &vault.join("ideas/plan.md")),
             Some(PathBuf::from(
                 "/home/a/vault/.inkuno/revisions/ideas/plan.md"
             ))
