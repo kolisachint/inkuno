@@ -150,10 +150,27 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();
     cx.simulate_input("fin");
     cx.run_until_parked();
-    let (signs, image) =
-        shell.read_with(cx, |s, cx| s.pane().editor.read(cx).decorations("a -> b"));
-    assert_eq!((signs, image), (1, Some((40., 20.))));
+    // Off the caret, the line's sign and the picture's source are cut (two spans); the picture is drawn at
+    // its natural size, centred under the line.
+    let (cut, image) = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).decorations("a -> b"));
+    assert_eq!((cut, image), (2, Some((40., 20.))));
     assert!(text(cx).ends_with("a -> b ![](carré.svg)\nfin"));
+    // A click on the picture shows its line's source again: nothing is cut, and the picture stays.
+    let _ = cx.update(|window, cx| window.draw(cx));
+    cx.run_until_parked();
+    let at = text(cx).find("a -> b").unwrap();
+    let picture = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).enlargeable());
+    let spot = picture
+        .iter()
+        .find(|(start, ..)| *start == at)
+        .unwrap()
+        .1
+        .center();
+    cx.simulate_click(spot, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let (cut, image) = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).decorations("a -> b"));
+    assert_eq!((cut, image), (0, Some((40., 20.))));
+    cx.simulate_keystrokes("secondary-end");
 
     // Pasting an image saves it next to the note, which names it.
     let image = gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.as_bytes().to_vec());
@@ -261,7 +278,8 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         })
     };
     let (drawn, broken, (count, waiting)) = seen(cx);
-    assert_eq!((drawn, broken, waiting), (Some((400., 120.)), None, 0));
+    // 400 px is half the 800 px column: the picture fills it.
+    assert_eq!((drawn, broken, waiting), (Some((800., 240.)), None, 0));
     for name in [
         "Inkuno Dark",
         "Inkuno Light",
@@ -277,7 +295,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         cx.simulate_keystrokes("backspace");
         assert_eq!(
             seen(cx).0,
-            Some((400., 120.)),
+            Some((800., 240.)),
             "the figure stays in place while it is redrawn"
         );
     }
@@ -287,7 +305,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();
     assert_eq!(
         seen(cx),
-        (Some((400., 120.)), None, (count, 0)),
+        (Some((800., 240.)), None, (count, 0)),
         "no extra figure or drawing"
     );
 

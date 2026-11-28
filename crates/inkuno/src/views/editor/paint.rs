@@ -849,7 +849,12 @@ impl Editor {
                     .ok();
             }
             if let Some((image, s)) = &row.image {
-                let at = block(px(0.), o.y + row.image_top(), s.width, s.height);
+                let at = block(
+                    centred(w, s.width),
+                    o.y + row.image_top(),
+                    s.width,
+                    s.height,
+                );
                 // Radius 8 and a 1 px ring over the edge (both at size 15).
                 let radius = px(8. * t.size / crate::logic::prefs::Prefs::SIZE);
                 window
@@ -866,9 +871,37 @@ impl Editor {
                         BorderStyle::default(),
                     ));
                 }
+                // Off the caret, a picture's alternative text (its file name if none) sits centred under it.
+                if let Some(picture) = row.shaped.picture.as_ref().filter(|_| row.captioned()) {
+                    let run = TextRun {
+                        len: alt_of(picture).len(),
+                        font: font(sans()),
+                        color: t.soft,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let caption = window.text_system().shape_line(
+                        SharedString::from(alt_of(picture)),
+                        t.px(12.),
+                        &[run],
+                        None,
+                    );
+                    caption
+                        .paint(
+                            point(o.x, o.y + row.image_top() + s.height.max(COPY_SIZE)),
+                            CAPTION,
+                            TextAlign::Center,
+                            Some(w),
+                            window,
+                            cx,
+                        )
+                        .ok();
+                }
             } else if let Some(frame) = &row.frame {
+                let left = centred(w, frame.size.width);
                 let at = block(
-                    px(0.),
+                    left,
                     o.y + row.image_top(),
                     frame.size.width,
                     frame.size.height,
@@ -881,7 +914,7 @@ impl Editor {
                 );
                 label(&frame_text(frame), t.soft, window)
                     .paint(
-                        point(o.x + px(10.), o.y + row.image_top() + px(8.)),
+                        point(o.x + left + px(10.), o.y + row.image_top() + px(8.)),
                         BROKEN,
                         TextAlign::Left,
                         None,

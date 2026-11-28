@@ -447,11 +447,20 @@ impl Row {
 
     pub(super) fn image_height(&self) -> Pixels {
         match (&self.image, self.broken, &self.frame) {
-            (Some((_, s)), _, _) => s.height.max(COPY_SIZE) + IMAGE_GAP,
+            (Some((_, s)), _, _) => {
+                s.height.max(COPY_SIZE)
+                    + IMAGE_GAP
+                    + if self.captioned() { CAPTION } else { px(0.) }
+            }
             (None, _, Some(frame)) => frame.size.height + IMAGE_GAP,
             (None, Some(_), None) => BROKEN + IMAGE_GAP,
             _ => px(0.),
         }
+    }
+
+    /// A picture drawn off the caret, with its alternative text under it (see `images`).
+    pub(super) fn captioned(&self) -> bool {
+        self.image.is_some() && !self.drawn && !self.live && self.shaped.picture.is_some()
     }
 
     /// Room taken under the line by its picture.
@@ -504,9 +513,11 @@ impl Row {
     pub(super) fn visual_rows(&self) -> i32 {
         match &self.grid {
             Some(grid) => grid.lines,
+            // A line with no text of its own (a folded figure, a picture alone) still counts as one.
             None => (f32::from(self.height - self.pad - self.below() - self.gap)
                 / f32::from(self.lh))
-            .round() as i32,
+            .round()
+            .max(1.) as i32,
         }
     }
 
@@ -933,8 +944,9 @@ fn alert_name(label: &str) -> &'static str {
 /// Byte ranges of `line` hidden when it is not the live one, from `marker` on: its inline style
 /// markers (`**`, backticks…) and the address of a `[text](url)` link (`[` and `](url)` hide,
 /// the label alone stays, Typora-style; the clicked or edited line shows its source again).
-/// Bare addresses, tags, images, comments, callouts and footnote labels stay readable; a checked
-/// task keeps its (struck) text; code stays as is. A quote's prefix is hidden here, from `marker`;
+/// A picture's markup hides whole: its caption shows its text (see `images`). Bare addresses, tags,
+/// comments, callouts and footnote labels stay readable; a checked task keeps its (struck) text; code
+/// stays as is. A quote's prefix is hidden here, from `marker`;
 /// a list item's prefix is hidden by its layout instead (see `item_prefix`). The caller only asks
 /// for the kinds it hides.
 pub(super) fn elided(line: &str, marker: usize, kind: Kind, flags: &[u32]) -> Vec<(usize, usize)> {
@@ -949,7 +961,7 @@ pub(super) fn elided(line: &str, marker: usize, kind: Kind, flags: &[u32]) -> Ve
     if matches!(kind, Kind::Task(true)) || md::task_box(line).is_some_and(|(_, done)| done) {
         return out;
     }
-    // What stays readable: links, images, comments, callouts, footnote labels.
+    // What stays readable: links, comments, callouts, footnote labels.
     // (A footnote's brackets fade like other markers; only its label is kept.)
     // Of a `[text](url)` link, only the label stays, its `[` and `](url)` hide, relative ones too (the address
     // reads `QUIET`, so the loops below name those bytes explicitly).
@@ -973,7 +985,7 @@ pub(super) fn elided(line: &str, marker: usize, kind: Kind, flags: &[u32]) -> Ve
         .into_iter()
         .map(|(r, _)| r.start + 2..r.end - 1)
         .collect();
-    let image = md::picture(line).map(|p| p.range);
+    let picture = md::picture(line).map(|p| p.range);
     // The earlier CriticMarkup comments show their source; the new form hides its marker (`DIM`).
     let comments: Vec<Range<usize>> = md::comments(line)
         .into_iter()
@@ -985,16 +997,17 @@ pub(super) fn elided(line: &str, marker: usize, kind: Kind, flags: &[u32]) -> Ve
     let kept = |i: usize| {
         (links.iter().any(|r| r.contains(&i))
             || feet.iter().any(|r| r.contains(&i))
-            || image.as_ref().is_some_and(|r| r.contains(&i))
             || comments.iter().any(|r| r.contains(&i))
             || callout.as_ref().is_some_and(|r| r.contains(&i)))
             && !addressed(i)
     };
+    // A picture's source is hidden whole, its link syntax included.
     let hidden_byte = |i: usize| {
-        flags[i] & md::DIM != 0
-            && flags[i] & md::CODE == 0
-            && (flags[i] & md::QUIET == 0 || addressed(i))
-            && !kept(i)
+        picture.as_ref().is_some_and(|r| r.contains(&i))
+            || (flags[i] & md::DIM != 0
+                && flags[i] & md::CODE == 0
+                && (flags[i] & md::QUIET == 0 || addressed(i))
+                && !kept(i))
     };
     let mut i = marker;
     while i < line.len() {
@@ -2875,8 +2888,19 @@ impl Editor {
                     loading |= rendered.is_none();
                     pending |= rendered.is_none();
                     let image = rendered?;
-                    let scale = (width / s.width).min(1.);
-                    Some((image, size(s.width * scale, s.height * scale)))
+                    // An SVG picture of the note is sized as the rasters are; a figure (formula, diagram) is not.
+                    let (w, h) = match &made.picture {
+                        Some(picture) => fit(
+                            (f32::from(s.width), f32::from(s.height)),
+                            (picture.width, picture.height),
+                            f32::from(width),
+                        ),
+                        None => {
+                            let scale = (width / s.width).min(1.);
+                            (f32::from(s.width * scale), f32::from(s.height * scale))
+                        }
+                    };
+                    Some((image, size(px(w), px(h))))
                 });
                 let enlarge = enlarge.filter(|_| image.is_some());
                 // A diagram or a formula drawn here, not a picture of the note: it has no ring.
@@ -2979,9 +3003,16 @@ impl Editor {
                 {
                     fold_span = None;
                 }
+                // A line that is only a picture shows the picture alone off the caret: its text line is not drawn.
+                let alone = !live
+                    && kind == Kind::Para
+                    && made.picture.as_ref().is_some_and(|p| {
+                        line[..p.range.start].trim().is_empty()
+                            && line[p.range.end..].trim().is_empty()
+                    });
                 let (pad, height) = if collapsed {
                     (px(0.), BLOCK_GAP * s)
-                } else if fold.whole() || (fold.edges() && kind == Kind::Fence && !opens) {
+                } else if fold.whole() || alone || (fold.edges() && kind == Kind::Fence && !opens) {
                     (px(0.), px(0.))
                 } else if fold.edges() && opens {
                     // The strip's band: the room above its box, and the chip, switch and copy button on one
@@ -3685,8 +3716,8 @@ mod tests {
         // A heading keeps its title (its `# ` goes with the lead, not here).
         assert_eq!(hidden("# Title **b**"), ["**", "**"]);
         // A `[text](url)` link shows its label alone off-live; the clicked or edited
-        // line shows its source again. Bare addresses, wikilinks, tags, images,
-        // comments and callouts keep their source.
+        // line shows its source again. Bare addresses, wikilinks, tags, comments and
+        // callouts keep their source; a picture hides it (see below).
         assert_eq!(
             hidden("[t](https://example.com)"),
             ["[", "](https://example.com)"]
@@ -3701,7 +3732,12 @@ mod tests {
         assert_eq!(hidden("[t](#titre)"), ["[", "](#titre)"]);
         assert_eq!(hidden("see [[note]] here"), Vec::<&str>::new());
         assert_eq!(hidden("a #tag b"), Vec::<&str>::new());
-        assert_eq!(hidden("![a](p.png)"), Vec::<&str>::new());
+        // A picture's source hides off the caret; its caption shows its text instead.
+        assert_eq!(hidden("![a](p.png)"), ["![a](p.png)"]);
+        assert_eq!(
+            hidden("see ![](https://e.org/p.png) here"),
+            ["![](https://e.org/p.png)"]
+        );
         assert_eq!(hidden("a {==t==}{>>c<<} b"), Vec::<&str>::new());
         // The new comment: its marker is hidden off the live line, its passage stays.
         assert_eq!(hidden("a t<!-- comment: c --> b"), ["<!-- comment: c -->"]);
@@ -4874,6 +4910,36 @@ mod tests {
         let _ = cx.update(|window, cx| window.draw(cx));
         cx.run_until_parked();
         editor.read_with(cx, |e, _| assert_eq!(hidden(e), [false; 3]));
+    }
+
+    /// Off the caret, a line that is only a picture draws the picture alone: its source is hidden and its text
+    /// line takes no height. On the caret, the source shows again above the picture's box.
+    #[gpui::test]
+    fn a_picture_alone_draws_only_the_picture_off_the_caret(cx: &mut gpui::TestAppContext) {
+        // Not found in the note's folder: its box is drawn in place of the picture.
+        let text = "Intro\n\n![Vue du lac](lac.png)\n\nOutro\n";
+        let (editor, cx) = laid_out(cx, text);
+        let line = starts(text)[2];
+        // (text shown, height of the text line)
+        let state = |e: &Editor| {
+            let r = e.rows.iter().find(|r| r.start == line).unwrap();
+            (displayed(e, line).0, r.height - r.image_height() - r.gap)
+        };
+        editor.read_with(cx, |e, _| {
+            assert_eq!(state(e), (String::new(), px(0.)));
+        });
+        editor.update(cx, |e, cx| {
+            e.revealed = Some(line);
+            e.move_to(line + 2, cx);
+        });
+        cx.run_until_parked();
+        let _ = cx.update(|window, cx| window.draw(cx));
+        cx.run_until_parked();
+        editor.read_with(cx, |e, _| {
+            let (shown, height) = state(e);
+            assert_eq!(shown, "![Vue du lac](lac.png)");
+            assert!(height > px(0.), "{height:?}");
+        });
     }
 
     /// Off the caret, every inline formula of a line hides its source, and is drawn over the gap
