@@ -26,6 +26,7 @@ final class ConflictMergeTests: XCTestCase {
     func testOrdinaryNoteIsNoConflictCopy() {
         XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
         XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week (plan).md")))
+        XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25) tomorrow.md")))
         XCTAssertFalse(ConflictMerge.isConflictCopy(URL(fileURLWithPath: "/vault/Week plan.md")))
         XCTAssertTrue(ConflictMerge.isConflictCopy(URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25).md")))
     }

@@ -256,6 +256,7 @@ enum HTMLTitle {
     static let headBytes = 16 * 1024
 
     /// What the tree and the page title show: the `<title>` when there is one, else the file name.
+    @MainActor
     static func displayTitle(for url: URL, vault: VaultStore) -> String {
         let fallback = url.deletingPathExtension().lastPathComponent
         guard let head = try? vault.readPageHead(at: url, limit: headBytes) else { return fallback }
