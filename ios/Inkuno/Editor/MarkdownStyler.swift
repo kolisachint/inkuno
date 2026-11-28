@@ -146,6 +146,15 @@ struct MarkdownStyler {
         // The block's fill is drawn by `MarkdownLayoutFragment` over the whole width, so the lines carry only its mark.
         if let codeBlock {
             storage.addAttribute(.inkCodeBlock, value: codeBlock, range: lineRange)
+            // The opening fence holds the copy button (`MarkdownLayoutFragment.copyButtonFrame`): hidden, it
+            // would shrink to a sliver, the button would hang into the next line and that line's fill would
+            // paint over it. The fence keeps the button's height, inset included, so it draws in full.
+            if codeBlock.isFirst,
+               let base = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle,
+               let paragraph = base.mutableCopy() as? NSMutableParagraphStyle {
+                paragraph.minimumLineHeight = MarkdownLayoutFragment.copyButtonSize + 2 * MarkdownLayoutFragment.copyButtonInset
+                storage.addAttribute(.paragraphStyle, value: paragraph, range: lineRange)
+            }
         }
         // The wash goes under the runs: a tag or a code span keeps its own background over it. A line that holds a
         // comment's passage carries `.inkComment`, and `MarkdownLayoutFragment` marks it with a dot at the right edge.
