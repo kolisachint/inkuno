@@ -192,6 +192,15 @@ pub(super) fn focus_folder(folder: &Path, cx: &mut App) -> bool {
     true
 }
 
+/// The folders of the open windows, in the order they were opened.
+pub(super) fn folders(cx: &mut App) -> Vec<PathBuf> {
+    cx.default_global::<Windows>()
+        .open
+        .iter()
+        .filter_map(|open| open.saved.folder.clone())
+        .collect()
+}
+
 /// Opens a window on `folder`, or brings the window that shows it to the front.
 pub(super) fn open_folder(folder: PathBuf, cx: &mut App) {
     if !focus_folder(&folder, cx) {

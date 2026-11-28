@@ -761,7 +761,7 @@ pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
         let legacy = root.join(revision::LEGACY_SCRATCH_DIR);
         if legacy.is_dir() {
             let legacy_bin = legacy.join(trash::LEGACY_DIR);
-            if legacy_bin.is_dir() {
+            if has_entry(&legacy, trash::LEGACY_DIR) {
                 move_entries(&legacy_bin, &bin, None)?;
                 let _ = fs::remove_dir(&legacy_bin);
             }
@@ -769,12 +769,23 @@ pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
             let _ = fs::remove_dir(&legacy);
         }
     }
+    // The legacy trash is matched by exact name (`has_entry`): on a case-insensitive disk, the home
+    // folder's own `~/.Trash` is not a vault's `.trash`.
     let notes = root.join(trash::LEGACY_DIR);
-    if notes.is_dir() {
+    if has_entry(root, trash::LEGACY_DIR) {
         move_entries(&notes, &trash_dir, None)?;
         let _ = fs::remove_dir(&notes);
     }
     stamp_layout(root)
+}
+
+/// Whether `dir` holds an entry exactly named `name`: case-sensitive even where the disk is not.
+fn has_entry(dir: &Path, name: &str) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy() == name)
+    })
 }
 
 /// Whether the trash at `trash_dir` holds the revision bin of an older layout: every entry a folder
@@ -2385,6 +2396,29 @@ mod tests {
             fs::read_to_string(root.join(".inkuno/layout")).unwrap(),
             "2\n"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_macos_trash_is_not_the_legacy_trash() {
+        // Matched by exact name: on a case-insensitive disk, the home folder's own `~/.Trash`
+        // is not a vault's legacy `.trash`, and nothing in it moves.
+        let root = layout_dir("case");
+        write_file(&root.join(".Trash/Plan.md"), "plan");
+        migrate_folder(&root, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(".Trash/Plan.md")).unwrap(),
+            "plan"
+        );
+        assert!(!root.join(".inkuno/trash/Plan.md").exists());
+        // No separate `.trash` was read or created: the folder holds `.Trash` and `.inkuno` only.
+        let mut names: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".Trash", ".inkuno"]);
         let _ = fs::remove_dir_all(root);
     }
 
