@@ -21,6 +21,7 @@ pub use inkuno_logic::recall;
 pub use inkuno_logic::review;
 pub use inkuno_logic::revision;
 pub use inkuno_logic::scratch;
+pub use inkuno_logic::session;
 pub use inkuno_logic::wiki;
 
 pub mod mermaid;

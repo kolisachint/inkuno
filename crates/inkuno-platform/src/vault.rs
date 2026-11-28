@@ -79,6 +79,16 @@ pub fn save_file(name: &str, text: &str) {
         .and_then(|_| fs::write(path, text));
 }
 
+/// The session: every open window's folder, bounds and tabs (`inkuno_logic::session`), saved on each
+/// change and on quit. The file `panes` of the one-window versions is read only when it is absent.
+pub fn load_session() -> String {
+    load_file("session")
+}
+
+pub fn save_session(text: &str) {
+    save_file("session", text)
+}
+
 /// Layout of the navigation panel, kept as is on one line.
 pub fn load_layout() -> String {
     load_file("layout")

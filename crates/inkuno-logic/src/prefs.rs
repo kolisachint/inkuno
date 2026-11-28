@@ -30,6 +30,42 @@ pub struct Prefs {
     pub line_numbers: String,
     /// The tabs of last time come back on start: `off` starts with an empty window.
     pub restore: String,
+    /// Which windows open on start (`Launch`): empty or `all`, `last` or `blank`.
+    pub launch: String,
+    /// What a folder chosen in a window does: `here` (empty) replaces the window's folder, `new` opens a window.
+    pub open_folder: String,
+}
+
+/// Which windows open when the app starts: every window of the last session, only the window of the
+/// last folder (its tabs too), or a blank note in the last folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launch {
+    All,
+    Last,
+    Blank,
+}
+
+impl Launch {
+    /// The choices, in the order the settings offer them.
+    pub const ALL: [Launch; 3] = [Launch::All, Launch::Last, Launch::Blank];
+
+    /// The value written in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Launch::All => "all",
+            Launch::Last => "last",
+            Launch::Blank => "blank",
+        }
+    }
+
+    /// The choice a settings value names; empty or unknown is all windows.
+    pub fn of(key: &str) -> Launch {
+        match key.trim() {
+            "last" => Launch::Last,
+            "blank" => Launch::Blank,
+            _ => Launch::All,
+        }
+    }
 }
 
 impl Prefs {
@@ -52,6 +88,21 @@ impl Prefs {
             "loose" => 1.3,
             _ => 1.,
         }
+    }
+
+    /// The launch in effect. `restore=off` (the tabs of last time switched off) is a blank note, whatever
+    /// `launch` says.
+    pub fn on_launch(&self) -> Launch {
+        if self.restore == "off" {
+            Launch::Blank
+        } else {
+            Launch::of(&self.launch)
+        }
+    }
+
+    /// Whether a folder chosen in a window opens in a window of its own (`open_folder=new`).
+    pub fn folder_in_new_window(&self) -> bool {
+        self.open_folder.trim() == "new"
     }
 
     /// The command the assistant starts: the setting, trimmed; `hoocode` when it is empty.
@@ -79,6 +130,8 @@ impl Prefs {
             gutter: String::new(),
             line_numbers: String::new(),
             restore: String::new(),
+            launch: String::new(),
+            open_folder: String::new(),
         };
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             match key {
@@ -111,6 +164,8 @@ impl Prefs {
                 "gutter" => prefs.gutter = value.into(),
                 "line_numbers" => prefs.line_numbers = value.into(),
                 "restore" => prefs.restore = value.into(),
+                "launch" => prefs.launch = value.into(),
+                "open_folder" => prefs.open_folder = value.into(),
                 _ => {}
             }
         }
@@ -142,6 +197,8 @@ impl Prefs {
             ("gutter", &self.gutter),
             ("line_numbers", &self.line_numbers),
             ("restore", &self.restore),
+            ("launch", &self.launch),
+            ("open_folder", &self.open_folder),
         ] {
             if !value.is_empty() {
                 text.push_str(&format!("{key}={value}\n"));
@@ -263,6 +320,28 @@ mod tests {
         assert_eq!(off.line_numbers, "off");
         assert_eq!(Prefs::parse(&off.to_text()), off);
         assert!(off.to_text().contains("line_numbers=off\n"));
+    }
+
+    #[test]
+    fn windows_settings_round_trip_and_pick_the_launch() {
+        // Absent until chosen: all windows open, a folder replaces the window's own.
+        let plain = Prefs::parse("theme=Quiet\n");
+        assert_eq!(plain.on_launch(), Launch::All);
+        assert!(!plain.folder_in_new_window());
+        assert!(!plain.to_text().contains("launch=") && !plain.to_text().contains("open_folder="));
+        // Each key is kept and written back.
+        let set = Prefs::parse("launch=last\nopen_folder=new\n");
+        assert_eq!(Prefs::parse(&set.to_text()), set);
+        assert_eq!(set.on_launch(), Launch::Last);
+        assert!(set.folder_in_new_window());
+        // The tabs switched off mean a blank note, whatever the launch says.
+        let off = Prefs::parse("launch=all\nrestore=off\n");
+        assert_eq!(off.on_launch(), Launch::Blank);
+        // Each choice reads back from its key; an unknown one is all windows.
+        for launch in Launch::ALL {
+            assert_eq!(Launch::of(launch.key()), launch);
+        }
+        assert_eq!(Launch::of("nonsense"), Launch::All);
     }
 
     #[test]
