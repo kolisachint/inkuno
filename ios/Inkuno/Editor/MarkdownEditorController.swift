@@ -476,7 +476,10 @@ final class MarkdownEditorController: NSObject {
                 imageViews.removeValue(forKey: key)
                 continue
             }
-            let top = tops[placed.image.line, default: rect.maxY]
+            // The line's segment runs through its paragraph spacing, the room its pictures reserve:
+            // the first picture starts where that room does, not below it.
+            let reserved = imageLayout.spacing[placed.image.line] ?? 0
+            let top = tops[placed.image.line, default: rect.maxY - reserved]
             tops[placed.image.line] = top + placed.room
             let view = imageViews[key] ?? {
                 let created = NoteImageView()
