@@ -3,7 +3,10 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use latex_rust::{Color, Dim, MathFont, SvgOptions, latex_to_svg};
+use latex_rust::{
+    Color, Dim, MathFont, MathStyle, SvgOptions, latex_to_svg, layout_with_em_size_pt,
+    parse as parse_latex,
+};
 use mermaid_rs_renderer::{RenderOptions, Theme, render_with_options};
 
 /// Theme colours, as `#rrggbb`, and text font.
@@ -134,6 +137,28 @@ pub fn latex(source: &str, display: bool, rgb: [u8; 3], size: f32) -> Option<Fig
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}pt" height="{h}pt" viewBox="0 0 {w} {h}">{body}</svg>"#
     );
     sharpen(&wrapped)
+}
+
+/// The share of `latex`'s figure height below the formula's baseline, room included: an inline
+/// formula sits on the text's baseline at this height from its image's bottom. `None` if invalid.
+pub fn latex_baseline(source: &str, display: bool, size: f32) -> Option<f32> {
+    let pt = size * 0.75;
+    let room = pt * FORMULA_ROOM;
+    let (height, depth) = catch_unwind(|| {
+        let font = MathFont::stix_two_math().ok()?;
+        let style = if display {
+            MathStyle::Display
+        } else {
+            MathStyle::Text
+        };
+        let em = Dim::parse(&format!("{pt:.2}"));
+        let tree = layout_with_em_size_pt(&parse_latex(source).ok()?, &font, style, &em).ok()?;
+        let dim = |d: Dim| d.to_svg_string().parse::<f32>().ok();
+        Some((dim(&tree.height * &em)?, dim(&tree.depth * &em)?))
+    })
+    .ok()??;
+    let total = height + depth + 2. * room;
+    (total > 0.).then(|| ((depth + room) / total).clamp(0., 1.))
 }
 
 /// The width and height of an SVG, in points.

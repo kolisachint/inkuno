@@ -35,12 +35,14 @@ fn figure_look(dark: bool) -> Look {
     }
 }
 
-/// A rendered figure: its PNG bytes and its size in pixels.
+/// A rendered figure: its PNG bytes, its size in pixels, and for a formula the pixels from the
+/// image's bottom up to its baseline (0 for a diagram), so inline math sits on the text's baseline.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct FigureImage {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    pub baseline_px: u32,
 }
 
 /// The ink of a formula, one byte per channel.
@@ -111,7 +113,10 @@ pub fn render_math(
     let scale = figure::scale_for(w, h, 3.);
     // Transparent: math draws straight onto the note, with no box of its own, in both themes.
     let png = figure::png_transparent(&svg, scale).ok_or(FigureError::Unreadable)?;
-    Ok(image_of(png))
+    let mut image = image_of(png);
+    let below = figure::latex_baseline(&source, display, size_pt as f32).unwrap_or(0.);
+    image.baseline_px = (below * image.height as f32).round() as u32;
+    Ok(image)
 }
 
 /// The PNG with the size read from its header.
@@ -127,7 +132,12 @@ fn image_of(png: Vec<u8>) -> FigureImage {
     } else {
         (0, 0)
     };
-    FigureImage { png, width, height }
+    FigureImage {
+        png,
+        width,
+        height,
+        baseline_px: 0,
+    }
 }
 
 #[cfg(test)]
@@ -151,6 +161,20 @@ mod tests {
             // The asked width is the target: within a pixel of rounding.
             assert!((f64::from(image.width) - 600.).abs() <= 1.);
         }
+    }
+
+    #[test]
+    fn inline_math_reports_its_baseline() {
+        let ink = FigureInk {
+            red: 0,
+            green: 0,
+            blue: 0,
+        };
+        // A superscript raises the top, not the baseline: most of the image sits above it.
+        let image = render_math("e^{i\\pi}+1=0".into(), false, ink, 16.).unwrap();
+        assert!(image.baseline_px > 0 && image.baseline_px < image.height / 2);
+        let diagram = render_mermaid(DIAGRAM.into(), false, 300.).unwrap();
+        assert_eq!(diagram.baseline_px, 0);
     }
 
     #[test]
