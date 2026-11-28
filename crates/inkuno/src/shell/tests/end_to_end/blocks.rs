@@ -140,6 +140,26 @@ pub(super) fn quotes(j: &Journey, cx: &mut gpui::VisualTestContext) {
         let caret = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).position());
         assert_eq!(caret, expected, "click on byte {target}");
     }
+    // A list in a quote draws as a list: its `- ` and `1. ` markers hide off the live line
+    // with the quote's prefix.
+    let list = "titre\n\n> - item\n\n> 1. deux\n\napres\n";
+    j.load(cx, list, 0);
+    shell.update_in(cx, |s, window, cx| {
+        window.focus(&s.pane().editor.focus_handle(cx), cx)
+    });
+    cx.run_until_parked();
+    let at = |s: &str| list.find(s).unwrap();
+    for (target, expected) in [
+        (at("> -") + 2, at("> - item")),
+        (at("> 1.") + 2, at("> 1. deux")),
+    ] {
+        let p = shell.read_with(cx, |s, cx| {
+            s.pane().editor.read(cx).point_of(target).unwrap()
+        });
+        cx.simulate_click(p + point(px(1.), px(0.)), gpui::Modifiers::none());
+        let caret = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).position());
+        assert_eq!(caret, expected, "click on byte {target}");
+    }
 }
 
 /// The six heading levels: a scale, room above (none on the first line), `#` markers that are no title when there
