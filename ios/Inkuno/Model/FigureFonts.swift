@@ -2,7 +2,7 @@ import Foundation
 import InkunoCore
 
 /// The bundled text faces the figure engine draws with (Mermaid labels, math): Inter for prose
-/// and JetBrains Mono for code, SIL OFL (`ios/Inkuno/Resources/Fonts`, copied from `crates/inkuno-ui/assets/fonts`).
+/// and JetBrains Mono for code, SIL OFL, bundled straight from `crates/inkuno-ui/assets/fonts` (`project.yml`).
 /// The simulator has no readable system fonts, so without these the diagrams render blank labels.
 /// Registered once at startup (`InkunoApp`), before any render: the core builds its font database
 /// on the first render only.
@@ -13,7 +13,7 @@ enum FigureFonts {
     static let faces: [(file: String, family: String)] = [
         ("Inter-Regular", "Inter"),
         ("Inter-Bold", "Inter"),
-        ("JetBrainsMono-Regular", "JetBrains Mono"),
+        ("JetBrainsMono[wght]", "JetBrains Mono"),
         ("JetBrainsMono-Bold", "JetBrains Mono"),
     ]
 

@@ -33,6 +33,15 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Inkuno
+      # The figure faces (FigureFonts.swift), read from the desktop's copies: one file each in the repo.
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-Regular.otf
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-Bold.otf
+        buildPhase: resources
+      - path: "../crates/inkuno-ui/assets/fonts/JetBrainsMono[wght].ttf"
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf
+        buildPhase: resources
     info:
       path: Config/Info.plist
       properties:
