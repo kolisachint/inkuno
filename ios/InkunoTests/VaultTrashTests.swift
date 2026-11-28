@@ -355,6 +355,26 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertEqual(try store.trashedNotes().count, 1, "the trash is still listed after a purge")
     }
 
+    func testPurgeRevisionsRemovesOnlyFoldersHoldingRevisionFiles() throws {
+        let note = try touch("Note.md", "hello")
+        _ = try store.saveVersion(of: note)
+        let gone = try touch("Gone.md", "gone")
+        _ = try store.saveVersion(of: gone)
+        _ = try store.trashItem(at: gone)
+        _ = try touch(".inkuno/revisions/stray.txt", "stray")
+        _ = try touch(".inkuno/trash/.revisions/keep.txt", "keep")
+
+        let purged = try store.purgeRevisions()
+
+        let fm = FileManager.default
+        XCTAssertEqual(purged, 2)
+        XCTAssertEqual(store.versionCount(), 0)
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/revisions/stray.txt").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(".inkuno/trash/.revisions/keep.txt").path))
+        XCTAssertEqual(try store.readNote(at: note), "hello")
+        XCTAssertEqual(try store.trashedNotes().map(\.title), ["Gone"])
+    }
+
     func testClearHistoryDeletesOneNotesVersionsOnly() throws {
         let plan = try touch("Plan.md", "one")
         let other = try touch("Other.md", "other")

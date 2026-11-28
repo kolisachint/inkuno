@@ -161,16 +161,25 @@ enum FolderLayout {
     }
 
     /// Purge Revisions: deletes every saved version of the folder and the histories of its trashed notes.
-    /// Returns how many versions went. The notes and the trash are untouched; the bin's folder stays, as it marks the layout.
+    /// Returns how many versions went. Only folders holding revision files go: stray files stay, the notes
+    /// and the trash are untouched, and the bin's and revisions folders stay.
     @discardableResult
     static func purgeRevisions(in root: URL) throws -> Int {
         let total = versionCount(in: root)
-        try remove(revisions(in: root))
-        let bin = revisionBin(in: root)
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: bin.path)) ?? [] {
-            try remove(bin.appendingPathComponent(name))
-        }
+        try removeRevisionFolders(under: revisions(in: root))
+        try removeRevisionFolders(under: revisionBin(in: root))
         return total
+    }
+
+    /// Deletes every folder directly under `folder` that holds revision files, at any depth. Files and
+    /// folders without revision files stay.
+    static func removeRevisionFolders(under folder: URL) throws {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let url = folder.appendingPathComponent(name)
+            if isDirectory(url), count(url) > 0 {
+                try remove(url)
+            }
+        }
     }
 
     /// How many revision files are under `folder`, at any depth.
