@@ -80,6 +80,10 @@ struct NoteView: View {
     @State private var pendingLine: Int?
     /// The comment whose passage was tapped; its popover shows while it is set.
     @State private var openedComment: NoteComment?
+    /// The caret is in a figure's lines: the nav bar shows Done instead of the panel buttons.
+    @State private var figureEditing = false
+    /// The figure the magnifier opened: its fullscreen viewer shows while it is set.
+    @State private var viewerItem: ViewerItem?
 
     init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }) {
         self.url = url
@@ -119,7 +123,12 @@ struct NoteView: View {
                 onSlash: { showSlash = true },
                 onComment: { line, passage in
                     commentDraft = CommentDraft(line: line, passage: passage)
-                }
+                },
+                onViewFigure: { placed, image in
+                    viewerItem = ViewerItem(placed: placed, image: image)
+                },
+                onFigureEditing: { figureEditing = $0 },
+                onFlash: { flash($0) }
             )
             .padding(.horizontal, pageWidth.gutter)
         }
@@ -128,14 +137,21 @@ struct NoteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    flush()
-                    panelTab = .outline
-                } label: {
-                    Image(systemName: "sidebar.trailing")
+                // A tap on a figure shows its source with the keyboard; Done leaves, as the prototype.
+                if figureEditing {
+                    Button("Done") {
+                        editor.endFigureEditing()
+                    }
+                } else {
+                    Button {
+                        flush()
+                        panelTab = .outline
+                    } label: {
+                        Image(systemName: "sidebar.trailing")
+                    }
+                    .accessibilityLabel("Panel")
+                    .disabled(!loaded)
                 }
-                .accessibilityLabel("Panel")
-                .disabled(!loaded)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -225,6 +241,24 @@ struct NoteView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .fullScreenCover(item: $viewerItem) { item in
+            FigureViewer(
+                kind: item.placed.figure.kind,
+                source: item.placed.figure.source,
+                image: item.image,
+                cache: editor.figureCache,
+                largeRequest: item.placed.largeRequest,
+                onDone: { viewerItem = nil },
+                onFlash: { flash($0) }
+            )
+        }
+    }
+
+    /// A figure the magnifier opened: its placed layout and its note-size render.
+    private struct ViewerItem: Identifiable {
+        let id = UUID()
+        let placed: PlacedFigure
+        let image: UIImage
     }
 
     private func load() {
@@ -363,6 +397,11 @@ struct NoteView: View {
         editor.onOpenLink = { openLink($0, markup: $1) }
         editor.onOpenDate = { openDay($0) }
         editor.onOpenComment = { openedComment = $0 }
+        editor.onFigureEditing = { figureEditing = $0 }
+        editor.onFlash = { flash($0) }
+        editor.onViewFigure = { placed, image in
+            viewerItem = ViewerItem(placed: placed, image: image)
+        }
     }
 
     /// Adds a reply to `comment` and writes the note, as the panel does; true when it was written. The popover
