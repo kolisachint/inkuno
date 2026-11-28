@@ -72,6 +72,13 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         }
     }
 
+    func lineImages(line: String) -> [ImageRun] {
+        InkunoCore.lineImages(line: line).map { image in
+            ImageRun(startUTF16: Int(image.startUtf16), lenUTF16: Int(image.lenUtf16),
+                      alt: image.alt, src: image.src)
+        }
+    }
+
     func styleRuns(line: String) -> [StyleRun] {
         let runs = InkunoCore.lineStyleRuns(line: line).compactMap { run in
             Self.run(run.startUtf16, run.lenUtf16, run.bits, Self.bitMap)

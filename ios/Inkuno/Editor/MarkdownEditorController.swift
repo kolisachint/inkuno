@@ -43,6 +43,22 @@ final class MarkdownEditorController: NSObject {
     private var figureEditing = false
     /// Observes the figure renders landing.
     private var figureObserver: UUID?
+    /// The picture files of the note's embedded images, cached by their URL.
+    let imageCache = ImageCache()
+    /// The embedded pictures of the current text, in order.
+    private var images: [EmbeddedImage] = []
+    /// The layout of the pictures: what the styler hides and reserves, and what the views draw.
+    private var imageLayout = ImageLayout(placed: [], spacing: [:])
+    /// The picture views below their lines, keyed by the picture's location.
+    private var imageViews: [Int: NoteImageView] = [:]
+    /// The lines that held pictures on the last styling pass: restyled again, so no hidden source lingers.
+    private var previousImageLines: Set<Int> = []
+    /// Observes the picture loads landing.
+    private var imageObserver: UUID?
+    /// The folder the note is in: relative picture paths resolve against it.
+    var noteDirectory: URL?
+    /// The vault root: picture paths with a leading `/` resolve against it.
+    var vaultRoot: URL?
 
     var onTextChange: ((String) -> Void)?
     var onSlash: (() -> Void)?
@@ -133,8 +149,12 @@ final class MarkdownEditorController: NSObject {
             self?.figureCache.reset()
             self?.restyleAll()
         }
-        view.onLayout = { [weak self] in self?.syncFigureViews() }
+        view.onLayout = { [weak self] in
+            self?.syncFigureViews()
+            self?.syncImageViews()
+        }
         figureObserver = figureCache.observeChanges { [weak self] in self?.figuresDidRender() }
+        imageObserver = imageCache.observeChanges { [weak self] in self?.imagesDidRender() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = self
@@ -258,10 +278,13 @@ final class MarkdownEditorController: NSObject {
     /// style change never becomes an undo step.
     private func style(_ lines: [Int]) {
         refreshFigureLayout()
+        refreshImageLayout()
         // A figure's lines always restyle with the touched ones: hidden when the caret leaves, shown again when it
-        // enters, and gone when the block is deleted or the render lands.
+        // enters, and gone when the block is deleted or the render lands. A picture's line does the same.
         let styled = Set(lines).union(previousFigureLines).union(figureLines)
+            .union(previousImageLines).union(imageLines)
         previousFigureLines = figureLines
+        previousImageLines = imageLines
         let styler = MarkdownStyler(
             provider: provider,
             textSize: textSize,
@@ -269,7 +292,8 @@ final class MarkdownEditorController: NSObject {
             traits: textView.traitCollection,
             washes: commentPassages.map { $0.range },
             tableOffsets: tableOffsets,
-            figureLayout: figureLayout
+            figureLayout: figureLayout,
+            imageLayout: imageLayout
         )
         let undo = textView.undoManager
         undo?.disableUndoRegistration()
@@ -384,6 +408,89 @@ final class MarkdownEditorController: NSObject {
         for (key, view) in figureViews where !seen.contains(key) {
             view.removeFromSuperview()
             figureViews.removeValue(forKey: key)
+        }
+    }
+
+    // MARK: Images
+
+    /// The lines that hold embedded pictures: restyled on every pass, so hidden sources show and hide
+    /// with the caret.
+    private var imageLines: Set<Int> {
+        Set(images.map(\.line))
+    }
+
+    /// Finds the note's embedded pictures and lays them out from the cache, kicking off missing loads.
+    /// A load that lands rebuilds the layout through `imagesDidRender`.
+    private func refreshImageLayout() {
+        let text = textView.textStorage.string
+        images = EmbeddedImage.detect(
+            layouts: layouts, text: text, figures: figures,
+            lineImages: { [weak self] line in
+                self?.provider.lineImages(line: line) ?? []
+            }
+        )
+        let caret = layouts.lineIndex(containing: styledCaret)
+        let folder = noteDirectory ?? URL(fileURLWithPath: "/")
+        imageLayout = ImageLayout.build(
+            images: images, liveLine: showMarkers ? caret : nil,
+            columnWidth: textView.textContainer.size.width,
+            noteDirectory: folder, vaultRoot: vaultRoot,
+            lookup: { [weak self] in self?.imageCache.entry(for: $0) ?? .loading }
+        )
+    }
+
+    /// A load landed or failed: rebuild the layout, restyle the pictures, and reposition their views.
+    private func imagesDidRender() {
+        guard textView.window != nil else { return }
+        let before = imageLayout
+        refreshImageLayout()
+        guard imageLayout != before else {
+            syncImageViews()
+            return
+        }
+        restyleAll()
+        syncImageViews()
+    }
+
+    /// Creates, configures and positions the picture views: below their line, stacked in text order.
+    /// Views of pictures that are gone, live or still loading are removed.
+    private func syncImageViews() {
+        let inset = textView.textContainerInset
+        let columnWidth = textView.textContainer.size.width
+        guard columnWidth > 0 else { return }
+        var seen: Set<Int> = []
+        var tops: [Int: CGFloat] = [:]
+        for placed in imageLayout.placed {
+            let key = placed.image.range.location
+            seen.insert(key)
+            let drawable: Bool
+            switch placed.entry {
+            case .ready: drawable = true
+            case .broken: drawable = !placed.live
+            case .loading: drawable = false
+            }
+            let line = layouts[placed.image.line]
+            let lineRange = NSRange(location: line.startUTF16, length: max(0, line.lenUTF16))
+            guard drawable, let rect = segmentFrame(for: lineRange) else {
+                imageViews[key]?.removeFromSuperview()
+                imageViews.removeValue(forKey: key)
+                continue
+            }
+            let top = tops[placed.image.line, default: rect.maxY]
+            tops[placed.image.line] = top + placed.room
+            let view = imageViews[key] ?? {
+                let created = NoteImageView()
+                created.onTap = { [weak self] in self?.reveal(line: placed.image.line) }
+                textView.addSubview(created)
+                imageViews[key] = created
+                return created
+            }()
+            view.frame = CGRect(x: inset.left, y: top, width: columnWidth, height: placed.room)
+            view.configure(placed: placed)
+        }
+        for (key, view) in imageViews where !seen.contains(key) {
+            view.removeFromSuperview()
+            imageViews.removeValue(forKey: key)
         }
     }
 

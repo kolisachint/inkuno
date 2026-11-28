@@ -34,6 +34,9 @@ struct MarkdownStyler {
     /// The figures the editor draws instead of their source: hidden off the caret, shown as Preview on it.
     /// `MarkdownEditorController` rebuilds it on every styling pass from the render cache.
     var figureLayout: FigureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
+    /// The embedded pictures the editor draws instead of their source: the source hides off the caret
+    /// line, and the line reserves the picture's room. Rebuilt on every styling pass like the figures.
+    var imageLayout: ImageLayout = ImageLayout(placed: [], spacing: [:])
 
     /// Restyles `lines` (indices into `layouts`) of `storage`, whose string must be the text `layouts` describe.
     /// `caretLine` is the line that holds the caret, if any. `revealedLines` show their markers whatever the
@@ -83,6 +86,8 @@ struct MarkdownStyler {
                    let room = figureLayout.spacing[first.lines.lowerBound] {
                     reserveFigureRoom(room, line: layouts[index], text: text, storage: storage)
                 }
+                styleEmbeddedImages(at: index, layouts: layouts, text: text, storage: storage, caretLine: caretLine,
+                                      revealedLines: revealedLines)
                 done.insert(index)
             }
         }
@@ -673,5 +678,43 @@ struct MarkdownStyler {
             .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
         paragraph.minimumLineHeight = textSize * Self.lineHeightMultiple
         storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
+    }
+
+    /// The embedded pictures of `index` off the caret: each `![alt](src)` source hides and the line
+    /// reserves the pictures' room below itself, so the views draw there. On the caret the source shows
+    /// as typed. A line holding nothing but pictures collapses, so no blank line sits above them.
+    private func styleEmbeddedImages(at index: Int, layouts: [LineLayout], text: NSString,
+                                     storage: NSMutableAttributedString, caretLine: Int?, revealedLines: Set<Int>) {
+        let line = layouts[index]
+        let live = index == caretLine && showMarkersOnCaretLine || revealedLines.contains(index)
+        guard !live else { return }
+        let placed = imageLayout.placed.filter { $0.image.line == index }
+        guard !placed.isEmpty else { return }
+        for item in placed {
+            let run = item.image.range
+            guard run.location >= line.startUTF16,
+                  NSMaxRange(run) <= line.startUTF16 + line.lenUTF16,
+                  run.length > 0, run.location < storage.length else { continue }
+            storage.addAttributes([
+                .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
+                .foregroundColor: UIColor.clear,
+            ], range: run)
+            // A code box never survives on a hidden picture's source.
+            storage.removeAttribute(.inkCodeBlock, range: run)
+        }
+        let whole = NSRange(location: line.startUTF16, length: min(line.lenUTF16, storage.length - line.startUTF16))
+        guard whole.length > 0 else { return }
+        let visible = text.substring(with: whole)
+        if visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Nothing but pictures: the line collapses, and the room below it holds them.
+            storage.setAttributes([
+                .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
+                .foregroundColor: UIColor.clear,
+                .paragraphStyle: NSParagraphStyle.default,
+            ], range: whole)
+        }
+        if let room = imageLayout.spacing[index] {
+            reserveFigureRoom(room, line: line, text: text, storage: storage)
+        }
     }
 }

@@ -254,6 +254,29 @@ fn style_runs(line: &str, flags: &[u32]) -> Vec<StyleRun> {
     runs
 }
 
+/// An embedded image of a line (`![alt](src)`), in UTF-16 over the line.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct ImageInfo {
+    pub start_utf16: u64,
+    pub len_utf16: u64,
+    pub alt: String,
+    pub src: String,
+}
+
+/// The embedded images of a line, in order.
+#[uniffi::export]
+pub fn line_images(line: String) -> Vec<ImageInfo> {
+    md::images(&line)
+        .into_iter()
+        .map(|(range, alt, src)| ImageInfo {
+            start_utf16: offset_utf16(&line, range.start),
+            len_utf16: utf16_len(&line[range.start..range.end]),
+            alt,
+            src,
+        })
+        .collect()
+}
+
 /// The links and tags of a line, in order.
 #[uniffi::export]
 pub fn line_links(line: String) -> Vec<LinkInfo> {
@@ -514,6 +537,17 @@ mod tests {
         assert_eq!(links[2].kind, LinkKind::Url);
         assert_eq!(links[2].target, "https://x.y");
         assert_eq!(links[2].anchor, None);
+    }
+
+    #[test]
+    fn images_are_reported_in_utf16() {
+        let found = line_images("see ![A chart](media/chart.png) here".into());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].alt, "A chart");
+        assert_eq!(found[0].src, "media/chart.png");
+        assert_eq!(found[0].start_utf16, 4);
+        assert_eq!(found[0].len_utf16, 27);
+        assert!(line_images("`![a](b.png)`".into()).is_empty());
     }
 
     #[test]

@@ -82,6 +82,8 @@ enum EnterOutcome: Equatable {
 protocol MarkdownLayoutProvider {
     /// The lines of `text`, in order.
     func documentLayout(_ text: String) -> [LineLayout]
+    /// The embedded pictures (`![alt](src)`) of one line, without its newline. Offsets are relative to the line.
+    func lineImages(line: String) -> [ImageRun]
     /// The inline spans of one line, without its newline. Offsets are relative to the line.
     func styleRuns(line: String) -> [StyleRun]
     /// The colouring of one line of a code block in language `lang`.

@@ -126,8 +126,22 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.buttons["Panel"], "panel closed after a heading tap")
         shot("13-note-project")
 
-        // 14 Palette: search a name from home.
+        // 13b Chart: a note with an embedded picture (fitted, captioned) and a remote caption.
         goBack(app)
+        app.staticTexts["Chart"].tap()
+        expect(app.textViews["editor.text"], "Chart editor")
+        expect(app.images["Image: A chart"], "embedded picture")
+        expect(app.images["Image: Upstream"], "remote caption")
+        shot("13b-note-chart")
+        goBack(app)
+
+        // 13c About: an HTML page shows its <title>, the same as the tree row.
+        app.staticTexts["About this vault"].tap()
+        expect(app.navigationBars["About this vault"], "page title")
+        shot("13c-page-about")
+        goBack(app)
+
+        // 14 Palette: search a name from home.
         goBack(app)
         expect(app.buttons["home.write"], "back on home")
         app.buttons["home.tile.search"].tap()
@@ -176,6 +190,22 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         expect(app.buttons["home.write"], "home again")
         shot("19-home")
+
+        // 20 Blank note: leaving a blank new note drops it, and the Notes tile count follows.
+        let notesTile = app.buttons["home.tile.notes"]
+        let notesLabel = notesTile.label
+        app.buttons["home.tile.newNote"].tap()
+        expect(app.textViews["editor.text"], "new note editor")
+        // The note must finish loading, or leaving drops nothing and the count sticks.
+        let panel = app.buttons["Panel"]
+        let loaded = Date().addingTimeInterval(10)
+        while !panel.isEnabled, Date() < loaded {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(panel.isEnabled, "the new note loaded before leaving")
+        goBack(app)
+        XCTAssertEqual(app.buttons["home.tile.notes"].label, notesLabel, "the dropped blank note leaves the count")
+        shot("20-home")
     }
 
     /// The main screens in Dark, from the start (the app's theme setting, not the system's).
