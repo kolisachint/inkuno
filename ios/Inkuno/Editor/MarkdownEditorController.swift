@@ -857,9 +857,9 @@ final class MarkdownEditorController: NSObject {
         let inContainer = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
         guard let fragment = textView.textLayoutManager?.textLayoutFragment(for: inContainer) else { return false }
         let frame = fragment.layoutFragmentFrame
-        let button = MarkdownLayoutFragment.copyButtonFrame(
+        let button = MarkdownLayoutFragment.copyButtonHitFrame(for: MarkdownLayoutFragment.copyButtonFrame(
             top: frame.minY, height: frame.height, containerRight: textView.textContainer.size.width
-        ).insetBy(dx: -8, dy: -8)
+        ))
         guard button.contains(inContainer) else { return false }
         guard let position = textView.closestPosition(to: point) else { return false }
         let index = layouts.lineIndex(containing: textView.offset(from: textView.beginningOfDocument, to: position))
