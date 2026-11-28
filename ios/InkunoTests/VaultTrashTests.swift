@@ -300,6 +300,19 @@ final class VaultTrashTests: XCTestCase {
 
     // MARK: Empty Trash, Purge Revisions, Clear history — the only deletions
 
+    func testEmptyTrashDeletesOnlyTheConfirmedItems() throws {
+        let first = try touch("First.md", "1")
+        let trashedFirst = try store.trashItem(at: first)
+        let confirmed = [trashedFirst]
+        let second = try touch("Second.md", "2")
+        _ = try store.trashItem(at: second)
+
+        let count = try store.emptyTrash(confirmed: confirmed)
+
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(try store.trashedNotes().map(\.title), ["Second"])
+    }
+
     func testEmptyTrashDeletesTheItemsWithTheirHistoryAndKeepsTheRest() throws {
         let keep = try touch("Keep.md", "kept")
         _ = try store.saveVersion(of: keep)

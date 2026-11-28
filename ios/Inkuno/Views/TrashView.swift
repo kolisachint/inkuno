@@ -13,6 +13,8 @@ struct TrashView: View {
     @State private var error: String?
     @State private var itemCount = 0
     @State private var confirmEmpty = false
+    /// The trash as it was when the confirmation opened: only these go, even if more arrives after.
+    @State private var confirmedItems: [URL] = []
 
     var body: some View {
         List {
@@ -60,8 +62,11 @@ struct TrashView: View {
             }
             if itemCount > 0 {
                 Section {
-                    Button("Empty Trash…", role: .destructive) { confirmEmpty = true }
-                        .accessibilityIdentifier("trash-empty")
+                    Button("Empty Trash…", role: .destructive) {
+                        confirmedItems = vault.trashItemURLs()
+                        confirmEmpty = true
+                    }
+                    .accessibilityIdentifier("trash-empty")
                 }
             }
             if let error {
@@ -80,11 +85,11 @@ struct TrashView: View {
         .task { reload() }
         .refreshable { reload() }
         .confirmationDialog(
-            "Delete \(itemCount) \(itemCount == 1 ? "item" : "items") for good?",
+            "Delete \(confirmedItems.count) \(confirmedItems.count == 1 ? "item" : "items") for good?",
             isPresented: $confirmEmpty,
             titleVisibility: .visible
         ) {
-            Button("Delete \(itemCount) \(itemCount == 1 ? "item" : "items") for good", role: .destructive) { emptyTrash() }
+            Button("Delete \(confirmedItems.count) \(confirmedItems.count == 1 ? "item" : "items") for good", role: .destructive) { emptyTrash() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The notes and their saved versions leave the trash. This cannot be undone.")
@@ -104,7 +109,7 @@ struct TrashView: View {
 
     private func emptyTrash() {
         do {
-            let count = try vault.emptyTrash()
+            let count = try vault.emptyTrash(confirmed: confirmedItems)
             reload()
             notice = InkNotice("Deleted \(count) \(count == 1 ? "item" : "items")")
         } catch {

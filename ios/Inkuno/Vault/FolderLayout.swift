@@ -129,10 +129,18 @@ enum FolderLayout {
 
     /// Empty Trash: deletes the trashed items for good, with their histories, pending lists and origin
     /// records. Returns how many items went. The trash and its revision bin stay.
+    /// Only `confirmed` goes: `nil` deletes everything, otherwise only the items the confirmation named
+    /// (matched by name), so anything trashed after the confirmation opened stays.
     @discardableResult
-    static func emptyTrash(in root: URL) throws -> Int {
+    static func emptyTrash(in root: URL, confirmed: [URL]? = nil) throws -> Int {
         try migrate(root)
-        let items = trashItems(in: root)
+        let items: [URL]
+        if let confirmed {
+            let names = Set(confirmed.map(\.lastPathComponent))
+            items = trashItems(in: root).filter { names.contains($0.lastPathComponent) }
+        } else {
+            items = trashItems(in: root)
+        }
         for item in items {
             let name = item.lastPathComponent
             try remove(item)
