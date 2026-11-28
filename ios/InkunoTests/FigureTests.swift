@@ -1,3 +1,4 @@
+import InkunoCore
 import UIKit
 import XCTest
 @testable import Inkuno
@@ -418,5 +419,47 @@ final class FigureControllerTests: XCTestCase {
         XCTAssertEqual(views.count, 1)
         XCTAssertGreaterThan(views[0].frame.width, 10)
         XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
+    }
+}
+
+/// The repro diagram renders its node labels through the bundled fonts: the simulator has no
+/// readable system fonts, so without registration the labels come out blank. Renders the same
+/// diagram the manual run used and checks the PNG for label ink, attaching it to look at.
+final class FigureFontRegistrationTests: XCTestCase {
+    func testReproDiagramRendersLabelInk() throws {
+        FigureFonts.registerOnce()
+        let rendered = try InkunoCore.renderMermaid(
+            source: "flowchart LR\n    A[Start] --> B{Ok?}\n    B -->|yes| C[Done]",
+            dark: false,
+            widthPx: 600
+        )
+        XCTAssertGreaterThan(rendered.width, 0)
+        XCTAssertGreaterThan(rendered.height, 0)
+        let png = Data(rendered.png)
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = "mermaid-labels"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let image = UIImage(data: png), let source = image.cgImage else {
+            return XCTFail("the render is not an image")
+        }
+        let (width, height) = (source.width, source.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return XCTFail("no drawing context")
+        }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Label ink (#1c1c1c): the boxes (#f3f3f3), edges (#5c5c5c) and ground (#ffffff) all stay
+        // above this threshold, so dark pixels are label text.
+        var ink = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            if pixels[offset] < 70, pixels[offset + 1] < 70, pixels[offset + 2] < 70 {
+                ink += 1
+            }
+        }
+        XCTAssertGreaterThan(ink, 200, "the node labels draw as ink, not blank boxes")
     }
 }

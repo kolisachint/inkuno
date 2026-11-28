@@ -5,6 +5,12 @@ struct InkunoApp: App {
     @State private var vault = VaultStore()
     @AppStorage(AppearanceKey.theme) private var theme: ThemePreference = .system
 
+    init() {
+        // Before any render: the core builds its font database once, and the simulator has no
+        // readable system fonts, so diagrams would render blank labels without the bundled faces.
+        FigureFonts.registerOnce()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -31,6 +31,12 @@ impl Look {
         }
     }
 
+    /// Draws the diagram's labels in `family`: the bundled text face the app registered.
+    pub fn with_font(mut self, family: &str) -> Self {
+        self.font = family.into();
+        self
+    }
+
     /// The look of the desktop's light theme, as `draw.rs` renders blind (no vault open).
     pub fn light() -> Self {
         Look::themed(
@@ -199,6 +205,46 @@ pub fn sharpen(svg: &str) -> Option<Figure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mermaid_node_labels_shape_glyphs_and_draw_ink() {
+        // The simulator run showed blank node labels: with the bundled fonts every label
+        // shapes glyphs, and the label areas rasterize to ink, not the background.
+        let svg = mermaid(
+            "flowchart LR\n    A[Start] --> B{Ok?}\n    B -->|yes| C[Done]",
+            &Look::light(),
+        )
+        .expect("the repro diagram reads");
+        let tree = crate::svg::parse(&svg).expect("the svg parses");
+        let runs = crate::svg::text_runs(&tree);
+        assert!(runs.len() >= 3, "labels for Start, Ok? and Done: {runs:?}");
+        for (box_, glyphs) in &runs {
+            assert!(*glyphs > 0, "a font is found for the label at {box_:?}");
+        }
+        // The labels draw in near-black ink (#1c1c1c): boxes (#f3f3f3), edges (#5c5c5c) and the
+        // ground (#ffffff) all stay well above this threshold, so dark pixels are label ink.
+        let scale = 2.;
+        let size = tree.size();
+        let (w, h) = (
+            (size.width() * scale).ceil() as u32,
+            (size.height() * scale).ceil() as u32,
+        );
+        let bmp = crate::svg::bmp(&tree, scale, (0, 0, w, h), [255, 255, 255])
+            .expect("the diagram rasterizes");
+        let stride = (w as usize * 3).div_ceil(4) * 4;
+        let mut ink = 0;
+        for y in 0..h as usize {
+            let row = &bmp[54 + y * stride..54 + y * stride + w as usize * 3];
+            for px in row.chunks_exact(3) {
+                let luminance =
+                    0.2126 * f32::from(px[2]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[0]);
+                if luminance < 38.0 {
+                    ink += 1;
+                }
+            }
+        }
+        assert!(ink >= 50, "label ink rasterizes, not just boxes and edges");
+    }
 
     #[test]
     fn draws_figures() {

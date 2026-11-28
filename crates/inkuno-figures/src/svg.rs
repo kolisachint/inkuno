@@ -124,6 +124,30 @@ fn load_system_fonts(db: &mut usvg::fontdb::Database) {
     db.load_system_fonts();
 }
 
+/// The bounding box of every text run of the tree (SVG units) and how many glyphs it shaped.
+/// A run with no glyphs found no font for its text: it draws blank.
+pub fn text_runs(tree: &usvg::Tree) -> Vec<(usvg::Rect, usize)> {
+    fn walk(group: &usvg::Group, out: &mut Vec<(usvg::Rect, usize)>) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Text(text) => {
+                    let glyphs: usize = text
+                        .layouted()
+                        .iter()
+                        .map(|span| span.positioned_glyphs.len())
+                        .sum();
+                    out.push((text.bounding_box(), glyphs));
+                }
+                usvg::Node::Group(nested) => walk(nested, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(tree.root(), &mut out);
+    out
+}
+
 /// The SVG tree, ready to draw; `None` if it is unreadable.
 pub fn parse(svg: &str) -> Option<usvg::Tree> {
     usvg::Tree::from_str(svg, &options()).ok()
