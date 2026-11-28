@@ -2,7 +2,7 @@ import Foundation
 
 /// A Mermaid diagram or a math formula the editor draws. The v4 prototype draws them under their
 /// block (or in the line, for inline math) instead of their Markdown source.
-enum FigureKind: Equatable {
+enum FigureKind: Hashable {
     /// A ```mermaid fenced block.
     case mermaid
     /// A `$$` display block, centred under its block.
@@ -21,7 +21,7 @@ enum FigureKind: Equatable {
 }
 
 /// A figure found in the text: its kind, its source, and where it sits.
-struct FigureBlock: Equatable {
+struct FigureBlock: Hashable {
     let kind: FigureKind
     /// The diagram or formula source, without fences or dollars.
     let source: String
@@ -163,5 +163,149 @@ struct FigureBlock: Equatable {
                 range: NSRange(location: startUTF16 + match.range.location, length: match.range.length)
             )
         }
+    }
+}
+
+/// Where the editor draws one figure: its display size, and whether its source shows (its line is live).
+struct PlacedFigure: Equatable {
+    let figure: FigureBlock
+    /// The image size in points. A block wider than the column scrolls sideways at this size.
+    let displaySize: CGSize
+    /// The render this size draws: ready, loading, or failed.
+    let entry: FigureCache.Entry
+    /// The caret is in the figure's lines: the source shows above it as Preview.
+    let live: Bool
+}
+
+/// The layout of a note's figures: what the styler hides and reserves, and what the views draw.
+/// Built fresh on every styling pass from the cache's synchronous lookups; a render that lands rebuilds it.
+struct FigureLayout: Equatable {
+    /// The figures to draw, in text order.
+    let placed: [PlacedFigure]
+    /// The room reserved after a block's last line, keyed by the block's first line.
+    let spacing: [Int: CGFloat]
+    /// The width an inline run reserves with a kern, keyed by the run's location.
+    let inlineWidths: [Int: CGFloat]
+    /// The entry each placed figure draws, keyed by the figure.
+    let entries: [FigureBlock: FigureCache.Entry]
+
+    /// The gap above a figure and below it, in points.
+    static let gap: CGFloat = 8
+    /// The height of the Preview caption over a live figure.
+    static let captionHeight: CGFloat = 20
+    /// The height of an error box ("Unreadable figure" + Show source).
+    static let errorHeight: CGFloat = 64
+    /// The estimated height of a block figure while its render lands.
+    static let estimatedBlockHeight: CGFloat = 140
+    /// Inline math never grows past this share of the line height.
+    static let maxInlineShare: CGFloat = 1.6
+
+    /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing renders).
+    /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour.
+    static func build(figures: [FigureBlock], caretLine: Int?, columnWidth: CGFloat, scale: CGFloat,
+                      dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
+                      lookup: (FigureCache.Request) -> FigureCache.Entry) -> FigureLayout {
+        var placed: [PlacedFigure] = []
+        var spacing: [Int: CGFloat] = [:]
+        var inlineWidths: [Int: CGFloat] = [:]
+        var entries: [FigureBlock: FigureCache.Entry] = [:]
+        for figure in figures {
+            let live = figure.lines.contains(caretLine ?? -1)
+            switch figure.kind {
+            case .mermaid, .mathDisplay:
+                let (size, entry) = blockSize(
+                    figure: figure, columnWidth: columnWidth, scale: scale, dark: dark,
+                    ink: ink, bodySize: bodySize, lookup: lookup
+                )
+                entries[figure] = entry
+                // An unreadable block is an error box, not its source; on the caret the error drops its
+                // Show source button (the source already shows above it).
+                let height = size.height + (live ? captionHeight : 0)
+                placed.append(PlacedFigure(figure: figure,
+                                            displaySize: CGSize(width: size.width, height: height),
+                                            entry: entry, live: live))
+                spacing[figure.lines.lowerBound] = gap + height + gap
+            case .mathInline:
+                let request = FigureCache.Request(
+                    kind: figure.kind, source: figure.source, dark: dark,
+                    widthPx: Int((columnWidth * scale).rounded()), display: false, ink: ink, sizePt: bodySize
+                )
+                let entry = lookup(request)
+                entries[figure] = entry
+                if case .failed = entry {
+                    // An invalid inline run stays as source.
+                    continue
+                }
+                let lineHeight = bodySize * MarkdownStyler.lineHeightMultiple
+                // The core renders math at three times the size: a third of its pixels is the display size.
+                let height: CGFloat
+                if case .ready(_, let pixels) = entry, pixels.height > 0 {
+                    height = min(pixels.height / 3, maxInlineShare * lineHeight)
+                } else {
+                    height = min(lineHeight, maxInlineShare * lineHeight)
+                }
+                let aspect: CGFloat
+                if case .ready(_, let pixels) = entry, pixels.height > 0, pixels.width > 0 {
+                    aspect = pixels.width / pixels.height
+                } else {
+                    aspect = max(1, CGFloat(figure.source.count) * 0.55)
+                }
+                let width = height * aspect
+                if !live {
+                    inlineWidths[figure.range.location] = width
+                }
+                placed.append(PlacedFigure(figure: figure, displaySize: CGSize(width: width, height: height),
+                                           entry: entry, live: live))
+            }
+        }
+        return FigureLayout(placed: placed, spacing: spacing, inlineWidths: inlineWidths, entries: entries)
+    }
+
+    /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0, twice
+    /// the SVG's natural size) gives the natural size; the final render targets the display width.
+    static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
+                          ink: FigureCache.Ink, bodySize: CGFloat,
+                          lookup: (FigureCache.Request) -> FigureCache.Entry)
+        -> (size: CGSize, entry: FigureCache.Entry) {
+        let probe = FigureCache.Request(
+            kind: figure.kind, source: figure.source, dark: dark, widthPx: 0,
+            display: figure.kind == .mathDisplay, ink: ink,
+            sizePt: figure.kind == .mathDisplay ? bodySize : 16
+        )
+        let probed = lookup(probe)
+        guard case .ready(_, let pixels) = probed, pixels.width > 0, pixels.height > 0 else {
+            if case .failed = probed {
+                return (CGSize(width: columnWidth, height: errorHeight), probed)
+            }
+            return (CGSize(width: columnWidth, height: estimatedBlockHeight), probed)
+        }
+        // The probe renders at twice the SVG's natural size: half its pixels are the natural size in units,
+        // and a unit draws as a point.
+        let natural = CGSize(width: pixels.width / 2, height: pixels.height / 2)
+        let size = displaySize(natural: natural, columnWidth: columnWidth)
+        let request = FigureCache.Request(
+            kind: figure.kind, source: figure.source, dark: dark,
+            widthPx: max(1, Int((size.width * scale).rounded())),
+            display: figure.kind == .mathDisplay, ink: ink,
+            sizePt: figure.kind == .mathDisplay ? bodySize : 16
+        )
+        let entry = lookup(request)
+        return (size, entry)
+    }
+
+    /// The size a natural diagram or formula draws at in a column: its natural size when it fits, the column
+    /// width down to a 0.75 scale, else 0.75 in a sideways scroll. Pure, so the tests read it without renders.
+    static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
+        guard natural.width > 0, natural.height > 0, columnWidth > 0 else {
+            return CGSize(width: columnWidth, height: estimatedBlockHeight)
+        }
+        if natural.width <= columnWidth {
+            return natural
+        }
+        if columnWidth / natural.width >= 0.75 {
+            return CGSize(width: columnWidth, height: columnWidth * natural.height / natural.width)
+        }
+        let width = natural.width * 0.75
+        return CGSize(width: width, height: width * natural.height / natural.width)
     }
 }
