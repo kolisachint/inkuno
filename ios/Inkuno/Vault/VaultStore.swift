@@ -319,7 +319,8 @@ final class VaultStore {
     }
 
     /// Removes the note at `url` when its text is blank: only a blank file goes, anything written stays. True when
-    /// it was removed (desktop `drop_if_empty`).
+    /// it was removed (desktop `drop_if_empty`). Posts `inkunoVaultChanged` when a file goes, so open
+    /// lists recount after the leave that dropped it (the pop's navigation update can run before the drop).
     @discardableResult
     func discardBlankNote(at url: URL) -> Bool {
         guard let text = try? readNote(at: url),
@@ -331,6 +332,7 @@ final class VaultStore {
             return false
         }
         indexRemoved(at: url, isFolder: false)
+        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
         return true
     }
 
