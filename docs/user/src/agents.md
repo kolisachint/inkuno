@@ -1,6 +1,6 @@
 # Agents (command line)
 
-An agent that has a shell runs the `inkuno` command on your vault: Claude Code, Codex CLI, Gemini CLI, hoocode, or a script. It reads notes with `inkuno read`, writes them with `inkuno new`, `edit` and `append`, proposes a new full text with `inkuno write`, checks and draws a Mermaid diagram with `inkuno render`, and asks the open window to show a note with `inkuno show`. The commands follow Inkuno's rules: a taken name is refused, a rename rewrites the `[[links]]`, and nothing is deleted, because a trashed file goes to `.trash`.
+An agent that has a shell runs the `inkuno` command on your vault: Claude Code, Codex CLI, Gemini CLI, hoocode, or a script. It reads notes with `inkuno read`, writes them with `inkuno new`, `edit` and `append`, proposes a new full text with `inkuno write`, checks and draws a Mermaid diagram with `inkuno render`, and asks the open window to show a note with `inkuno show`. The commands follow Inkuno's rules: a taken name is refused, a rename rewrites the `[[links]]`, and nothing is deleted, because a trashed file goes to `.inkuno/trash`.
 
 There is no server to start and no window to open. The commands work on the files of the vault, whether Inkuno is running or not. An open window sees what they write through its file watcher. Nothing leaves the computer: only `show` talks to the window, through 127.0.0.1.
 
@@ -61,8 +61,8 @@ Most commands take `--json`; `guide`, `help`, `rev save`, `rev diff`, `keys set`
 | `inkuno append <note> [--under HEADING] --text TEXT [--token T]` | adds text at the end of the note, or at the end of the section under a heading. `--text -` reads the text from standard input; without `--text` the command is refused |
 | `inkuno write <note> --author NAME --text TEXT --token T [--replace]` | proposes the note's full new text. The changes wait in the note until you accept or reject them in Inkuno. `--token` is required. `--text -` reads the text from standard input. See [Pending changes](#pending-changes) |
 | `inkuno move <note> [--name NEW] [--folder F]` | gives a note a new name, a new folder, or both. The `[[links]]` to it follow. If a `[[link]]` sits in a pending change of another note, the move is refused and nothing moves: accept or reject that note's changes first |
-| `inkuno trash <note>` | moves the note to `.trash`, with its saved versions. Prints the path it has there |
-| `inkuno restore <path>` | brings a file back from `.trash`, to the vault root |
+| `inkuno trash <note>` | moves the note to `.inkuno/trash`, with its saved versions. Prints the path it has there |
+| `inkuno restore <path>` | brings a file back from `.inkuno/trash`, to the vault root |
 | `inkuno daily [--date YYYY-MM-DD] [--append TEXT]` | today's daily note, or the one of the date. `--append` adds a paragraph |
 | `inkuno comment <note> --passage P --text C` | adds a comment after one passage: `P<!-- comment @author time: C -->`, with the author and the UTC minute, which GitHub hides. The passage must occur once. `--text -` reads the comment from standard input |
 | `inkuno comment --file PATH --passage P --text C` | the same, on a Markdown file named by its path, with no vault. `PATH` must exist and end in `.md`. `--file` replaces the note name; giving both, or neither, is a usage error |
@@ -130,7 +130,7 @@ inkuno comment --file ~/.config/inkuno/scratch/idea.md --passage "ship on Friday
 
 A passage must be on one line, and an empty comment is refused. Newlines in the comment become spaces. The file must exist and end in `.md`.
 
-`comment --file` works on exactly the file it names, wherever that file is. It does not apply the vault's rules: a file in a hidden folder, or in the `.trash` folder, is commented like any other file.
+`comment --file` works on exactly the file it names, wherever that file is. It does not apply the vault's rules: a file in a hidden folder, or in the `.inkuno/trash` folder, is commented like any other file.
 
 The [Assistant](assistant.md) built into Inkuno does not run these commands. It is started without a shell, and the comments of its review are written by Inkuno itself.
 
@@ -187,7 +187,7 @@ In the note, the lines the agent adds have a green background. The lines it remo
 
 ## What it will not do
 
-- Leave the vault. An absolute path, `..`, or a link that steps outside is refused. Hidden folders are not listed or reached, and a link into one is refused too; `.trash` is reached only through `restore`. The one exception is `comment --file`, which reaches only the file it names.
+- Leave the vault. An absolute path, `..`, or a link that steps outside is refused. Hidden folders are not listed or reached, and a link into one is refused too; `.inkuno/trash` is reached only through `restore`. The one exception is `comment --file`, which reaches only the file it names.
 - Delete a file. The trash is the only way out, and a name that is already taken is refused.
 - Overwrite a note that changed after it was read, when the agent passes the token it read.
 - Open the network, run a program, or touch git.

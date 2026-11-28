@@ -196,8 +196,9 @@ sequenceDiagram
 
 ## Rules
 
-- **Nothing is destroyed or overwritten on disk**: atomic writes, a `.trash`
-  folder, and a taken name is refused.
+- **Nothing is destroyed or overwritten on disk**: atomic writes, the `.inkuno/trash` folder, and a taken
+  name is refused. The only exceptions are explicit and confirmed, the confirmation naming the count: Empty
+  Trash, Purge Revisions and Clear history.
 - **Interface text** always goes through `tr("English", "Français")`: the app is English-only for now and the French forms are being removed.
 - **Pure first**: logic that can be a pure function lives in `crates/inkuno-logic/src/` (re-exported through `crates/inkuno-logic/src/`) and is unit-tested there;
   every user journey is tested end to end with simulated keystrokes (GPUI's test platform).

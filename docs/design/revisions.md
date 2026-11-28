@@ -44,17 +44,31 @@ file is written.
 | The note | Its revisions folder |
 |---|---|
 | `<vault>/ideas/plan.md` | `<vault>/.inkuno/revisions/ideas/plan.md/` |
-| a scratch note `<scratch>/X.md` | `<scratch>/.revisions/X.md/` |
+| a scratch note `<scratch>/X.md` | `<scratch>/.inkuno/revisions/X.md/` |
 
-- `.inkuno` (vault) and `.revisions` (scratch) are dot-folders: the tree, recent notes, search,
+One layout for every folder, a vault or the scratch folder (which the Files setting can move): the notes'
+trash is `<folder>/.inkuno/trash`, the revisions of the trashed items wait in `<folder>/.inkuno/trash/.revisions`,
+and the live ones in `<folder>/.inkuno/revisions`. An older folder is migrated on open by moving, never
+overwriting (a taken name is numbered): `.trash` into the trash, the older revision bin (which was
+`.inkuno/trash`) into `.revisions` of the new one, and a scratch `.revisions` into `.inkuno/revisions` (its
+`.trash` into the bin). The bin's own `.revisions` folder is the marker of the new layout, so the move runs once
+(`platform::vault::migrate_folder`, `ffi` `legacy_*`, Swift `FolderLayout.migrate`).
+
+- `.inkuno` is a dot-folder in both: the tree, recent notes, search,
   wikilinks and the watcher ignore them (test `the_history_is_invisible_to_the_vault_scan`), and the
   Scratch panel lists only the `.md` files of the scratch folder.
 - A rename or a move (tree, context menu) moves the folder with the note, or with the folder that
   holds it. A scratch note kept in the vault moves its folder into the vault.
 - A trashed note or folder: its revisions folder goes to the trash of its home, next to the trash
-  (`<vault>/.inkuno/trash/`, or `<scratch>/.revisions/.trash/`), under the name the trashed item got
-  there. Nothing is deleted. An undo of the trash puts it back with the note.
-- The vault backup archive holds the whole vault, so `.inkuno/` is in it, as `.trash` is.
+  (`<folder>/.inkuno/trash/.revisions/`), under the name the trashed item got there. An undo of the
+  trash puts it back with the note.
+- **Deleting**: the only deletions are explicit and confirmed, and the confirmation names the count.
+  **Empty Trash** deletes the trashed items with their entries in the bin, their pending lists and their origin
+  records (`vault::empty_trash`). **Purge Revisions** deletes `.inkuno/revisions` and the bin's entries
+  (`revisions::purge`); **Clear history** one note's folder (`revisions::clear`). The bin's `.revisions`
+  folder stays, as it marks the layout. Desktop: palette, the trash list's first row, Settings → Files, the
+  Versions panel; iOS: the Trash screen, Settings → Files, the Versions panel.
+- The vault backup archive holds the whole vault, so `.inkuno/` is in it, trash included.
 
 ## Diffs
 
@@ -101,6 +115,7 @@ inkuno rev diff <note> [<a>] [<b>] [--format unified|critic]
 |---|---|
 | 2026-11-14 | Full snapshots with a front matter block; diffs are derived, never stored. |
 | 2026-11-14 | Revisions live hidden in `.inkuno/revisions/` inside the vault (scratch: `.revisions/`). |
+| 2026-11-28 | One layout for every folder: `.inkuno/trash`, `.inkuno/trash/.revisions`, `.inkuno/revisions`; older ones migrate on open. Empty Trash, Purge Revisions and Clear history are the confirmed exceptions to "nothing is deleted". |
 | 2026-11-14 | Explicit checkpoints only, by the chord or the command line. Files are live on disk, so saving a file never makes a revision. |
 | 2026-11-14 | One author per snapshot. Multi-author views are derived from automatic single-author snapshots taken around each agent write (`kind: auto`). |
 | 2026-11-14 | Agent changes stay tinted and pending until the human accepts, rejects or comments; the human edits them only after accepting; an agent write that touches text the human changed since the agent read it is refused. The write and the refusals are built (2026-11-15, `inkuno write`); the tint, accept, reject and comment are built in the app (2026-11-15, `app-ui.md` §17). |

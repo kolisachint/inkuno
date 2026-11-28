@@ -90,6 +90,14 @@ These choices are kept in a file named `settings`, in the [configuration folder]
 | `motion` | `on`, `off` | `animations` |
 | `author` | any line of text | `revision author…` (empty: the default) |
 | `assistant` | the command that starts the [Assistant](assistant.md), `hoocode` by default | `Assistant command…` (empty: the default) |
+| `scratch` | the folder of the [scratch notes](writing.md#scratch-notes), an absolute path | Settings → Files → **Choose…**, **Reset** (empty: `inkuno/scratch` in the configuration folder). Read when Inkuno starts |
+
+## Files
+
+The Files page of the Settings tab shows the vault folder, the scratch folder, the trash and the saved versions.
+
+- **Scratch folder**: **Choose…** picks another folder for the scratch notes, **Reset** goes back to the default. The new folder is used the next time Inkuno starts; the notes already written stay in the old one. It gets the vault's layout (`.inkuno/trash`, `.inkuno/revisions`).
+- **Empty the trash…** and **Purge versions…** delete for good, after a question that says how many items or versions go. The default answer is **Cancel**. See [the trash](navigation.md#the-trash) and [versions](writing.md#versions).
 
 ## Changing a shortcut
 

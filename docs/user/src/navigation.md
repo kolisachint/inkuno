@@ -92,8 +92,8 @@ Right click a note, a file or a folder in the tree, then **Icon…**. Pick one o
 
 ## The trash
 
-The trash is the hidden folder `.trash` at the top of the vault. Deleting moves a note or a folder there; nothing is ever destroyed.
+The trash is the hidden folder `.inkuno/trash` of the vault. Deleting moves a note or a folder there; nothing is destroyed until you empty the trash yourself. A vault of an older version had `.trash` at its top: its notes move into `.inkuno/trash` the first time the vault is opened, and nothing is overwritten.
 
 - **Undo**: moving something to the trash shows a message with **Undo**. It puts the item back exactly where it was. Its folder is made again if it is gone, and nothing is overwritten.
 - **Restore later**: type `trash` in the palette. It lists the trash, and `Enter` returns the chosen item to the top of the vault. The trash does not remember where an item came from. A name already taken gets another one.
-- **Empty the trash** with your file manager.
+- **Empty the trash**: `empty the trash` in the palette, the first row of the `trash` list, or **Empty the trash…** in [Settings](settings.md) → Files. Inkuno asks first, saying how many items go, and the default answer is **Cancel**. Confirmed, the items are deleted for good, with their saved versions: this cannot be undone. The notes outside the trash are not touched.
