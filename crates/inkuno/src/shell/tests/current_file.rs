@@ -182,8 +182,9 @@ fn the_current_file_follows_panes_and_restart(cx: &mut TestAppContext) {
     current(cx, "Foreign.svg");
     let state = shell.read_with(cx, |s, _| s.panes_state());
     let recent = shell.read_with(cx, |s, _| s.recent.clone());
-    let (again, cx2) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, window, cx));
+    let (again, cx2) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), recent, saved_panes(), window, cx)
+    });
     current(cx2, "Foreign.svg");
     assert_eq!(again.read_with(cx2, |s, _| s.panes_state()), state);
     again.update_in(cx2, |s, window, cx| s.focus_group(1, window, cx));

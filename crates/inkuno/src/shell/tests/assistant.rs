@@ -724,8 +724,9 @@ fn the_panel_is_shown_again_after_a_restart(cx: &mut TestAppContext) {
     click_button(cx);
     assert!(shell.read_with(cx, |s, _| s.nav.right_shown.contains(&Mode::Assistant)));
     // A restart: the panel comes back shown.
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     settle(cx);
     assert!(
         shell.read_with(cx, |s, _| s.nav.right_shown.contains(&Mode::Assistant)),

@@ -5,10 +5,10 @@ use super::*;
 pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     let (shell, root) = (&j.shell, &j.root);
     let text = |cx: &mut gpui::VisualTestContext| j.text(cx);
-    // Files. Ctrl+Shift+N shows the tree and creates a folder next to the selection.
+    // Files. Ctrl+Alt+Shift+N shows the tree and creates a folder next to the selection.
     cx.simulate_keystrokes("secondary-p");
     cx.simulate_input("cou");
-    cx.simulate_keystrokes("enter secondary-shift-n");
+    cx.simulate_keystrokes("enter secondary-alt-shift-n");
     cx.simulate_input("Archives: 2026");
     cx.simulate_keystrokes("enter");
     let archives = root.join("Archives 2026");

@@ -13,7 +13,7 @@ fn commands_are_found(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     // Inkuno's own chrome (the band, the foot, the tree header): Quiet, the default, has its own sidebar.
     pin_inkuno(&shell, cx);
@@ -110,7 +110,7 @@ fn block_handles(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     let note = "# Titre\n\nUn\n\nDeux\n\n- a\n    - sous\n- b\n";
@@ -268,7 +268,7 @@ fn command_aliases_follow_the_view(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
     shell.update(cx, |s, cx| s.open_note(&root.join("Note.md"), cx));
@@ -373,7 +373,7 @@ fn formatting_journey(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.simulate_resize(size(px(900.), px(600.)));
     cx.run_until_parked();
@@ -696,7 +696,7 @@ fn enter_and_boxes_follow_the_markdown(cx: &mut TestAppContext) {
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view({
         let root = root.clone();
-        |window, cx| Shell::new(Some(root), Vec::new(), window, cx)
+        |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.simulate_resize(size(px(900.), px(600.)));
     cx.run_until_parked();

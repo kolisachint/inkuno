@@ -107,8 +107,9 @@ fn keycaps_in_help(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (_shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (_shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     for (width, height) in [(1400., 900.), (860., 720.), (420., 720.)] {
         cx.simulate_resize(size(px(width), px(height)));
@@ -191,8 +192,9 @@ fn keycaps_in_menu(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     for (width, at) in [(1200., 300.), (420., 300.), (420., 0.)] {
         cx.simulate_resize(size(px(width), px(720.)));
@@ -259,8 +261,9 @@ fn keycaps_in_palette_and_empty_page(cx: &mut TestAppContext) {
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (_shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (_shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     // The empty page: its cards (Search, New note), each a small box with its words.
     for i in 0..2 {

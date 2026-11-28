@@ -4,6 +4,7 @@
 //! typed here reaches a note: the tab's own editor is never shown.
 
 use super::*;
+use crate::logic::prefs::Launch;
 use crate::ui::components::{
     button::button as plain_button,
     card::{card, card_row},
@@ -20,15 +21,17 @@ pub(super) enum Section {
     Appearance,
     Editor,
     Files,
+    Windows,
     Shortcuts,
     About,
 }
 
 impl Section {
-    pub(super) const ALL: [Section; 5] = [
+    pub(super) const ALL: [Section; 6] = [
         Section::Appearance,
         Section::Editor,
         Section::Files,
+        Section::Windows,
         Section::Shortcuts,
         Section::About,
     ];
@@ -38,6 +41,7 @@ impl Section {
             Section::Appearance => tr("Appearance", "Apparence"),
             Section::Editor => tr("Editor", "Éditeur"),
             Section::Files => tr("Files", "Fichiers"),
+            Section::Windows => tr("Windows", "Fenêtres"),
             Section::Shortcuts => tr("Shortcuts", "Raccourcis"),
             Section::About => tr("About", "À propos"),
         }
@@ -48,6 +52,7 @@ impl Section {
             Section::Appearance => "appearance",
             Section::Editor => "editor",
             Section::Files => "files",
+            Section::Windows => "windows",
             Section::Shortcuts => "shortcuts",
             Section::About => "about",
         }
@@ -397,6 +402,7 @@ impl Shell {
                     Section::Appearance => self.appearance_page(cx),
                     Section::Editor => self.editor_page(page, cx),
                     Section::Files => self.files_page(cx),
+                    Section::Windows => self.windows_page(cx),
                     _ => self.about_page(),
                 };
                 let mut column = div()
@@ -821,6 +827,69 @@ impl Shell {
                         }),
                         cx,
                     ),
+                ),
+            ],
+        )]
+    }
+
+    /// The windows: what opens on start, and what a folder chosen in a window does.
+    fn windows_page(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let (t, p) = (self.theme, &self.prefs);
+        let launch = p.on_launch();
+        let starts = Launch::ALL
+            .into_iter()
+            .map(|choice| {
+                let label = match choice {
+                    Launch::All => tr("Restore all windows", "Restaurer toutes les fenêtres"),
+                    Launch::Last => tr("Last folder only", "Dernier dossier seulement"),
+                    Launch::Blank => tr("Blank note", "Note vide"),
+                };
+                (
+                    label.to_string(),
+                    choice == launch,
+                    // The tabs switched off (`restore`) are the blank note: the two settings agree.
+                    pick(move |p: &mut Prefs| {
+                        p.launch = choice.key().into();
+                        p.restore = (if choice == Launch::Blank { "off" } else { "on" }).into();
+                    }),
+                )
+            })
+            .collect();
+        let folder = [
+            (false, tr("In this window", "Dans cette fenêtre")),
+            (true, tr("In new window", "Dans une nouvelle fenêtre")),
+        ]
+        .into_iter()
+        .map(|(new, label)| {
+            (
+                label.to_string(),
+                p.folder_in_new_window() == new,
+                pick(move |p: &mut Prefs| {
+                    p.open_folder = (if new { "new" } else { "here" }).into();
+                }),
+            )
+        })
+        .collect();
+        vec![card(
+            t,
+            vec![
+                card_row(
+                    t,
+                    tr("On launch", "Au lancement"),
+                    tr(
+                        "The windows that open when Inkuno starts",
+                        "Les fenêtres qui s'ouvrent au lancement de Inkuno",
+                    ),
+                    segmented(t, "launch", starts, cx),
+                ),
+                card_row(
+                    t,
+                    tr("Open folder", "Ouvrir un dossier"),
+                    tr(
+                        "Where a folder chosen in a window opens: a folder already open comes to the front",
+                        "Où s'ouvre un dossier choisi dans une fenêtre : un dossier déjà ouvert passe devant",
+                    ),
+                    segmented(t, "folder", folder, cx),
                 ),
             ],
         )]

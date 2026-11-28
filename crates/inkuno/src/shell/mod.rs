@@ -26,6 +26,7 @@ mod sidebar;
 mod tabs;
 mod toasts;
 mod versions;
+mod windows;
 
 use help::*;
 use keymap::*;
@@ -40,7 +41,7 @@ use crate::logic::{
     layout::{self, Node, Side, Zone},
     markdown,
     prefs::Prefs,
-    recall, wiki,
+    recall, session, wiki,
 };
 use crate::platform::{self, clock::today, vault};
 use crate::ui::keys::{self, MOD};
@@ -67,7 +68,7 @@ use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardItem, Context, CursorStyle, Decorations, Div,
     Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent, ObjectFit,
     PathPromptOptions, Pixels, Point, ResizeEdge, Size, Stateful, Subscription, TitlebarOptions,
-    Transformation, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    Transformation, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowId,
     WindowOptions, div, img, percentage, point, prelude::*, px, size, svg,
 };
 
@@ -123,8 +124,10 @@ struct Shell {
     /// The active pane changed without input following: the next render gives it focus.
     grab: bool,
 
-    /// The pane arrangement as saved (file `panes`).
-    panes_saved: String,
+    /// The window's id, which keys its entry in the session (`windows.rs`), and the place it was last
+    /// drawn at, as the session saves it.
+    wid: WindowId,
+    bounds: Option<Bounds<Pixels>>,
     focus: FocusHandle,
     nav: Nav,
     palette: Option<Entity<Palette>>,
@@ -221,9 +224,12 @@ impl Shell {
 }
 
 impl Shell {
+    /// A window on `vault` (none: the welcome page), with the tabs `panes` saved for it (the text of
+    /// `pane::read_panes`; empty: one new note). The window is registered with the others (`windows.rs`).
     fn new(
         vault: Option<PathBuf>,
         recent: Vec<PathBuf>,
+        panes: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -245,14 +251,13 @@ impl Shell {
                 this.drop_blank_scratch(cx);
             });
             this.assistant_halt(cx);
+            this.publish(cx);
             async {}
         })
         .detach();
 
         let nav = Nav::new(cx.focus_handle());
         let assistant = assistant::Assistant::new(theme, window, cx);
-        // Scratch notes left blank by a crash go; the others come back with the tabs.
-        platform::scratch::clean_blank();
 
         let mut this = Self {
             panes: vec![pane],
@@ -274,7 +279,8 @@ impl Shell {
             #[cfg(test)]
             client: false,
             grab: false,
-            panes_saved: String::new(),
+            wid: window.window_handle().window_id(),
+            bounds: Some(window.window_bounds().get_bounds()),
 
             focus: cx.focus_handle(),
             menu_focus: cx.focus_handle(),
@@ -335,7 +341,6 @@ impl Shell {
                 // the first pane to the most recent note.
                 // `restore=off`: the window starts with one empty pane, as if nothing was saved.
                 let restore = this.prefs.restore != "off";
-                let panes = vault::load_file("panes");
                 let (tree, saved) = if restore {
                     read_panes(&panes)
                 } else {
@@ -349,14 +354,12 @@ impl Shell {
                     window,
                     cx,
                 );
-                this.panes_saved = this.panes_state();
                 if this.nav.panel == Panel::Full {
                     window.focus(&this.nav.focus, cx);
                 }
             }
             None => {
                 // No vault: only the scratch notes of the last layout come back (they need none).
-                let panes = vault::load_file("panes");
                 let (tree, saved) = read_panes(&panes);
                 let scratch = saved
                     .iter()
@@ -369,7 +372,6 @@ impl Shell {
             }
         }
         this.watch(cx);
-        this.listen(window, cx);
         this.assistant_listen(window, cx);
         this.assistant_check(cx);
         let weak = cx.weak_entity();
@@ -393,11 +395,31 @@ impl Shell {
         // Changed shortcuts; a faulty line of the file is dropped and reported.
         this.read_keys(cx);
         this.watch_config(window, cx);
+        windows::register(window, cx.weak_entity(), cx);
+        this.publish(cx);
         this
+    }
+
+    /// Records this window in the session: its folder, its place and its tabs (`windows::record`).
+    pub(super) fn publish(&self, cx: &mut App) {
+        let saved = session::Saved {
+            folder: self.vault.clone(),
+            bounds: self.bounds.map(|bounds| {
+                [
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                ]
+            }),
+            panes: self.panes_state(),
+        };
+        windows::record(self.wid, saved, cx);
     }
 }
 
-/// Opens the main window.
+/// Runs the app: the windows of the session open (`windows::launch`), the menus are set, and the app
+/// quits when its last window closes.
 pub fn run() {
     #[cfg(target_os = "linux")]
     platform::skip_absent_nvidia_driver();
@@ -407,49 +429,27 @@ pub fn run() {
             bind_keys(cx);
             init_fonts(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
-            cx.on_window_closed(|cx, _| cx.quit()).detach();
-
-            let (vault, recent) = vault::load_config();
-            let lost = vault.clone().filter(|v| !v.is_dir());
-            let vault = vault.filter(|v| v.is_dir());
-            let bounds = Bounds::centered(None, size(px(860.), px(720.)), cx);
-            // Zed-style: the folder first, then the app — the first frame updates it with the open
-            // note, if any (see `render`).
-            let title = match vault.as_ref().map(|v| vault::stem(v)) {
-                Some(name) => format!("{name} — Inkuno"),
-                None => "Inkuno".into(),
-            };
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some(title.into()),
-                        // macOS: the content runs under the transparent bar, which `app::ToggleTitleBar`
-                        // and focus mode hide with the traffic lights (`platform::mac_chrome`). gpui reads
-                        // this at creation only, and Windows keeps its own bar.
-                        appears_transparent: cfg!(target_os = "macos"),
-                        ..Default::default()
-                    }),
-                    // Must match the .desktop file name for the desktop to associate the icon.
-                    app_id: Some("com.inkuno.Inkuno".into()),
-                    // On Linux the app draws its title bar. Asking for
-                    // `Server` does not work on GNOME/Wayland, which provides none
-                    // while gpui 0.2 still believes it is decorated. macOS and Windows
-                    // ignore the request and keep their native bar.
-                    window_decorations: Some(WindowDecorations::Client),
-                    window_background: WindowBackgroundAppearance::Transparent,
-                    window_min_size: Some(size(px(360.), px(240.))),
-                    ..Default::default()
-                },
-                |window, cx| {
-                    cx.new(|cx| {
-                        let mut shell = Shell::new(vault, recent, window, cx);
-                        shell.lost = lost;
-                        shell
-                    })
-                },
-            )
-            .unwrap();
+            cx.on_window_closed(windows::closed).detach();
+            cx.set_menus([
+                gpui::Menu::new("Inkuno").items([gpui::MenuItem::action(
+                    tr("Quit Inkuno", "Quitter Inkuno"),
+                    Quit,
+                )]),
+                gpui::Menu::new(tr("File", "Fichier")).items([
+                    gpui::MenuItem::action(tr("New Window", "Nouvelle fenêtre"), NewWindow),
+                    gpui::MenuItem::action(tr("Open Folder…", "Ouvrir un dossier…"), OpenVault),
+                    gpui::MenuItem::action(
+                        tr(
+                            "Open Folder in New Window…",
+                            "Ouvrir un dossier dans une nouvelle fenêtre…",
+                        ),
+                        OpenVaultInNewWindow,
+                    ),
+                    gpui::MenuItem::separator(),
+                    gpui::MenuItem::action(tr("Close Window", "Fermer la fenêtre"), CloseWindow),
+                ]),
+            ]);
+            windows::launch(cx);
             cx.activate(true);
         });
 }

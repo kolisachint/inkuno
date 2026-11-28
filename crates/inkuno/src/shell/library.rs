@@ -13,37 +13,6 @@ impl Shell {
         self.sync(notes, dirs, images, cx);
     }
 
-    /// Opens the window's door to the command line (`platform::link`): `inkuno show` asks it to
-    /// show a file of the vault. No door (no port to be had): the agent still writes, it just
-    /// cannot show.
-    pub(super) fn listen(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if cfg!(test) {
-            return;
-        }
-        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let signal = Arc::new(vault::Signal::default());
-        if platform::link::open(asked.clone(), signal.clone()).is_err() {
-            return;
-        }
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                signal
-                    .wait(cx.background_executor().timer(Duration::from_secs(3600)))
-                    .await;
-                let each: Vec<platform::link::Asked> = std::mem::take(&mut *asked.lock().unwrap());
-                for ask in each {
-                    let Ok(answer) = this.update_in(cx, |this, window, cx| {
-                        this.show_asked(&ask.path, window, cx)
-                    }) else {
-                        return;
-                    };
-                    let _ = ask.answer.send(answer);
-                }
-            }
-        })
-        .detach();
-    }
-
     /// Shows a file an agent asked for (`path` absolute), in a tab of its own, and brings the
     /// window to the front.
     pub(super) fn show_asked(
@@ -260,6 +229,7 @@ impl Shell {
         self.recent.clear();
         self.new_note(String::new(), cx);
         vault::save_config(&root, &[]);
+        self.publish(cx);
         window.focus(&self.pane().editor.focus_handle(cx), cx);
         // The index (names, tags) is built off the UI thread.
         cx.spawn(async move |this, cx| {
@@ -292,7 +262,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match fs::create_dir_all(&root) {
-            Ok(()) => self.set_vault(root, window, cx),
+            Ok(()) => self.open_folder(root, false, window, cx),
             Err(e) => {
                 let what = tr("Cannot create the vault", "Impossible de créer le coffre");
                 self.say(
@@ -304,7 +274,21 @@ impl Shell {
         }
     }
 
+    /// Asks for a folder, then opens it as `open_folder` says.
     pub(super) fn choose_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_folder(false, window, cx)
+    }
+
+    /// Asks for a folder, then opens it in a window of its own (`open_folder`).
+    pub(super) fn choose_vault_in_new_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_folder(true, window, cx)
+    }
+
+    fn ask_folder(&mut self, new_window: bool, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -315,11 +299,41 @@ impl Shell {
             if let Ok(Ok(Some(paths))) = paths.await
                 && let Some(root) = paths.into_iter().next()
             {
-                this.update_in(cx, |this, window, cx| this.set_vault(root, window, cx))
-                    .ok();
+                this.update_in(cx, |this, window, cx| {
+                    this.open_folder(root, new_window, window, cx)
+                })
+                .ok();
             }
         })
         .detach();
+    }
+
+    /// Opens `root` as a folder chosen in the window. A window that already shows it comes to the
+    /// front; a folder goes to a window of its own when asked for (`new_window`), or when the setting
+    /// says so and this window has a folder; otherwise this window takes it in place.
+    pub(super) fn open_folder(
+        &mut self,
+        root: PathBuf,
+        new_window: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .vault
+            .as_deref()
+            .is_some_and(|vault| vault::same_file(vault, &root))
+        {
+            window.activate_window();
+            return;
+        }
+        if windows::focus_folder(&root, cx) {
+            return;
+        }
+        if new_window || (self.prefs.folder_in_new_window() && self.vault.is_some()) {
+            windows::open_folder(root, cx);
+        } else {
+            self.set_vault(root, window, cx);
+        }
     }
 
     pub(super) fn push_names(&mut self, cx: &mut Context<Self>) {

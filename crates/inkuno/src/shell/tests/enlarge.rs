@@ -145,8 +145,9 @@ fn picture_formula_and_figure_enlarge_from_a_button(cx: &mut TestAppContext) {
     fs::write(root.join("schéma.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#369"/></svg>"##).unwrap();
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     let page = Page { shell };
     let window = |cx: &mut gpui::VisualTestContext| {
@@ -410,8 +411,9 @@ fn pointer_events_between_an_edit_and_the_layout_do_not_panic(cx: &mut TestAppCo
     let _config = isolated_config(&root);
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (shell, cx) =
-        cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), Vec::new(), window, cx));
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
     cx.run_until_parked();
     let page = Page { shell };
     let long = "- [ ] première tâche\n".to_string()
