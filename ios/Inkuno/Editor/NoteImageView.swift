@@ -13,8 +13,12 @@ final class NoteImageView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        // The view itself is the accessible image, labelled "Image: <caption>"; the inner
+        // picture and caption stay out of the tree so the row reads as one element.
+        isAccessibilityElement = true
+        accessibilityTraits = .image
         picture.contentMode = .scaleAspectFit
-        picture.isAccessibilityElement = true
+        picture.isAccessibilityElement = false
         addSubview(picture)
         captionLabel.font = .systemFont(ofSize: 13)
         captionLabel.textAlignment = .center
