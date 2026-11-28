@@ -155,6 +155,25 @@ fn dims(svg: &str) -> Option<(f32, f32)> {
     Some((dim("width")?, dim("height")?))
 }
 
+/// The PNG image of an SVG, `scale` times larger than life, on a transparent background:
+/// math draws straight onto the note in both themes, with no box of its own.
+pub fn png_transparent(svg: &str, scale: f32) -> Option<Vec<u8>> {
+    use resvg::tiny_skia;
+    let tree = crate::svg::parse(svg)?;
+    let size = tree.size();
+    let mut pixmap = tiny_skia::Pixmap::new(
+        ((size.width() * scale).ceil() as u32).max(1),
+        ((size.height() * scale).ceil() as u32).max(1),
+    )?;
+    // No fill: the pixmap stays transparent where the formula draws nothing.
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    pixmap.encode_png().ok()
+}
+
 /// The PNG image of an SVG, `scale` times larger than life, on a white background.
 pub fn png(svg: &str, scale: f32, ground: u32) -> Option<Vec<u8>> {
     use resvg::tiny_skia;
@@ -236,14 +255,29 @@ mod tests {
         for y in 0..h as usize {
             let row = &bmp[54 + y * stride..54 + y * stride + w as usize * 3];
             for px in row.chunks_exact(3) {
-                let luminance =
-                    0.2126 * f32::from(px[2]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[0]);
+                let luminance = 0.2126 * f32::from(px[2])
+                    + 0.7152 * f32::from(px[1])
+                    + 0.0722 * f32::from(px[0]);
                 if luminance < 38.0 {
                     ink += 1;
                 }
             }
         }
         assert!(ink >= 50, "label ink rasterizes, not just boxes and edges");
+    }
+
+    #[test]
+    fn math_png_has_no_box_of_its_own() {
+        // Inline math draws straight onto the note: transparent RGBA, in both themes.
+        let (svg, _, _) = latex("e^{i\\pi}+1=0", false, [0x1c, 0x1c, 0x1c], 16.).unwrap();
+        let clear = png_transparent(&svg, 3.).expect("the formula rasterizes");
+        assert!(
+            clear.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]),
+            "a PNG"
+        );
+        assert_eq!(clear[25], 6, "an RGBA PNG");
+        let opaque = png(&svg, 3., 0xffffff).expect("the opaque render");
+        assert_ne!(clear, opaque, "the background is not painted");
     }
 
     #[test]

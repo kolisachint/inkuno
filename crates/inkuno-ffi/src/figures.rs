@@ -109,26 +109,9 @@ pub fn render_math(
     let tree = figure::parse(&svg).ok_or(FigureError::Unreadable)?;
     let (w, h) = (tree.size().width().max(1.), tree.size().height().max(1.));
     let scale = figure::scale_for(w, h, 3.);
-    let ground = if luminance(rgb) > 0.5 {
-        0x1e1e1e
-    } else {
-        0xffffff
-    };
-    let png = figure::png(&svg, scale, ground).ok_or(FigureError::Unreadable)?;
+    // Transparent: math draws straight onto the note, with no box of its own, in both themes.
+    let png = figure::png_transparent(&svg, scale).ok_or(FigureError::Unreadable)?;
     Ok(image_of(png))
-}
-
-/// The relative luminance of an sRGB colour, 0 for black and 1 for white.
-fn luminance([r, g, b]: [u8; 3]) -> f32 {
-    let linear = |v: u8| {
-        let v = f32::from(v) / 255.;
-        if v <= 0.03928 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
 /// The PNG with the size read from its header.

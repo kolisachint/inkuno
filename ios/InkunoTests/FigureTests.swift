@@ -463,3 +463,46 @@ final class FigureFontRegistrationTests: XCTestCase {
         XCTAssertGreaterThan(ink, 200, "the node labels draw as ink, not blank boxes")
     }
 }
+
+/// Inline math draws straight onto the note: the PNG is transparent, with no box of its own,
+/// in both themes.
+final class FigureMathTransparencyTests: XCTestCase {
+    private func alphaPixels(dark: Bool) throws -> (transparent: Int, ink: Int) {
+        FigureFonts.registerOnce()
+        let rendered = try renderMath(
+            source: "e^{i\\pi}+1=0", display: false,
+            ink: FigureInk(red: dark ? 230 : 28, green: dark ? 230 : 28, blue: dark ? 230 : 28),
+            sizePt: 16
+        )
+        guard let image = UIImage(data: Data(rendered.png)), let source = image.cgImage else {
+            throw XCTSkip("the formula is not an image")
+        }
+        let (width, height) = (source.width, source.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw XCTSkip("no drawing context")
+        }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var transparent = 0
+        var ink = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            if pixels[offset + 3] < 128 {
+                transparent += 1
+            } else if pixels[offset] < 70, pixels[offset + 1] < 70, pixels[offset + 2] < 70 {
+                ink += 1
+            }
+        }
+        return (transparent, ink)
+    }
+
+    func testInlineMathIsTransparentInBothThemes() throws {
+        for dark in [false, true] {
+            let (transparent, ink) = try alphaPixels(dark: dark)
+            XCTAssertGreaterThan(transparent, 50, "no boxed background in \(dark ? "dark" : "light")")
+            XCTAssertGreaterThan(ink, 20, "the formula still draws its ink")
+        }
+    }
+}
