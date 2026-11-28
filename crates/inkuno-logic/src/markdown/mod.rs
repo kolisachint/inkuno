@@ -655,6 +655,37 @@ pub fn heading_at(text: &str, anchor: &str) -> Option<usize> {
         .map(|(.., at)| at)
 }
 
+/// The embedded images of the line (`![alt](src)`), with their byte range, alt text and source.
+/// An image in a code span is source, not an image; an escaped `\\![` is source too.
+pub fn images(line: &str) -> Vec<(Range<usize>, String, String)> {
+    let (_, marker) = classify(line, false);
+    let flags = flags(line, marker);
+    let code = |range: &Range<usize>| range.clone().any(|i| flags[i] & CODE != 0);
+    let b = line.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'!'
+            && line[i + 1..].starts_with('[')
+            && (i == 0 || b[i - 1] != b'\\')
+            && let Some((text, url)) = web_link(&line[i + 1..])
+        {
+            let end = i + 1 + url.end + 1;
+            if !code(&(i..end)) {
+                out.push((
+                    i..end,
+                    unescaped(&line[i + 1 + text.start..i + 1 + text.end]),
+                    line[i + 1 + url.start..i + 1 + url.end].to_string(),
+                ));
+            }
+            i = end;
+            continue;
+        }
+        i += line[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    out
+}
+
 /// Wikilinks, `[text](address)` links, URLs, tags and footnote references of the line, with
 /// their byte range.
 pub fn links(line: &str) -> Vec<(Range<usize>, Link)> {
@@ -2615,6 +2646,17 @@ mod tests {
     }
 
     #[test]
+    fn images_are_found_with_alt_and_source() {
+        assert_eq!(
+            images("see ![A chart](media/chart.png) here"),
+            [(4..31, "A chart".into(), "media/chart.png".into())]
+        );
+        // A code span holds no image; an escaped opener is source.
+        assert!(images("`![a](b.png)` and \\![c](d.png)").is_empty());
+        // A title after the source reads as no image, as with links.
+        assert!(images("![a](b.png \"t\")").is_empty());
+    }
+
     fn relinks_renamed_notes() {
         let text =
             "[[Test]] et [[test|alias]], [[ Test#titre]]\n```\n[[Test]]\n```\n[[Testé]] [[Test]]";

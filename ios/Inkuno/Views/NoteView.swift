@@ -394,6 +394,9 @@ struct NoteView: View {
 
     /// Hands the editor what a tap on a link, a tag or a day opens.
     private func wireEditor() {
+        // Relative picture paths resolve against the note's folder (the vault root for a leading `/`).
+        editor.noteDirectory = file.deletingLastPathComponent()
+        editor.vaultRoot = vault.vaultURL
         editor.onOpenLink = { openLink($0, markup: $1) }
         editor.onOpenDate = { openDay($0) }
         editor.onOpenComment = { openedComment = $0 }

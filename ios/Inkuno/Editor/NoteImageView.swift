@@ -1,0 +1,62 @@
+import UIKit
+
+/// An embedded picture of the note: the picture fitted to the text width and centred, with the alt
+/// text (or the file name) as a dimmed centred caption below. A remote picture, or one whose file
+/// does not decode, shows the caption alone. Taps go to the editor (reveal the source).
+final class NoteImageView: UIView {
+    /// A tap on the view: reveal the picture's source.
+    var onTap: (() -> Void)?
+
+    private let picture = UIImageView()
+    private let captionLabel = UILabel()
+    private var pictureHeight: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        picture.contentMode = .scaleAspectFit
+        picture.isAccessibilityElement = true
+        addSubview(picture)
+        captionLabel.font = .systemFont(ofSize: 13)
+        captionLabel.textAlignment = .center
+        captionLabel.numberOfLines = 1
+        addSubview(captionLabel)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        addGestureRecognizer(tap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Shows `placed`: the picture centred over the caption, or the caption alone.
+    func configure(placed: PlacedImage) {
+        picture.image = nil
+        picture.isHidden = true
+        pictureHeight = 0
+        captionLabel.textColor = .secondaryLabel
+        if case .ready(let image, _) = placed.entry, placed.drawsImage {
+            picture.isHidden = false
+            picture.image = image
+            pictureHeight = placed.displaySize.height
+            picture.accessibilityLabel = placed.caption
+        }
+        captionLabel.text = placed.caption
+        accessibilityLabel = "Image: \(placed.caption)"
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        var top = ImageLayout.gap
+        if !picture.isHidden {
+            picture.frame = CGRect(x: 0, y: top, width: bounds.width, height: pictureHeight)
+            top += pictureHeight + ImageLayout.captionGap
+        }
+        captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width, height: ImageLayout.captionHeight)
+    }
+
+    @objc private func tapped() {
+        onTap?()
+    }
+}
