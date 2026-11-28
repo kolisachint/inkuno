@@ -506,15 +506,42 @@ pub fn clear(home: &Home, note: &Path) -> io::Result<usize> {
 
 /// Purge Revisions: deletes every saved version of the folder at `root` (`.inkuno/revisions`) and the
 /// bin of the trashed notes' histories (`.inkuno/trash/.revisions`), and returns how many versions went.
-/// The notes and the trash itself are untouched. The caller asks first, naming the count.
+/// Only what holds revision files goes: a folder holding at least one, or a revision file itself;
+/// anything else stays. The notes and the trash itself are untouched. The caller asks first, naming
+/// the count.
 pub fn purge(root: &Path) -> io::Result<usize> {
     let folder = root.join(revision::DIR);
     let bin = trash::revision_bin(root);
-    let count = count_versions(&folder)? + count_versions(&bin)?;
-    super::vault::remove_entry(&folder)?;
-    // The bin's folder stays: it is what marks the trash as made by this layout (`vault::migrate_folder`).
-    for entry in read_entries(&bin)? {
-        super::vault::remove_entry(&entry)?;
+    let count = purge_contents(&folder)? + purge_contents(&bin)?;
+    // The revision folder itself goes, unless something without versions stays in it. The bin's
+    // folder stays in any case: it is what marks the trash as made by this layout.
+    if read_entries(&folder)?.is_empty() {
+        super::vault::remove_entry(&folder)?;
+    }
+    Ok(count)
+}
+
+/// Deletes every entry of `dir` that holds revision files (a folder holding at least one, or a
+/// revision file itself), and returns how many versions went. Anything else stays. A link is not
+/// followed.
+fn purge_contents(dir: &Path) -> io::Result<usize> {
+    let mut count = 0;
+    for entry in read_entries(dir)? {
+        let dir = match fs::symlink_metadata(&entry) {
+            Ok(meta) => meta.is_dir(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let versions = match dir {
+            true => count_versions(&entry)?,
+            false => usize::from(entry.file_name().is_some_and(|name| {
+                revision::number_of(&name.to_string_lossy()).is_some()
+            })),
+        };
+        if versions > 0 {
+            count += versions;
+            super::vault::remove_entry(&entry)?;
+        }
     }
     Ok(count)
 }
@@ -1049,6 +1076,31 @@ mod tests {
         assert_eq!(fs::read_to_string(&plan).unwrap(), "v2\n");
         assert_eq!(vault::trashed(&root), vec![trashed]);
         assert_eq!(purge(&root).unwrap(), 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn purge_keeps_entries_that_hold_no_versions() {
+        let root = temp("purge-keep");
+        let home = Home::Vault(root.clone());
+        let plan = root.join("plan.md");
+        fs::write(&plan, "v1\n").unwrap();
+        save(&home, &plan, "ana", None, "v1\n", 0).unwrap();
+        // Strangers in the revision folder and in the bin: a note, an empty folder, a stray file.
+        fs::write(root.join(revision::DIR).join("Note.md"), "kept\n").unwrap();
+        fs::create_dir_all(root.join(revision::DIR).join("Empty")).unwrap();
+        let bin = trash::revision_bin(&root);
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("Note.md"), "kept\n").unwrap();
+        fs::create_dir_all(bin.join("Empty")).unwrap();
+        assert_eq!(purge(&root).unwrap(), 1);
+        assert!(root.join(revision::DIR).join("Note.md").is_file());
+        assert!(root.join(revision::DIR).join("Empty").is_dir());
+        assert!(!root.join(revision::DIR).join("plan.md").exists());
+        assert!(root.join(revision::DIR).is_dir());
+        assert!(bin.join("Note.md").is_file());
+        assert!(bin.join("Empty").is_dir());
+        assert!(bin.is_dir());
         let _ = fs::remove_dir_all(root);
     }
 }
