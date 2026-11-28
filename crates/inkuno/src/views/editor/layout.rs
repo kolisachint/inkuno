@@ -3728,6 +3728,9 @@ mod tests {
         // Nested quote markers hide whole, off the live line (one bar per level is drawn).
         assert_eq!(hidden("> > deep"), ["> > "]);
         assert_eq!(hidden("  > > # Title"), ["> > # "]);
+        // A list marker in a quote hides with the quote's prefix; the item draws as a list.
+        assert_eq!(hidden("> - item"), ["> - "]);
+        assert_eq!(hidden("> 1. deux"), ["> 1. "]);
         assert_eq!(hidden("- [ ] open"), Vec::<&str>::new());
         // A checked task keeps its struck text, bullet or number.
         assert_eq!(hidden("- [x] done"), Vec::<&str>::new());
