@@ -500,22 +500,40 @@ final class MarkdownEditorController: NSObject {
         let inset = textView.textContainerInset
         let columnWidth = textView.textContainer.size.width
         if placed.figure.kind == .mathInline {
-            // Anchors at the run's start; the hidden source lays out as nothing. The overlay's centre
-            // aligns with the text's x-height centre, not the line's: centred on the line the formula
-            // would sit raised above the baseline.
+            // Anchors at the run's start; the hidden source lays out as nothing. The formula's own
+            // baseline (the core's `baselinePx`, carried on the image) sits on the line's text baseline,
+            // so a superscript rises above the text instead of lifting the whole formula.
             guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
             let size = placed.displaySize
-            let lineHeight = textSize * MarkdownStyler.lineHeightMultiple
             let font = UIFont.systemFont(ofSize: textSize)
-            let baseline = segment.minY + (lineHeight + font.ascender + font.descender) / 2
-            let y = baseline - font.xHeight / 2 - size.height / 2
-            return CGRect(x: segment.minX, y: y, width: size.width, height: size.height)
+            let lineHeight = textSize * MarkdownStyler.lineHeightMultiple
+            let baseline = lineBaseline(at: placed.figure.range.location)
+                ?? segment.minY + (lineHeight + font.ascender + font.descender) / 2
+            var below = size.height / 2 - font.xHeight / 2
+            if case .ready(let image, let pixels) = placed.entry, pixels.height > 0 {
+                below = image.baselineOffsetFromBottom.map { $0 * size.height / pixels.height } ?? below
+            }
+            return CGRect(x: segment.minX, y: baseline + below - size.height, width: size.width, height: size.height)
         }
         let last = layouts[placed.figure.lines.upperBound]
         let lineRange = NSRange(location: last.startUTF16, length: max(0, last.lenUTF16))
         guard let rect = segmentFrame(for: lineRange) else { return nil }
         let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         return CGRect(x: inset.left, y: rect.maxY, width: columnWidth, height: height)
+    }
+
+    /// The text baseline of the line holding `location`, in the text view's space. Nil while it is not laid out.
+    private func lineBaseline(at location: Int) -> CGFloat? {
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              let at = content.location(content.documentRange.location, offsetBy: location),
+              let fragment = manager.textLayoutFragment(for: at),
+              let paragraph = fragment.textElement?.elementRange else { return nil }
+        let offset = content.offset(from: paragraph.location, to: at)
+        guard let line = fragment.textLineFragments.first(where: { $0.characterRange.contains(offset) })
+            ?? fragment.textLineFragments.first else { return nil }
+        let frame = fragment.layoutFragmentFrame
+        return textView.textContainerInset.top + frame.minY + line.typographicBounds.minY + line.glyphOrigin.y
     }
 
     /// The union of `range`'s laid-out segments in the text view's content space. Nil while it is not laid

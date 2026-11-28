@@ -115,7 +115,10 @@ final class FigureView: UIView {
             top += FigureLayout.captionHeight
         }
         if !scrollView.isHidden {
-            let imageHeight = max(0, bounds.height - top - FigureLayout.gap - (indicator.isHidden ? 0 : 6))
+            // Tight (inline math) keeps no gap below either: the image fills its frame, so the
+            // formula's baseline lands where the editor placed it, on the text's.
+            let bottomGap = tight ? 0 : FigureLayout.gap
+            let imageHeight = max(0, bounds.height - top - bottomGap - (indicator.isHidden ? 0 : 6))
             scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
             if contentWidth > scrollView.bounds.width + 1 {
                 indicator.isHidden = false

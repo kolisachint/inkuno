@@ -5,5 +5,7 @@
 pub mod figure;
 pub mod svg;
 
-pub use figure::{FORMULA_ROOM, Figure, Look, latex, mermaid, png, png_transparent, sharpen};
+pub use figure::{
+    FORMULA_ROOM, Figure, Look, latex, latex_baseline, mermaid, png, png_transparent, sharpen,
+};
 pub use svg::{MAX_PIXELS, MAX_SIDE, bmp, parse, readable, scale_for, text_runs};

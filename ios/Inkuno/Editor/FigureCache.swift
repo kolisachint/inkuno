@@ -171,9 +171,14 @@ final class FigureCache {
 
     /// An image entry of the core's rendered PNG, nil when the PNG is not an image.
     private static func entry(of rendered: InkunoCore.FigureImage) -> Result<(image: UIImage, pixels: CGSize), Swift.Error> {
-        guard let image = UIImage(data: Data(rendered.png)) else {
+        guard var image = UIImage(data: Data(rendered.png)) else {
             struct BadPNG: Swift.Error {}
             return .failure(BadPNG())
+        }
+        // A formula's baseline rides on the image (in its pixels: the image is at scale 1), so inline
+        // math can sit on the text's baseline.
+        if rendered.baselinePx > 0 {
+            image = image.withBaselineOffset(fromBottom: CGFloat(rendered.baselinePx))
         }
         return .success((image, CGSize(width: CGFloat(rendered.width), height: CGFloat(rendered.height))))
     }
