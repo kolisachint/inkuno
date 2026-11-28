@@ -380,9 +380,17 @@ mod tests {
         let before = vec![saved(Some("/v"), Some([0., 0., 800., 600.]), "tabs")];
         let moved = vec![saved(Some("/v"), Some([10., 0., 800., 600.]), "tabs")];
         // Only the place changed, and the last write is fresh: held back.
-        assert!(holds_back(&before, &moved, Some(Duration::from_millis(100))));
+        assert!(holds_back(
+            &before,
+            &moved,
+            Some(Duration::from_millis(100))
+        ));
         // The gap passed: written at once.
-        assert!(!holds_back(&before, &moved, Some(Duration::from_millis(600))));
+        assert!(!holds_back(
+            &before,
+            &moved,
+            Some(Duration::from_millis(600))
+        ));
         // Nothing written yet: written at once.
         assert!(!holds_back(&before, &moved, None));
         // Nothing changed: nothing to write.

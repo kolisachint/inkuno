@@ -20,14 +20,7 @@ pub struct Look {
 impl Look {
     /// The look of a theme given as `#rrggbb` colours and a `dark` flag: what the desktop's
     /// `inkuno-ui` builds from its `Theme`, and what `inkuno-ffi` builds from the iPhone's traits.
-    pub fn themed(
-        dark: bool,
-        bg: &str,
-        fill: &str,
-        text: &str,
-        line: &str,
-        font: &str,
-    ) -> Self {
+    pub fn themed(dark: bool, bg: &str, fill: &str, text: &str, line: &str, font: &str) -> Self {
         Look {
             dark,
             bg: bg.into(),
@@ -40,12 +33,26 @@ impl Look {
 
     /// The look of the desktop's light theme, as `draw.rs` renders blind (no vault open).
     pub fn light() -> Self {
-        Look::themed(false, "#ffffff", "#f3f3f3", "#1c1c1c", "#5c5c5c", "sans-serif")
+        Look::themed(
+            false,
+            "#ffffff",
+            "#f3f3f3",
+            "#1c1c1c",
+            "#5c5c5c",
+            "sans-serif",
+        )
     }
 
     /// The look of the desktop's dark theme, as `draw.rs` renders blind.
     pub fn dark() -> Self {
-        Look::themed(true, "#1e1e1e", "#2a2a2a", "#e6e6e6", "#9a9a9a", "sans-serif")
+        Look::themed(
+            true,
+            "#1e1e1e",
+            "#2a2a2a",
+            "#e6e6e6",
+            "#9a9a9a",
+            "sans-serif",
+        )
     }
 }
 

@@ -534,9 +534,11 @@ fn purge_contents(dir: &Path) -> io::Result<usize> {
         };
         let versions = match dir {
             true => count_versions(&entry)?,
-            false => usize::from(entry.file_name().is_some_and(|name| {
-                revision::number_of(&name.to_string_lossy()).is_some()
-            })),
+            false => usize::from(
+                entry
+                    .file_name()
+                    .is_some_and(|name| revision::number_of(&name.to_string_lossy()).is_some()),
+            ),
         };
         if versions > 0 {
             count += versions;
