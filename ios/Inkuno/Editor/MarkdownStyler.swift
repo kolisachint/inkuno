@@ -10,7 +10,8 @@ import UIKit
 /// caret line they show in `faint`. A bullet or task marker keeps its first character, clear, with a kern for
 /// its slot; `MarkdownLayoutFragment` draws the disc or the box there, so the stored text does not change.
 /// A table block off the caret is drawn as a grid (`styleTable`). A callout's quote lines get a box and a bar
-/// (`styleCallout`), and its `[!TYPE]` marker shows as a label off the caret line.
+/// (`styleCallout`), and its `[!TYPE]` marker shows as a label off the caret line. A fenced code block is drawn as a
+/// box over the text width; its fences show while the caret is anywhere in the block.
 struct MarkdownStyler {
     /// Font size of a hidden marker. Zero would collapse the glyph and confuse the caret.
     static let hiddenFontSize: CGFloat = 0.01
@@ -39,6 +40,8 @@ struct MarkdownStyler {
         let text = NSString(string: storage.string)
         storage.beginEditing()
         var done: Set<Int> = []
+        let codeBlocks = layouts.codeBlocks
+        let caretBlock = caretLine.flatMap { line in codeBlocks.first { $0.contains(line) } }
         for index in lines where layouts.indices.contains(index) && !done.contains(index) {
             if layouts[index].kind == .table {
                 // A table is styled as a whole: its columns are padded to the widest cell of each column.
@@ -53,9 +56,13 @@ struct MarkdownStyler {
                     styleTable(block, layouts: layouts, text: text, storage: storage)
                 }
             } else {
-                let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine)
+                // The fences of a code block show while the caret is anywhere in it, as the caret line's markers do.
+                let block = codeBlocks.first { $0.contains(index) }
+                let fenceLive = showMarkersOnCaretLine && layouts[index].kind == .fence && block != nil && block == caretBlock
+                let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine) || fenceLive
                 let calloutLine = callout(at: index, layouts: layouts, text: text)
-                styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine)
+                let codeMark = block.map { CodeBlockMark(isFirst: $0.lowerBound == index, isLast: $0.upperBound == index) }
+                styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine, codeBlock: codeMark)
                 done.insert(index)
             }
         }
@@ -107,10 +114,14 @@ struct MarkdownStyler {
     }
 
     private func styleLine(_ line: LineLayout, text: NSString, storage: NSMutableAttributedString, live: Bool,
-                           callout: CalloutLine? = nil) {
+                           callout: CalloutLine? = nil, codeBlock: CodeBlockMark? = nil) {
         let lineRange = NSRange(location: line.startUTF16, length: line.lenUTF16)
         guard NSMaxRange(lineRange) <= text.length else { return }
         storage.setAttributes(baseAttributes(for: line, callout: callout?.mark), range: lineRange)
+        // The block's fill is drawn by `MarkdownLayoutFragment` over the whole width, so the lines carry only its mark.
+        if let codeBlock {
+            storage.addAttribute(.inkCodeBlock, value: codeBlock, range: lineRange)
+        }
         // The wash goes under the runs: a tag or a code span keeps its own background over it. A line that holds a
         // comment's passage carries `.inkComment`, and `MarkdownLayoutFragment` marks it with a dot at the right edge.
         for wash in washes {
@@ -283,6 +294,11 @@ struct MarkdownStyler {
         if callout != nil {
             paragraph.headIndent = CalloutMark.padding
         }
+        // A code line keeps its text off the block's edges (`MarkdownLayoutFragment` draws the fill).
+        if line.kind == .fence || line.kind == .code {
+            paragraph.firstLineHeadIndent = MarkdownLayoutFragment.codePadding
+            paragraph.headIndent = MarkdownLayoutFragment.codePadding
+        }
         var attributes: [NSAttributedString.Key: Any] = [
             .font: lineFont(line).font(),
             .foregroundColor: lineColor(line, callout: callout != nil),
@@ -290,9 +306,6 @@ struct MarkdownStyler {
         ]
         if let callout {
             attributes[.inkCallout] = callout
-        }
-        if line.kind == .fence || line.kind == .code {
-            attributes[.backgroundColor] = color(InkColor.codeBackground)
         }
         return attributes
     }

@@ -112,6 +112,29 @@ extension Array where Element == LineLayout {
 }
 
 extension Array where Element == LineLayout {
+    /// The fenced code blocks of the text, as the ranges of their lines with both fences, in order. `inCodeBlock`
+    /// marks every line of a block, the fences too: a fence that opens a block closes at the next fence line.
+    var codeBlocks: [ClosedRange<Int>] {
+        var blocks: [ClosedRange<Int>] = []
+        var open: Int?
+        for (index, line) in enumerated() where line.inCodeBlock && line.kind == .fence {
+            if let start = open {
+                blocks.append(start...index)
+                open = nil
+            } else {
+                open = index
+            }
+        }
+        return blocks
+    }
+
+    /// The fenced code block that holds line `index`, its fences included; nil when the line is in none.
+    func codeBlock(containing index: Int) -> ClosedRange<Int>? {
+        codeBlocks.first { $0.contains(index) }
+    }
+}
+
+extension Array where Element == LineLayout {
     /// The lines of the table block that holds line `index` (a table line): the run of table lines around it.
     func tableBlock(containing index: Int) -> ClosedRange<Int> {
         var low = index

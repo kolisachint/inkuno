@@ -204,6 +204,13 @@ final class MarkdownEditorController: NSObject {
         let after = layouts.lineIndex(containing: caret)
         styledCaret = caret
         var changed: Set<Int> = before != after ? [before, after] : []
+        // The fences of a code block show while the caret is in it: entering or leaving a block restyles its fences.
+        let blocks = [layouts.codeBlock(containing: before), layouts.codeBlock(containing: after)]
+        if blocks[0] != blocks[1] {
+            for block in blocks.compactMap({ $0 }) {
+                changed.formUnion(block.filter { layouts[$0].kind == .fence })
+            }
+        }
         if !revealedLines.isEmpty, !revealedLines.contains(after) {
             changed.formUnion(revealedLines)
             revealedLines = []
@@ -631,11 +638,37 @@ final class MarkdownEditorController: NSObject {
         return true
     }
 
+    /// The body of the code block `block`: its lines between the fences, without the fences, joined by line breaks.
+    func codeBody(of block: ClosedRange<Int>) -> String {
+        return (block.lowerBound + 1..<block.upperBound).map { lineText($0) }.joined(separator: "\n")
+    }
+
+    /// Copies the body of the code block whose copy button is under `point`, on the top right of its opening fence.
+    /// False when the point is not on such a button.
+    private func copyCodeBlock(at point: CGPoint) -> Bool {
+        let inset = textView.textContainerInset
+        let inContainer = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
+        guard let fragment = textView.textLayoutManager?.textLayoutFragment(for: inContainer) else { return false }
+        let frame = fragment.layoutFragmentFrame
+        let button = MarkdownLayoutFragment.copyButtonFrame(
+            top: frame.minY, height: frame.height, containerRight: textView.textContainer.size.width
+        ).insetBy(dx: -8, dy: -8)
+        guard button.contains(inContainer) else { return false }
+        guard let position = textView.closestPosition(to: point) else { return false }
+        let index = layouts.lineIndex(containing: textView.offset(from: textView.beginningOfDocument, to: position))
+        guard let block = layouts.codeBlock(containing: index), block.lowerBound == index else { return false }
+        UIPasteboard.general.string = codeBody(of: block)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        return true
+    }
+
     /// A tap on a link, a tag or a day opens it (`openMarkup`) when the line is not live and no text is
-    /// selected. A tap on the box of a task line that is not live toggles it: `[ ]` to `[x]` and back.
+    /// selected. A tap on the box of a task line that is not live toggles it: `[ ]` to `[x]` and back. A tap on
+    /// a code block's copy button copies its body.
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard textView.markedTextRange == nil else { return }
         let point = recognizer.location(in: textView)
+        if copyCodeBlock(at: point) { return }
         guard let position = textView.closestPosition(to: point) else { return }
         let offset = textView.offset(from: textView.beginningOfDocument, to: position)
         let index = layouts.lineIndex(containing: offset)
