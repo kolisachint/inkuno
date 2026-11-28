@@ -31,6 +31,16 @@ final class ConflictMergeTests: XCTestCase {
         XCTAssertTrue(ConflictMerge.isConflictCopy(URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25).md")))
     }
 
+    // MARK: Missing-note tolerance
+
+    func testOnlyARealNotFoundCountsAsMissing() {
+        let notFound = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        XCTAssertTrue(ConflictMerge.isMissingNote(notFound))
+        XCTAssertFalse(ConflictMerge.isMissingNote(VaultError.notDownloaded(URL(fileURLWithPath: "/vault/Note.md"))))
+        XCTAssertFalse(ConflictMerge.isMissingNote(VaultError.coordination("claimed")))
+        XCTAssertFalse(ConflictMerge.isMissingNote(NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError + 1)))
+    }
+
     // MARK: Merge both (Mac first)
 
     func testMergeBothKeepsBothVariantsOfEachClashingLineMacFirst() {
