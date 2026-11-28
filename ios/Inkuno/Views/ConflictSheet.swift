@@ -161,9 +161,10 @@ struct ConflictSheet: View {
         let result = ConflictMerge.result(ours: ours, theirs: theirs, choice: choice)
         do {
             try vault.saveVersion(of: target)
-            if result != priorText, targetURL.map({ FileManager.default.fileExists(atPath: $0.path) }) == true {
+            let targetExists = FileManager.default.fileExists(atPath: target.path)
+            if result != priorText, targetExists {
                 try vault.writeNote(result, to: target)
-            } else if targetURL.map({ FileManager.default.fileExists(atPath: $0.path) }) != true {
+            } else if !targetExists {
                 _ = try vault.createNote(at: target, text: result)
             }
             let trashed = try vault.trashItem(at: conflictURL)
