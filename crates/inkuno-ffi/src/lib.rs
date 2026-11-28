@@ -14,6 +14,7 @@
 mod changes;
 mod comments;
 mod editing;
+mod figures;
 mod files;
 mod history;
 mod index;
@@ -28,6 +29,7 @@ mod wiki;
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};
 pub use editing::{EnterOutcome, TextEdit};
+pub use figures::{FigureError, FigureImage, FigureInk};
 pub use history::{
     Revision, RevisionCompareError, RevisionError, RevisionFormat, RevisionHeader, RevisionKind,
 };
