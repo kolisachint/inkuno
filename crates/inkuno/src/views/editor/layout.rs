@@ -100,6 +100,9 @@ pub(super) struct BigBlock {
     pub(super) mat: Vec<Range<usize>>,
     /// Its lines come from another layout: which ones have their cells is no longer known.
     pub(super) rescan: bool,
+    /// Index in the table of the row holding the caret, if it is in it: that row alone shows
+    /// its markers (see `grid::big_row`).
+    pub(super) live: Option<usize>,
 }
 
 /// A table of the note.
@@ -2029,6 +2032,7 @@ impl Editor {
                             geom,
                             mat: Vec::new(),
                             rescan: false,
+                            live: None,
                         });
                         offset = block[n - 1].0 + block[n - 1].1.len() + 1;
                         continue;
@@ -3104,6 +3108,7 @@ impl Editor {
                 geom,
                 mat: Vec::new(),
                 rescan: true,
+                live: None,
             });
         }
         big.sort_by_key(|b| b.rows.start);
@@ -3245,6 +3250,16 @@ impl Editor {
             if let Some(k) = at.filter(|c| range.contains(c)).map(|c| c - range.start) {
                 want.push(k.saturating_sub(40)..(k + 41).min(n));
             }
+            // The live row shows its markers: when the caret changes rows, those two rows lose
+            // their cells, and the table is re-laid below.
+            let cur = at.filter(|c| range.contains(c)).map(|c| c - range.start);
+            if cur != self.big[b].live {
+                for k in self.big[b].live.into_iter().chain(cur) {
+                    self.rows[range.start + k].grid = None;
+                }
+                self.big[b].live = cur;
+                self.big[b].rescan = true;
+            }
             if want == self.big[b].mat && !self.big[b].rescan {
                 continue;
             }
@@ -3272,6 +3287,7 @@ impl Editor {
                         &geom,
                         k,
                         k + 1 == n,
+                        at == Some(range.start + k),
                         (row.start, text),
                         self.marked.as_ref(),
                         foot,

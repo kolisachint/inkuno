@@ -1064,6 +1064,8 @@ pub fn geometry(
         for (c, w) in wide.iter_mut().enumerate() {
             let room = if r == 0 && c + 1 == cols { reserve } else { 0. };
             let (text, bold) = (text(r, c), r == 0);
+            // Measured with the markers shown, whatever row holds the caret: the shared columns
+            // never follow it (see R5 in `rows`); the drawn rows hide them off the live line.
             let one = cache.shape(key(text, None, bold, &None, look, foot, false), || {
                 shape(text_system, text, None, bold, &None, look, defined, false)
             });
@@ -1099,6 +1101,7 @@ pub fn geometry(
 }
 
 /// Line `r` of a very big table, its cells on a single line. `foot` and `defined`: as in `build`.
+/// `live`: the row holds the caret, so its markers show; the other rows hide them, as in `rows`.
 #[allow(clippy::too_many_arguments)]
 pub fn big_row(
     cache: &mut Cache,
@@ -1107,6 +1110,7 @@ pub fn big_row(
     geom: &Geometry,
     r: usize,
     last: bool,
+    live: bool,
     (at, line): (usize, &str),
     marked: Option<&Range<usize>>,
     foot: u64,
@@ -1137,8 +1141,10 @@ pub fn big_row(
                 .map(|m| {
                     m.start.saturating_sub(at + range.start)..m.end.saturating_sub(at + range.start)
                 });
-            let shape = cache.shape(key(text, None, bold, &here, look, foot, false), || {
-                shape(text_system, text, None, bold, &here, look, defined, false)
+            // A footnote keeps its source; the other markers hide off the live row (see `rows`).
+            let hide = !live;
+            let shape = cache.shape(key(text, None, bold, &here, look, foot, hide), || {
+                shape(text_system, text, None, bold, &here, look, defined, hide)
             });
             // The header's last cell leaves the word-wrap switch its room.
             let width = if r == 0 && c + 1 == geom.cols {
@@ -1181,6 +1187,60 @@ pub fn big_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn big_rows_hide_their_markers_off_the_live_row(cx: &mut gpui::TestAppContext) {
+        use super::super::Editor;
+        use gpui::WindowAppearance;
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (_editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        let look = Look {
+            theme: &theme,
+            style: 0,
+        };
+        let text_system = cx.update(|window, _| window.text_system().clone());
+        let text = "| **b** | x |\n| --- | --- |\n| y | z |";
+        let mut lines = Vec::new();
+        let mut at = 0;
+        for line in text.split('\n') {
+            lines.push((at, line));
+            at += line.len() + 1;
+        }
+        let defined = |_: &str| false;
+        let mut cache = Cache::default();
+        let geom = geometry(
+            &mut cache,
+            &text_system,
+            &look,
+            px(800.),
+            &lines,
+            0,
+            &defined,
+        );
+        let row = |cache: &mut Cache, live: bool| {
+            big_row(
+                cache,
+                &text_system,
+                &look,
+                &geom,
+                0,
+                false,
+                live,
+                lines[0],
+                None,
+                0,
+                &defined,
+            )
+        };
+        let (hidden_row, live_row) = (row(&mut cache, false), row(&mut cache, true));
+        // The shared columns are measured with the markers shown either way.
+        assert_eq!(hidden_row.cells[0].width, live_row.cells[0].width);
+        // Off the live row the `**` hides (a substitution to nothing); on it the markers show.
+        let subs = |row: &TableRow| row.cells[0].shape.subs.clone();
+        assert!(subs(&hidden_row).iter().any(|&(_, _, shown)| shown == 0));
+        assert!(subs(&live_row).iter().all(|&(_, _, shown)| shown != 0));
+    }
 
     #[test]
     fn a_small_table_keeps_its_own_size() {
