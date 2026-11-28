@@ -76,12 +76,21 @@ extension VaultStore {
         return FolderLayout.trashItems(in: root).count
     }
 
-    /// Empty Trash: deletes every trashed item for good, with its history and pending list. The caller asks
-    /// first, naming `trashItemCount()`. Returns how many items went.
+    /// Every trashed item (notes and folders): what the Empty Trash confirmation lists. The caller
+    /// snapshots this when the confirmation opens and passes it back to `emptyTrash(confirmed:)`.
+    func trashItemURLs() -> [URL] {
+        guard let root = vaultURL else { return [] }
+        migrateLayout()
+        return FolderLayout.trashItems(in: root)
+    }
+
+    /// Empty Trash: deletes the trashed items for good, with their histories and pending lists. The caller
+    /// asks first, naming the confirmed count; only `confirmed` goes (`nil` deletes everything), so anything
+    /// trashed after the confirmation opened stays. Returns how many items went.
     @discardableResult
-    func emptyTrash() throws -> Int {
+    func emptyTrash(confirmed: [URL]? = nil) throws -> Int {
         guard let root = vaultURL else { throw VaultError.noVault }
-        let count = try FolderLayout.emptyTrash(in: root)
+        let count = try FolderLayout.emptyTrash(in: root, confirmed: confirmed)
         NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
         return count
     }
