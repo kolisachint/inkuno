@@ -20,7 +20,7 @@ command word; `cli::run` reads them and counts them as if they came after it.
   exception is `show`, which asks the open window to show a file (see Decisions).
 - **The app's rules, not new ones.** A taken name is refused. A write is atomic. A rename rewrites
   the `[[links]]` to the note, unless another note still has the old name. Nothing is deleted:
-  `trash` moves a file to `.trash`. Nothing outside the vault is reached, except the one file that
+  `trash` moves a file to `.inkuno/trash`. Nothing outside the vault is reached, except the one file that
   `comment --file` names (see Decisions).
 - **Standard input only on request.** `--text -` (`new`, `append`, `write`, `comment`) and `--mermaid -`
   (`render`) read it; no other option does. Without `--text`, `new` makes a note with no body and
@@ -57,7 +57,7 @@ Every command but `rev`, `keys` and `comment --file` works on one vault, found i
 
 A note is named by its title, an alias, or its path inside the vault, with or without `.md`
 (`Vault::find_note`). A path that climbs out of the vault, or a link that leads outside, is refused
-(`Vault::inside`). `.trash` is reachable only by `restore`. A link into a hidden folder is refused as well: the rule holds
+(`Vault::inside`). `.inkuno/trash` is reachable only by `restore`. A link into a hidden folder is refused as well: the rule holds
 for the place the path really reaches. `--folder ""` and `--folder .` are the vault root, and a
 listing's `--folder` is read by the same rule as `new` and `move` (`Vault::inside`). `rev` takes no `--vault`: it finds the
 vault from the path of the note (`rev.rs`, `revisions.md`). `keys` works on the shortcut file of the

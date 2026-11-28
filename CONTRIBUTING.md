@@ -40,7 +40,7 @@ cargo nextest run --locked                   # same tests, faster feedback
 - **`Cargo.lock` is fragile**: it is the one `gpui-pre` 0.3.14 resolved to. No global `cargo update`; one dependency at a time. No new dependency without an agreement in the issue.
 - **Code, comments**, commit messages, the README and issues are in English.
 - **Interface texts** always go through `tr("English", "Français")`: the app is English-only for now and the French forms are being removed.
-- **Nothing is destroyed or overwritten on disk**: atomic writes (`vault::write`), the `.trash` folder, and a refusal when a name is taken.
+- **Nothing is destroyed or overwritten on disk**: atomic writes (`vault::write`), the `.inkuno/trash` folder, and a refusal when a name is taken. The exceptions are Empty Trash, Purge Revisions and Clear history: explicit, confirmed, and the confirmation names the count.
 - **A deliberate shortcut** carries a `// ponytail:` comment that names its limit and what would come next.
 
 ## Tests

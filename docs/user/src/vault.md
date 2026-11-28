@@ -92,4 +92,4 @@ Inkuno keeps its own state in a configuration folder, outside the vault:
 | `keys` | the [shortcuts you changed](settings.md#changing-a-shortcut) |
 | `crash` | the last crash, with the version of Inkuno, to attach to a bug report |
 
-In the vault itself, Inkuno only writes `.inkuno-icons` (the [icons](navigation.md#icons) you gave), the `.trash` folder, and, for a vault it [connects to git](sync.md#with-git), a `.gitignore` that leaves the trash out.
+In the vault itself, Inkuno only writes `.inkuno-icons` (the [icons](navigation.md#icons) you gave), the hidden `.inkuno` folder (the trash, the saved versions, the pending changes), and, for a vault it [connects to git](sync.md#with-git), a `.gitignore` that leaves the trash out.
