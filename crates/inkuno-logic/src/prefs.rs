@@ -34,6 +34,9 @@ pub struct Prefs {
     pub launch: String,
     /// What a folder chosen in a window does: `here` (empty) replaces the window's folder, `new` opens a window.
     pub open_folder: String,
+    /// The folder of the scratch notes, an absolute path; empty: `inkuno/scratch` in the config folder.
+    /// Read when Inkuno starts, so a change takes effect at the next start.
+    pub scratch: String,
 }
 
 /// Which windows open when the app starts: every window of the last session, only the window of the
@@ -113,6 +116,11 @@ impl Prefs {
         }
     }
 
+    /// The scratch folder the setting names: the trimmed path, or `None` when it is empty.
+    pub fn scratch_dir(&self) -> Option<&str> {
+        Some(self.scratch.trim()).filter(|dir| !dir.is_empty())
+    }
+
     pub fn parse(text: &str) -> Self {
         let mut version = 0;
         let mut prefs = Self {
@@ -132,6 +140,7 @@ impl Prefs {
             restore: String::new(),
             launch: String::new(),
             open_folder: String::new(),
+            scratch: String::new(),
         };
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             match key {
@@ -166,6 +175,7 @@ impl Prefs {
                 "restore" => prefs.restore = value.into(),
                 "launch" => prefs.launch = value.into(),
                 "open_folder" => prefs.open_folder = value.into(),
+                "scratch" => prefs.scratch = value.into(),
                 _ => {}
             }
         }
@@ -199,6 +209,7 @@ impl Prefs {
             ("restore", &self.restore),
             ("launch", &self.launch),
             ("open_folder", &self.open_folder),
+            ("scratch", &self.scratch),
         ] {
             if !value.is_empty() {
                 text.push_str(&format!("{key}={value}\n"));
@@ -227,6 +238,17 @@ mod tests {
         let migrated = Prefs::parse("size=16\n");
         assert_eq!(Prefs::parse(&migrated.to_text()).size, 15.);
         assert!(migrated.to_text().starts_with("prefs=2\n"));
+    }
+
+    #[test]
+    fn the_scratch_folder_is_a_path_or_the_default() {
+        assert_eq!(Prefs::parse("").scratch_dir(), None);
+        assert_eq!(Prefs::parse("scratch=  \n").scratch_dir(), None);
+        let set = Prefs::parse("scratch=/Users/ana/Brouillons=2026\n");
+        // A path may hold `=`: the value is what follows the first one.
+        assert_eq!(set.scratch_dir(), Some("/Users/ana/Brouillons=2026"));
+        assert_eq!(Prefs::parse(&set.to_text()), set);
+        assert!(!Prefs::parse("").to_text().contains("scratch="));
     }
 
     #[test]
