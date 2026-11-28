@@ -195,6 +195,25 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         without_clock(&text(cx)),
         "- un mot<!-- comment @Ana <T>: à revoir --> ici\nfin<!-- comment @Ana <T>: ok -->"
     );
+    // The note's margin carries no dot: a comment is reached from its passage too, and a right click there
+    // opens the menu with the comment's items.
+    let spot = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).point_of(5).unwrap());
+    cx.simulate_event(gpui::MouseDownEvent {
+        button: MouseButton::Right,
+        position: spot,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        button: MouseButton::Right,
+        position: spot,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 1,
+    });
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |s, _| s.menu.as_ref().is_some_and(|m| m.commented)));
+    shell.update(cx, |s, _| s.menu = None);
     // The badge at its limits: one comment or a hundred and twenty. It stays in the window, away from the
     // band's toggle, and its size does not change.
     let kept = text(cx);
