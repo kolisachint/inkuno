@@ -41,13 +41,14 @@ final class VaultStoreTests: XCTestCase {
         _ = try touch("Projects/plan.md")
         _ = try touch("Ideas.md", "x")
         _ = try touch("picture.png")
+        _ = try touch("clip.mp4")
         _ = try touch(".trash/gone.md")
         _ = try touch(".hidden.md")
 
         let entries = try store.entries(in: root)
 
-        XCTAssertEqual(entries.map(\.title), ["Projects", "Ideas"])
-        XCTAssertEqual(entries.map(\.kind), [.folder, .note])
+        XCTAssertEqual(entries.map(\.title), ["Projects", "Ideas", "picture"])
+        XCTAssertEqual(entries.map(\.kind), [.folder, .note, .image])
     }
 
     func testICloudPlaceholderIsListedAsANoteWithItsRealName() throws {
