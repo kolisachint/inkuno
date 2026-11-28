@@ -118,6 +118,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | Keys | Action |
 |---|---|
 | `![](Schéma.svg)` | Show the diagram in a note |
+| `.png .jpg .gif .webp` | A picture of the vault opens in a tab of its own, fitted and never enlarged, with its name and size under it: Cmd + and Cmd − zoom (Ctrl on Linux and Windows), Cmd 0 fits again, a pinch zooms, the wheel moves a zoomed picture |
 | `.svg` | An SVG from elsewhere (draw.io, Mermaid.js…) opens in a viewer: drag or wheel to move, + - 0 to zoom |
 | Picture, formula, diagram | Point at one in a note: a button at its corner shows it full size, to zoom and move around (Esc goes back) |
 

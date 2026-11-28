@@ -29,7 +29,17 @@ A tab can be dragged along the bar, into another pane, or to an edge to split on
 - **Retry**: restore the destination's writability, then close again.
 - **Closing the window**, using **Quit**, or switching vaults also keeps the current documents open if one cannot be saved.
 
-Tabs come back at the next start. HTML pages come back only on macOS, where they are tabs. A tab out of sight keeps its text, cursor and undo, but lets go of what it drew, so a hundred tabs cost little memory.
+Tabs come back at the next start, pictures too. HTML pages come back only on macOS, where they are tabs. A tab out of sight keeps its text, cursor and undo, but lets go of what it drew, so a hundred tabs cost little memory.
+
+## Pictures
+
+A picture of the vault (`png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `ico`, `svg`) opens from the tree, the palette or a link in a tab of its own. The tab is read-only:
+
+- **Fitted**: the picture is centred and shrunk to fit the pane, never enlarged past its natural size. Its file name and its size in pixels are dimmed under it.
+- **Zoom**: `Ctrl + +` and `Ctrl + -` (`Cmd` on macOS) zoom from 5 % to 800 %, `Ctrl + 0` fits it again, and a pinch zooms. The wheel moves a zoomed picture.
+- **SVG** files open in the viewer instead: drag or wheel to move, `+` `-` `0` to zoom.
+- **Unreadable**: a corrupt file, or one of 0 bytes, shows a box with « Unreadable image » and the file name.
+- **Renamed, moved, trashed** from the tree like any file: the tab follows the file, or closes when it goes to the trash.
 
 ## HTML pages
 
