@@ -393,13 +393,16 @@ final class MarkdownEditorController: NSObject {
         let inset = textView.textContainerInset
         let columnWidth = textView.textContainer.size.width
         if placed.figure.kind == .mathInline {
-            // Anchors at the run's start; the hidden source lays out as nothing, so the overlay centres on the
-            // line's full height.
+            // Anchors at the run's start; the hidden source lays out as nothing. The overlay's centre
+            // aligns with the text's x-height centre, not the line's: centred on the line the formula
+            // would sit raised above the baseline.
             guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
             let size = placed.displaySize
             let lineHeight = textSize * MarkdownStyler.lineHeightMultiple
-            return CGRect(x: segment.minX, y: segment.minY + (lineHeight - size.height) / 2,
-                          width: size.width, height: size.height)
+            let font = UIFont.systemFont(ofSize: textSize)
+            let baseline = segment.minY + (lineHeight + font.ascender + font.descender) / 2
+            let y = baseline - font.xHeight / 2 - size.height / 2
+            return CGRect(x: segment.minX, y: y, width: size.width, height: size.height)
         }
         let last = layouts[placed.figure.lines.upperBound]
         let lineRange = NSRange(location: last.startUTF16, length: max(0, last.lenUTF16))
