@@ -1026,10 +1026,10 @@ mod tests {
     #[test]
     fn the_outline_hides_folded_sections_and_marks_the_cursor_one() {
         let heads = vec![
-            (1u8, "Un", 0usize),
-            (2, "Deux", 10),
-            (2, "Trois", 20),
-            (1, "Quatre", 30),
+            (1u8, "Un".to_string(), 0usize),
+            (2, "Deux".to_string(), 10),
+            (2, "Trois".to_string(), 20),
+            (1, "Quatre".to_string(), 30),
         ];
         // No fold: every heading shows, the cursor's section is the last one at or before it.
         let (rows, active) = outline_visible(&heads, 15, &HashSet::new());
