@@ -712,12 +712,30 @@ impl Shell {
     }
 
     /// Saves the scratch folder setting (`""`: the default folder) and says when it takes effect.
+    /// The home folder, the disk root and the open vaults are refused, with an error.
     pub(super) fn set_scratch_folder(
         &mut self,
         dir: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !dir.is_empty() {
+            let path = PathBuf::from(&dir);
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let mut vaults = self.vault.clone().into_iter().collect::<Vec<_>>();
+            vaults.extend(windows::folders(cx));
+            if platform::scratch::refused(&path, home.as_deref(), &vaults) {
+                self.say(
+                    Tone::Failed,
+                    tr(
+                        "The scratch folder cannot be your home folder, the disk root or an open vault",
+                        "Le dossier des brouillons ne peut pas être votre dossier personnel, la racine du disque ou un coffre ouvert",
+                    ),
+                    cx,
+                );
+                return;
+            }
+        }
         self.edit_prefs(window, cx, |p| p.scratch = dir);
         self.say(
             Tone::Info,

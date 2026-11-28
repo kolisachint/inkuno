@@ -90,6 +90,21 @@ pub fn holds(path: &Path) -> bool {
     path.starts_with(dir())
 }
 
+/// Whether `dir` is refused as the scratch folder: the home folder, the filesystem root, or one of
+/// `vaults` (the open vault roots). Scratch notes there would mix with a home, a whole disk, or a
+/// vault's notes. Compared by spelling and by file, so a symlinked spelling counts too.
+pub fn refused(dir: &Path, home: Option<&Path>, vaults: &[PathBuf]) -> bool {
+    if dir == Path::new("/") {
+        return true;
+    }
+    if home.is_some_and(|home| dir == home || vault::same_file(dir, home)) {
+        return true;
+    }
+    vaults
+        .iter()
+        .any(|root| dir == root.as_path() || vault::same_file(dir, root))
+}
+
 /// A free file for a new scratch note, named after the moment it is made.
 pub fn new_path() -> PathBuf {
     let stem = scratch::stem(clock::today(), clock::hms());
@@ -157,6 +172,26 @@ pub fn clean_blank() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_the_root_and_open_vaults_are_no_scratch_folder() {
+        let home = Path::new("/home/a");
+        let vault = PathBuf::from("/home/a/vault");
+        assert!(refused(Path::new("/"), Some(home), &[]));
+        assert!(refused(home, Some(home), &[]));
+        assert!(refused(&vault, Some(home), std::slice::from_ref(&vault)));
+        assert!(refused(
+            &PathBuf::from("/home/a/vault/"),
+            Some(home),
+            std::slice::from_ref(&vault)
+        ));
+        assert!(!refused(
+            Path::new("/home/a/scratch"),
+            Some(home),
+            &[vault]
+        ));
+        assert!(!refused(Path::new("/tmp/scratch"), None, &[]));
+    }
 
     #[test]
     fn trash_keeps_every_note_under_a_free_name() {
