@@ -852,9 +852,11 @@ fn rows(
     };
     for &r in &shown_rows {
         for c in 0..cols {
-            let (text, bold, hide) = (text(r, c), r == 0, !live(r));
-            let one = cache.shape(key(text, None, bold, &None, look, foot, hide), || {
-                shape(text_system, text, None, bold, &None, look, defined, hide)
+            // Measured with the markers shown, whatever row holds the caret: the widths never
+            // follow it (the live row shows its source, the others hide their markers when drawn).
+            let (text, bold) = (text(r, c), r == 0);
+            let one = cache.shape(key(text, None, bold, &None, look, foot, false), || {
+                shape(text_system, text, None, bold, &None, look, defined, false)
             });
             if let Some(line) = &one.line {
                 alone[r][c] = line.unwrapped_layout.width;
