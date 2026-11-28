@@ -644,7 +644,7 @@ pub fn is_html_comment(whole: &str) -> bool {
 /// Byte ranges of `text` that are code, where text is not comment markup: the fenced blocks, and the
 /// indented code lines. An indented line is code after a blank line (or a heading, a rule, or other
 /// code), outside a list item: a list's indented lines are its paragraphs. Sorted, not overlapping.
-fn code_ranges(text: &str) -> Vec<Range<usize>> {
+pub(crate) fn code_ranges(text: &str) -> Vec<Range<usize>> {
     let blocks = blocks(text);
     let mut out: Vec<Range<usize>> = blocks.iter().map(|b| b.open..b.end).collect();
     let (mut in_list, mut gap, mut at) = (false, true, 0);
@@ -673,7 +673,7 @@ fn code_ranges(text: &str) -> Vec<Range<usize>> {
 }
 
 /// Whether `at` is inside one of `ranges`, which are sorted and do not overlap.
-fn in_ranges(ranges: &[Range<usize>], at: usize) -> bool {
+pub(crate) fn in_ranges(ranges: &[Range<usize>], at: usize) -> bool {
     let i = ranges.partition_point(|r| r.end <= at);
     ranges.get(i).is_some_and(|r| r.start <= at)
 }

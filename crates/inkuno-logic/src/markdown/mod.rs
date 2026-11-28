@@ -195,12 +195,14 @@ pub fn open_at(blocks: &[Block], at: usize) -> Option<Fence> {
 }
 
 /// The lines of `text` that are neither fences nor inside a code block, with their byte offsets.
+/// Indented code lines are not prose either, like fenced code (see `code_ranges`).
 pub fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     let blocks = blocks(text);
+    let code = code_ranges(text);
     let mut out = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
-        if !is_fence(line) && open_at(&blocks, at).is_none() {
+        if !is_fence(line) && open_at(&blocks, at).is_none() && !in_ranges(&code, at) {
             out.push((at, line));
         }
         at += line.len() + 1;
@@ -2004,6 +2006,27 @@ mod tests {
         assert_eq!(classify("#######", false), (Kind::Para, 0));
         assert_eq!(classify("#a", false), (Kind::Para, 0));
         assert_eq!(headings("# \n#\n"), [(1, "", 0), (1, "", 3)]);
+    }
+
+    #[test]
+    fn indented_code_is_not_prose() {
+        // An indented line after a blank line is code: prose skips it, keeping the blank lines around it.
+        assert_eq!(
+            prose_lines("a\n\n    code\n\nb\n"),
+            [(0, "a"), (2, ""), (12, ""), (13, "b"), (15, "")]
+        );
+        // A list item's indented lines are its paragraphs, not code; so is a lazy continuation.
+        assert_eq!(prose_lines("- item\n\n    cont\n").len(), 4);
+        assert_eq!(prose_lines("para\n    more\n").len(), 3);
+        // No headings, tags, footnotes or links are read in indented code.
+        let text = "# Title\n\n    # not a heading\n    #tag is not a tag\n    [^a] is not a footnote\n\n[^a]: defined\n";
+        assert_eq!(headings(text), [(1, "Title", 0)]);
+        assert!(index(text).0.is_empty() && index(text).1.is_empty());
+        // The definition is listed, but the reference inside the code block is not attached to it.
+        let feet = footnotes(text);
+        assert_eq!(feet.len(), 1);
+        assert!(feet[0].refs.is_empty());
+        assert_eq!(count_footnotes(text), 1);
     }
 
     #[test]
