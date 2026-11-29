@@ -75,8 +75,8 @@ CI builds the guide and checks every link (`.github/workflows/docs.yml`); pushes
 
 - One branch per change, from `main`: `feat/…` or `fix/…`.
 - Subjects start with `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `build:` or `chore:`, in the imperative; the body explains why.
-- One commit per coherent step, tests passing at each commit.
-- The history stays linear: rebase on `main`, no merge commits.
+- One commit per coherent step, tests passing at each commit — style preference, not a merge gate.
+- No rebase required: small PRs are squash-merged, multi-step work is merged with a merge commit. If your branch falls behind `main`, use the Update-branch button; never rebase or force-push.
 - CI is tiered and it has to pass: every push/PR runs fmt + `cargo check` + Clippy + fast tests (everything except the end-to-end session) on Linux; the full suite (`cargo test`, unit + shell + end-to-end) runs on Linux and macOS on `main`, nightly and manual dispatch.
 
 ## Releasing (maintainer)
