@@ -1,7 +1,7 @@
 # Agent-assisted install
 
 Copy-paste blocks an agent can hand to the Inkuno owner for macOS and iOS
-installs. Read `../../design/signing.md` first for what is and is not possible:
+installs. Read [signing & distribution truth](https://github.com/kolisachint/inkuno/blob/main/docs/design/signing.md) first for what is and is not possible:
 no remote pushes, no TestFlight link, the human approves Gatekeeper.
 
 ## Safety rules
