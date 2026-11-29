@@ -22,9 +22,9 @@
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSItemContentTypes</key>
+            <!-- Markdown only (no public.plain-text): in-app file-open handling is still pending. -->
             <array>
                 <string>net.daringfireball.markdown</string>
-                <string>public.plain-text</string>
             </array>
             <key>CFBundleTypeExtensions</key>
             <array>

@@ -21,3 +21,7 @@ Date: 2026-11-29. Branch `agent/inkuno-guide` → PR to `main`. Merge-base = `b4
 - iOS `chooseVault` seeding unwired (needs guide text plumbed into Swift).
 - Open question from crew: `.md` association Editor+Alternate — confirm, or Owner
   (default handler)?
+- In-app file-open handling for `.md`/`.markdown` is still pending: `Info.plist`
+  keeps the user-approved Editor role but claims only
+  `net.daringfireball.markdown` (dropped over-broad `public.plain-text`).
+  Do not re-add `public.plain-text` until the app actually opens plain-text files.
