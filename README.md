@@ -52,7 +52,7 @@ cd inkuno
 make && sudo make install
 ```
 
-The macOS download is not signed. The first launch needs one extra click: see [the install guide](docs/user/src/install.md), which also covers the packages of each distribution, building on macOS and Linux, and upgrading. Inkuno never checks for updates: fetch a new release yourself when you want one.
+The macOS download is a free build: signed ad hoc only, not notarized (notarization needs a paid Apple Developer account). The first launch is blocked: double-click the app, then System Settings > Privacy & Security > Open Anyway (full steps in [the install guide](docs/user/src/install.md)), which also covers the packages of each distribution, building on macOS and Linux, and upgrading. Inkuno never checks for updates: fetch a new release yourself when you want one.
 
 ## Getting started
 
