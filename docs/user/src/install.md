@@ -26,14 +26,24 @@ The binary needs the WebKitGTK 4.1 libraries, which the HTML viewer (`inkuno vie
 
 ## macOS
 
-Download [`inkuno-macos.dmg`](https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-macos.dmg). It runs on Apple Silicon and Intel. Open it and drag Inkuno to Applications.
+> **Free build: not notarized.** Notarization needs a paid Apple Developer
+> account, which this solo project doesn't have, so the app is signed ad hoc
+> only. That means macOS blocks the first launch — it takes a few extra
+> clicks, not just a double-click. A smooth double-click comes when a team
+> contributor owns signing — see [Releasing](https://github.com/kolisachint/inkuno/blob/main/docs/releasing.md).
+>
+> Universal binary: runs on Apple Silicon and Intel, macOS 11 or later
+> (including Sequoia).
 
-The app is not notarized, because that needs a paid Apple Developer account. So macOS blocks the first launch:
+1. Download [`inkuno-macos.dmg`](https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-macos.dmg) and open it.
+2. Drag **Inkuno** to **Applications**.
+3. In Finder, open **Applications** and double-click **Inkuno**. macOS blocks it (it was not notarized, so Apple cannot check it for malicious software).
+4. Open **System Settings > Privacy & Security**, scroll to the Inkuno message, and click **Open Anyway** (you may need an administrator password), then **Open** in the confirmation dialog.
 
-1. Open **System Settings**, then **Privacy & Security**.
-2. Scroll down and click **Open Anyway**.
+If the button is missing, wait a minute and try launching Inkuno once more —
+macOS only shows it after a blocked launch.
 
-Or run this once in a terminal:
+*Fallback:* instead of step 4, run this once in a terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Inkuno.app
@@ -48,6 +58,8 @@ cargo install --path crates/inkuno --locked
 ```
 
 This installs the `inkuno` command in `~/.cargo/bin`, without the `.app` bundle. Start it from a terminal.
+
+Why this is needed: [signing & distribution truth](https://github.com/kolisachint/inkuno/blob/main/docs/design/signing.md); agent-assisted install steps: [agent-assisted install](agent-install.md).
 
 ## Ubuntu, Linux Mint, Debian
 

@@ -20,6 +20,7 @@ reverse (`CONTRIBUTING.md`).
 - **`revisions.md` — saved versions.** The revision file format, where the
   history lives (`.inkuno/revisions/`), the diffs, and the dated decisions of
   idea refinement (2026-11-14).
+- **`signing.md` — signing & distribution.** Ad-hoc macOS truth, owner-only iOS dev builds, the locked bundle id, and the paid-team handoff (what agents can and cannot do). Overarching truth; the walkthroughs live in the user guide and `../releasing.md`.
 - **`cli.md` — command line.** The one binary with no window, for people and agents with a
   shell: files only, hand-written arguments, text or `--json`, exit codes, the vault rules, the
   token, the engine files, and the dated decisions (2026-11-14) that replaced the server.

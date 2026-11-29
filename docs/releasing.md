@@ -187,6 +187,13 @@ The iOS app lives in `ios/` (bundle id `com.inkuno.Inkuno`, iOS 17+, iPhone
 only). It ships to one device, the owner's iPhone. It is not part of the macOS
 and Linux release, and nothing here touches a GitHub release.
 
+> **Free-team truth.** With a free Personal Team there is no TestFlight or
+> App Store. The working path is an owner dev-build via
+> `scripts/ios-device.sh` (7-day expiry, re-plug and rebuild weekly). A
+> distributable ad-hoc IPA needs a paid Apple Developer Distribution
+> certificate — not available yet. The paid path is reserved for a future
+> contributor who owns Apple Developer.
+
 ### Install on a connected iPhone
 
 Needs Xcode with the iOS platform, `brew install xcodegen`, and an iPhone that
@@ -211,6 +218,46 @@ with a clear message when the xcconfig is missing or no iPhone is connected.
 `DEVELOPER_DIR` defaults to `/Applications/Xcode.app/Contents/Developer`. To list
 device ids, run `xcrun devicectl list devices`.
 
+### Free sideload via AltStore / SideStore (community workaround, not smooth)
+
+A free Personal Team can still install a development-signed (`debugging`)
+IPA without a USB cable, using AltStore or SideStore. This is a community
+workaround, not a smooth install: expect Apple-ID sign-in, weekly refreshes,
+and free-account limits.
+
+Prerequisites: the AltServer/SideServer helper reachable for refresh —
+same Wi-Fi (AltStore) or VPN-connected SideServer (SideStore), an Apple ID
+for (re)signing, and room under the free limits (3 App IDs, 10 apps per
+7 days). The app still expires after 7 days and must be refreshed before it
+stops launching.
+
+Do not change the bundle id com.inkuno.Inkuno; renaming burns a free App ID
+slot (3-app limit).
+
+1. On the Mac, archive and export a development-signed IPA with the existing
+   debugging options (`ios/ExportOptions-development.plist`, automatic
+   signing, team from `ios/Local.xcconfig`):
+
+   ```sh
+   scripts/build-ios-core.sh release
+   (cd ios && xcodegen generate)
+   xcodebuild archive -project ios/Inkuno.xcodeproj -scheme Inkuno \
+     -configuration Release -destination 'generic/platform=iOS' \
+     -archivePath ios/build/Inkuno.xcarchive \
+     -allowProvisioningUpdates DEVELOPMENT_TEAM="$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Za-z0-9]*\).*/\1/p' ios/Local.xcconfig | tail -1)"
+   xcodebuild -exportArchive -archivePath ios/build/Inkuno.xcarchive \
+     -exportPath ios/build/export \
+     -exportOptionsPlist ios/ExportOptions-development.plist
+   ```
+
+2. Send the resulting `ios/build/export/*.ipa` to the iPhone (AirDrop,
+   Files, or the AltStore "My Apps" + install flow) and install it through
+   AltStore / SideStore with the same Apple ID used for signing.
+3. Refresh before the 7-day expiry (AltStore refreshes over Wi-Fi when the
+   phone and the server share a network; SideStore refreshes via its
+   VPN-connected SideServer). If the app stops launching, refresh
+   or re-export and reinstall.
+
 ### CI
 
 - **CI iOS** (`ci-ios.yml`) runs on pull requests and on pushes to `main` that
@@ -218,14 +265,20 @@ device ids, run `xcrun devicectl list devices`.
   runs `cargo test -p inkuno-ffi`, builds the simulator app without signing and
   runs the unit tests on the newest iPhone simulator. A failed run uploads
   `ios-test-results` (the `.xcresult` bundle).
-- **iOS release** (`release-ios.yml`) is manual:
+- **iOS release** (`release-ios.yml`) is manual and **paid-only** (needs the
+  Distribution certificate and ad-hoc profile below — not available on the
+  free team):
   `gh workflow run release-ios.yml --ref main -f tag=vX.Y.Z` (the tag is
   optional, and must match `crates/inkuno/Cargo.toml` when given). It makes an
   ad-hoc IPA (`release-testing` export) and uploads it as the workflow artifact
-  `inkuno-ios-ipa`, kept seven days. An ad-hoc IPA installs only on the devices
+  `inkuno-ios-ipa`, kept thirty days. An ad-hoc IPA installs only on the devices
   listed in its profile. The workflow is not yet called from `release-native.yml`.
 
 ### Secrets for the iOS release
+
+> Paid Apple Developer only. A free Personal Team has no Distribution
+> certificate, so this section waits for a future contributor who owns
+> Apple Developer.
 
 Add these in **Settings → Environments → `ios-device`** (optionally with a
 required reviewer), except the team id, which is a repository variable:
@@ -264,8 +317,14 @@ The certificate and the profile expire after a year. Renew them and update the
 secrets. The workflow imports the `.p12` into a temporary keychain and deletes
 that keychain at the end of the run. Nothing is committed.
 
+See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
+and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
+
 ### Kept out of the GitHub release
 
 `scripts/publish-release.py` accepts only the macOS DMG and the Linux archive.
 The IPA stays a workflow artifact. Do not add an `.ipa` to the release file
 list. `release-ios.yml` explains how to wire the workflow in later.
+
+See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
+and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
