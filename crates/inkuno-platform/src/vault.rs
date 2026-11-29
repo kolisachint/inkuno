@@ -330,16 +330,20 @@ Back to the start: [Welcome](../Welcome.md).\n";
 /// so the caller can open the first one.
 pub fn seed_welcome(root: &Path) -> Vec<PathBuf> {
     fn has_note(dir: &Path) -> bool {
-        fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
-            let path = entry.path();
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                return false;
-            }
-            if path.extension().is_some_and(|e| e == "md") {
-                return true;
-            }
-            path.is_dir() && has_note(&path)
-        })
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                let path = entry.path();
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    return false;
+                }
+                if path.extension().is_some_and(|e| e == "md") {
+                    return true;
+                }
+                path.is_dir() && has_note(&path)
+            })
     }
     if has_note(root) {
         return Vec::new();
@@ -2736,10 +2740,7 @@ mod tests {
         // A vault with notes is left alone, and nothing present is overwritten.
         fs::write(root.join("Welcome.md"), "mine").unwrap();
         assert!(seed_welcome(&root).is_empty());
-        assert_eq!(
-            fs::read_to_string(root.join("Welcome.md")).unwrap(),
-            "mine"
-        );
+        assert_eq!(fs::read_to_string(root.join("Welcome.md")).unwrap(), "mine");
         fs::remove_dir_all(&root).unwrap();
     }
 }
