@@ -254,7 +254,8 @@ impl Shell {
     }
 
     /// Creates the vault folder if it does not exist, then opens it: a folder already there is
-    /// opened as is, nothing is written to it.
+    /// opened as is. A fresh folder (no note in it) is seeded with the welcome notes, and the
+    /// first one is shown; nothing present is ever overwritten.
     pub(super) fn create_vault(
         &mut self,
         root: PathBuf,
@@ -262,7 +263,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match fs::create_dir_all(&root) {
-            Ok(()) => self.open_folder(root, false, window, cx),
+            Ok(()) => {
+                let seeded = vault::seed_welcome(&root);
+                self.set_vault(root, window, cx);
+                if let Some(first) = seeded.first() {
+                    self.open(first, window, cx);
+                }
+            }
             Err(e) => {
                 let what = tr("Cannot create the vault", "Impossible de créer le coffre");
                 self.say(

@@ -24,6 +24,9 @@ test:
 
 # The user guide: the shortcuts page is written from the help panel, then the book is built
 # into docs/user/book/ (needs mdbook: `cargo install mdbook`).
+# The macOS bundle carries the same pages under Contents/Resources/Guide/
+# (see scripts/bundle-macos.sh): they are copied from docs/user/src and docs/assets
+# at bundle time, so edit the sources, never the bundle.
 docs:
 	INKUNO_WRITE_DOCS=1 cargo test --locked shortcuts_page_is_current
 	mdbook build docs/user

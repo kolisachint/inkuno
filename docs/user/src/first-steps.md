@@ -4,11 +4,15 @@
 
 On first launch, Inkuno asks for a **vault**: the folder that holds your notes.
 
-- **Start in ~/Documents/Notes** creates it there, or in your home folder if you have no `Documents`. A folder already there is opened as it is.
+- **Start in ~/Documents/Notes** creates it there, or in your home folder if you have no `Documents`. A fresh folder starts with two notes: **Welcome**, which opens first, and **Guide**, which points at the built-in guide. A folder already there is opened as it is.
 - **Open another folder…** picks an existing one. Dropping a folder on the welcome screen does the same.
 - **Clone a vault from a git address…** fetches a vault kept in git. See [Syncing a vault](sync.md).
 
 That is the only setup. Inkuno remembers the vault and the last note you had open. `Ctrl + O` changes the vault at any time.
+
+## The guide, built in
+
+The full user guide ships with the app. From a terminal, `inkuno guide <page>` prints any page as Markdown (`inkuno guide` lists them); the macOS app carries the same pages under `Inkuno.app/Contents/Resources/Guide/`. Start with [Writing notes](writing.md) and the Guide note of a fresh vault.
 
 On Linux, you can put Inkuno one key away: bind the command `inkuno` in your desktop settings (GNOME: Settings → Keyboard → Custom Shortcuts).
 

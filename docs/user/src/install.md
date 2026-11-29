@@ -35,10 +35,16 @@ The binary needs the WebKitGTK 4.1 libraries, which the HTML viewer (`inkuno vie
 > Universal binary: runs on Apple Silicon and Intel, macOS 11 or later
 > (including Sequoia).
 
+<<<<<<< HEAD
 1. Download [`inkuno-macos.dmg`](https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-macos.dmg) and open it.
 2. Drag **Inkuno** to **Applications**.
 3. In Finder, open **Applications** and double-click **Inkuno**. macOS blocks it (it was not notarized, so Apple cannot check it for malicious software).
 4. Open **System Settings > Privacy & Security**, scroll to the Inkuno message, and click **Open Anyway** (you may need an administrator password), then **Open** in the confirmation dialog.
+=======
+The app opens `.md` and `.markdown` files, and carries the user guide inside itself under `Inkuno.app/Contents/Resources/Guide/` (the same pages `inkuno guide` prints).
+
+The app is signed ad hoc only, and not notarized, because that needs a paid Apple Developer account. So macOS blocks the first launch:
+>>>>>>> 422b8bd (feat: seed welcome guide vault + bundle guide in macOS app)
 
 If the button is missing, wait a minute and try launching Inkuno once more —
 macOS only shows it after a blocked launch.

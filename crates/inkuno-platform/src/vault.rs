@@ -164,6 +164,93 @@ pub fn default_vault() -> Option<PathBuf> {
     Some(if documents.is_dir() { documents } else { home }.join("Notes"))
 }
 
+/// The first note of a fresh vault: it opens on the styled view, with a table
+/// to try the grips on. Plain CommonMark+GFM only, so every Markdown app reads it.
+const WELCOME_MD: &str = "# Welcome to Inkuno\n\
+\n\
+Your notes live here, as plain Markdown files. What you type is what is saved: Inkuno only \
+changes how it looks. The line you are editing shows its markers (`**bold**`, `- [ ]`, `| tables |`); \
+the rest renders around it.\n\
+\n\
+## Try it\n\
+\n\
+- Click a box, or press `Ctrl + Enter` on its line:\n\
+\n\
+- [ ] Make a note with `Ctrl + Alt + N`\n\
+- [ ] Open the palette with `Ctrl + P` and type a word\n\
+- [ ] Read the [Guide](Guide.md) next to this note\n\
+\n\
+Tables grow as you type. The grip on a row or a column adds one next to it:\n\
+\n\
+| What     | Where             |\n\
+|----------|-------------------|\n\
+| Notes    | `.md` files here  |\n\
+| Pictures | next to the notes |\n\
+| Trash    | `.trash`, nothing is destroyed |\n\
+\n\
+A diagram draws itself once the cursor leaves its block:\n\
+\n\
+```mermaid\n\
+graph LR\n\
+    A[Write] --> B[Link]\n\
+    B --> C[Sync]\n\
+```\n\
+\n\
+An empty note is never empty for long: under the line you write on, it offers today's note, \
+the keys that matter, and notes to reread. The first key you type clears the page.\n";
+
+/// The second note of a fresh vault: where the built-in guide lives. Each entry names a page of
+/// `inkuno guide`, which prints the same text the app bundle carries under `Resources/Guide/`.
+const GUIDE_MD: &str = "# Guide\n\
+\n\
+The full user guide ships with Inkuno itself. From a terminal, `inkuno guide <page>` prints \
+any page as Markdown; the macOS app carries the same pages under `Contents/Resources/Guide/`.\n\
+\n\
+| Page | Read it for |\n\
+|------|-------------|\n\
+| `inkuno guide writing` | hidden markers, tables, task lists, Mermaid diagrams |\n\
+| `inkuno guide links` | `[[links]]`, pictures, tables and attachments |\n\
+| `inkuno guide comments` | notes in the margin other apps still read |\n\
+| `inkuno guide assistant` | Review and Improve through `hoocode` |\n\
+| `inkuno guide agents` | driving Inkuno from an agent's shell |\n\
+| `inkuno guide vault` | files on disk, names, front matter |\n\
+| `inkuno guide sync` | git or a cloud folder, conflicts without `<<<<<<<` |\n\
+| `inkuno guide first-steps` | the palette, the blank page, every shortcut |\n\
+\n\
+`inkuno guide` with no page lists every page.\n";
+
+/// Seeds a fresh vault with its welcome notes (`Welcome.md`, `Guide.md`). Only when the folder
+/// holds no note yet: an existing vault is opened as is, and nothing present is ever overwritten.
+/// Returns the notes written, so the caller can open the first one.
+pub fn seed_welcome(root: &Path) -> Vec<PathBuf> {
+    fn has_note(dir: &Path) -> bool {
+        fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+            let path = entry.path();
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                return false;
+            }
+            if path.extension().is_some_and(|e| e == "md") {
+                return true;
+            }
+            path.is_dir() && has_note(&path)
+        })
+    }
+    if has_note(root) {
+        return Vec::new();
+    }
+    let mut written = Vec::new();
+    for (name, text) in [("Welcome.md", WELCOME_MD), ("Guide.md", GUIDE_MD)] {
+        let path = root.join(name);
+        if fs::File::create_new(&path)
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .is_ok()
+        {
+            written.push(path);
+        }
+    }
+    written
+}
+
 /// A path as shown: the home folder shortened to `~` outside Windows.
 pub fn shown(path: &Path) -> String {
     let home = env::var_os("HOME").map(PathBuf::from);
