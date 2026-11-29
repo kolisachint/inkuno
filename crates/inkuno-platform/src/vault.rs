@@ -360,7 +360,7 @@ pub fn seed_welcome(root: &Path) -> Vec<PathBuf> {
         let path = root.join(name);
         let dirs_ok = path
             .parent()
-            .map_or(true, |parent| fs::create_dir_all(parent).is_ok());
+            .is_none_or(|parent| fs::create_dir_all(parent).is_ok());
         if dirs_ok
             && fs::File::create_new(&path)
                 .and_then(|mut f| f.write_all(text.as_bytes()))
