@@ -63,7 +63,7 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(any(args[:2] == ["release", "edit"] for args in self.calls))
 
     def test_all_native_profiles_publish_only_after_upload_and_inventory_check(self):
-        for app, count in [("astrolabe", 3), ("spot", 3), ("inkuno", 3)]:
+        for app, count in [("astrolabe", 4), ("spot", 4), ("inkuno", 4)]:
             with self.subTest(app=app):
                 self.fixture(app)
                 self.calls = []

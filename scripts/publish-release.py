@@ -21,7 +21,7 @@ def expected_assets(root: Path, tag: str) -> list[str]:
         raise ValueError(f"unsupported application: {app}")
     # macOS + Linux only. Windows installers/zips and Arch packages were
     # dropped from the pipeline. Names follow crates/inkuno/Cargo.toml instead of being hardcoded.
-    names = [f"{app}-macos.dmg", f"{app}-linux-x86_64.tar.gz"]
+    names = [f"{app}-macos.dmg", f"{app}-linux-x86_64.tar.gz", f"{app}-linux-aarch64.tar.gz"]
     return sorted(names)
 
 
