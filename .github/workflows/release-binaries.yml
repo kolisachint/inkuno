@@ -188,3 +188,100 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: error
+  linux-aarch64:
+    # Native ARM64 build so releases ship a ready-made binary for Linux/aarch64
+    # (Raspberry Pi, Asahi/Apple Silicon Linux, ARM servers). Same Ubuntu LTS as
+    # the x86_64 job, so both archives share the same glibc baseline.
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 45
+    env:
+      # sccache with the GitHub Actions cache backend (see the setup step).
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      SCCACHE_CACHE_SIZE: "2G"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      # Retry fast-path: restore the Linux/ARM64 binary uploaded by an earlier
+      # attempt of this run when inputs are unchanged. The artifact name keys
+      # on Cargo.lock + the pinned toolchain file + aarch64-unknown-linux-gnu.
+      # A miss fails only this step (continue-on-error) and the build below
+      # runs the full compile unchanged. Test/package steps always run.
+      # (Gate crew: this step sits before build; keep build -> test -> package
+      # order.)
+      - name: Restore cached Linux/ARM64 binary (retry fast-path)
+        id: build-cache
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: inkuno-build-binaries-linux-aarch64-unknown-linux-gnu-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          path: .build-cache
+      - name: Install GPUI system dependencies
+        run: |
+          sudo apt-get update
+          # --no-install-recommends: install only the packages listed here.
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwebkit2gtk-4.1-dev \
+            libwayland-dev \
+            libvulkan-dev \
+            libx11-xcb-dev \
+            libxcb1-dev \
+            libfontconfig-dev \
+            libfreetype-dev \
+            libssl-dev \
+            libzstd-dev \
+            libasound2-dev \
+            pkg-config \
+            clang
+      - run: rustup toolchain install stable --profile minimal
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - if: steps.build-cache.outcome == 'failure'
+        run: cargo build --release --locked -p inkuno
+      - name: Place cached binary when restored (retry fast-path)
+        if: steps.build-cache.outcome == 'success'
+        run: |
+          set -euo pipefail
+          app=$(sed -n 's/^name = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
+          mkdir -p target/release
+          cp ".build-cache/$app" "target/release/$app"
+          ls -la "target/release/$app"
+      # Staged under the manifest-derived name (rename-crew safe), then saved
+      # right after build (before test/package) so a retry after a later-step
+      # failure reuses the binary instead of recompiling.
+      - name: Stage binary for the retry cache (retry fast-path)
+        run: |
+          set -euo pipefail
+          app=$(sed -n 's/^name = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
+          mkdir -p .build-cache-save
+          cp "target/release/$app" ".build-cache-save/$app"
+      - name: Save Linux/ARM64 binary for retries (retry fast-path)
+        uses: actions/upload-artifact@v4
+        with:
+          name: inkuno-build-binaries-linux-aarch64-unknown-linux-gnu-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+          path: .build-cache-save/*
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+          # The staging folder is dot-prefixed, which upload-artifact skips by default.
+          include-hidden-files: true
+      - name: Package Linux/ARM64 archive
+        run: |
+          set -euo pipefail
+          # Follows crates/inkuno/Cargo.toml, so renaming the app needs no edit here.
+          app=$(sed -n 's/^name = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
+          mkdir -p dist
+          cp "target/release/$app" "dist/$app"
+          tar -C dist -czf "dist/$app-linux-aarch64.tar.gz" "$app"
+          rm "dist/$app"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-aarch64
+          path: dist/*
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error

@@ -3,6 +3,7 @@
 | Your system | How |
 |---|---|
 | Linux, x86_64 | [Ready-made binary](#linux) |
+| Linux, aarch64 | [Ready-made binary](#linux) |
 | macOS 11 or later | [Disk image](#macos) |
 | Ubuntu, Linux Mint, Debian | [Build from source](#ubuntu-linux-mint-debian) |
 | Fedora | [Build from source](#fedora) |
@@ -14,11 +15,19 @@ Compiling needs a recent stable Rust. If `rustc --version` shows less than 1.98,
 
 ## Linux
 
-Every release ships a ready-made `inkuno` binary for x86_64. Unpack it somewhere on your `PATH`:
+Every release ships a ready-made `inkuno` binary for x86_64 and aarch64 (Raspberry Pi, Apple Silicon Linux, ARM servers). Unpack it somewhere on your `PATH`:
 
 ```bash
+# x86_64
 curl -LO https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-linux-x86_64.tar.gz
 tar -xzf inkuno-linux-x86_64.tar.gz
+sudo install inkuno /usr/local/bin/
+```
+
+```bash
+# aarch64
+curl -LO https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-linux-aarch64.tar.gz
+tar -xzf inkuno-linux-aarch64.tar.gz
 sudo install inkuno /usr/local/bin/
 ```
 

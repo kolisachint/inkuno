@@ -35,6 +35,7 @@ A fast, minimal note-taking app. Notes are plain Markdown files in a folder you 
 | System | Get it |
 |---|---|
 | Linux, x86_64 | the ready-made binary, below |
+| Linux, aarch64 | the ready-made binary, below |
 | macOS 11 or later | [`inkuno-macos.dmg`](https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-macos.dmg) |
 | Ubuntu, Debian, Fedora, other Linux | build from source, below |
 
@@ -42,6 +43,13 @@ A fast, minimal note-taking app. Notes are plain Markdown files in a folder you 
 # Linux, x86_64: the ready-made binary
 curl -LO https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-linux-x86_64.tar.gz
 tar -xzf inkuno-linux-x86_64.tar.gz
+sudo install inkuno /usr/local/bin/
+```
+
+```bash
+# Linux, aarch64: the ready-made binary (Raspberry Pi, Apple Silicon Linux, ARM servers)
+curl -LO https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-linux-aarch64.tar.gz
+tar -xzf inkuno-linux-aarch64.tar.gz
 sudo install inkuno /usr/local/bin/
 ```
 
