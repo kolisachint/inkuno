@@ -34,11 +34,7 @@ the overarching truth; the install walkthroughs live in
   after 7 days** and must be rebuilt/reinstalled weekly.
 - There is **no TestFlight link, no App Store listing, and no public IPA
   download**. Do not promise or invent one.
-- `release-ios.yml` produces an ad-hoc IPA (`release-testing` export) as a
-  7-day workflow artifact only; it never attaches to a GitHub release
-  (`scripts/publish-release.py` accepts macOS + Linux assets and nothing
-  else). An ad-hoc profile installs only on the devices listed in it, and
-  creating one needs a paid certificate.
+- `release-ios.yml` produces an ad-hoc IPA (`release-testing` export) as a 30-day workflow artifact only (`retention-days: 30` on `inkuno-ios-ipa`; the 7-day expiry is the app signature's, not the artifact's); it never attaches to a GitHub release (`scripts/publish-release.py` accepts macOS + Linux assets and nothing else). An ad-hoc profile installs only on the devices listed in it, and creating one needs a paid certificate.
 
 ### Locked constants
 
