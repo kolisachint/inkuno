@@ -30,7 +30,7 @@ The binary needs the WebKitGTK 4.1 libraries, which the HTML viewer (`inkuno vie
 > account, which this solo project doesn't have, so the app is signed ad hoc
 > only. That means macOS blocks the first launch — it takes a few extra
 > clicks, not just a double-click. A smooth double-click comes when a team
-> contributor owns signing — see Releasing (`docs/releasing.md`).
+> contributor owns signing — see [Releasing](https://github.com/kolisachint/inkuno/blob/main/docs/releasing.md).
 >
 > Universal binary: runs on Apple Silicon and Intel, macOS 11 or later
 > (including Sequoia).
@@ -58,6 +58,8 @@ cargo install --path crates/inkuno --locked
 ```
 
 This installs the `inkuno` command in `~/.cargo/bin`, without the `.app` bundle. Start it from a terminal.
+
+Why this is needed: [signing & distribution truth](../../SIGNING-TRUTH.md); agent-assisted install steps: [AGENT-INSTALL](../../AGENT-INSTALL.md).
 
 ## Ubuntu, Linux Mint, Debian
 
