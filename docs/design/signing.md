@@ -3,13 +3,13 @@
 Honest current facts about how Inkuno ships on Apple platforms, why it is
 this way, and what a paid Apple Developer account would unlock. This doc is
 the overarching truth; the install walkthroughs live in
-`user/src/install.md` (macOS) and `releasing.md` §iOS (iPhone).
+`../user/src/install.md` (macOS) and `../releasing.md` §iOS (iPhone).
 
 ## Current facts
 
 ### macOS DMG: ad-hoc signed, not notarized
 
-- The DMG (`inkuno-macos.dmg`, built by `../scripts/bundle-macos.sh`) wraps
+- The DMG (`inkuno-macos.dmg`, built by `../../scripts/bundle-macos.sh`) wraps
   `Inkuno.app` signed **ad hoc** (`codesign --force --sign -`). There is no
   Developer ID signature and no notarization.
 - Because the app is downloaded from the internet, macOS attaches the
@@ -29,7 +29,7 @@ the overarching truth; the install walkthroughs live in
 
 - The native wrapper (`ios/`, bundle id **`com.inkuno.Inkuno`**, iOS 17+,
   iPhone only) installs **only on the owner's own iPhone**, built from the
-  owner's Mac with `../scripts/ios-device.sh`.
+  owner's Mac with `../../scripts/ios-device.sh`.
 - The owner's team is a **free Personal Team**, so device builds **expire
   after 7 days** and must be rebuilt/reinstalled weekly.
 - There is **no TestFlight link, no App Store listing, and no public IPA
@@ -41,9 +41,9 @@ the overarching truth; the install walkthroughs live in
 - Bundle id **`com.inkuno.Inkuno`** is locked: the Xcode project, the
   ad-hoc profile check in `release-ios.yml`, and the launch step in
   `scripts/ios-device.sh` all assume it. Do not rename it without the owner.
-- **No auto-update.** Per `user/src/updates.md`, Inkuno never checks
+- **No auto-update.** Per `../user/src/updates.md`, Inkuno never checks
   for, downloads, or installs updates. Every upgrade is manual
-  (`user/src/install.md` §Upgrading).
+  (`../user/src/install.md` §Upgrading).
 
 ## Why it is this way
 
@@ -80,8 +80,8 @@ the overarching truth; the install walkthroughs live in
 
 - Give copy-paste Mac install + verify commands (download DMG, attach,
   copy to `/Applications`, `xattr` fallback, `open`, `spctl`/`codesign`
-  checks) — see `AGENT-INSTALL.md`.
-- Walk through the iOS dev-build prerequisites and `../scripts/ios-device.sh`.
+  checks) — see `../user/src/agent-install.md`.
+- Walk through the iOS dev-build prerequisites and `../../scripts/ios-device.sh`.
 - Explain AltStore / SideStore sideloading as an owner-operated workaround
   (still 7-day refresh on a free team).
 

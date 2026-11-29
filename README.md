@@ -52,7 +52,7 @@ cd inkuno
 make && sudo make install
 ```
 
-The macOS download is a free build: signed ad hoc only, not notarized (notarization needs a paid Apple Developer account). The first launch is blocked: double-click the app, then System Settings > Privacy & Security > Open Anyway (full steps in [the install guide](docs/user/src/install.md)), which also covers the packages of each distribution, building on macOS and Linux, and upgrading. Background: [signing & distribution truth](docs/SIGNING-TRUTH.md); agent-assisted install: [AGENT-INSTALL](docs/AGENT-INSTALL.md). Inkuno never checks for updates: fetch a new release yourself when you want one.
+The macOS download is a free build: signed ad hoc only, not notarized (notarization needs a paid Apple Developer account). The first launch is blocked: double-click the app, then System Settings > Privacy & Security > Open Anyway (full steps in [the install guide](docs/user/src/install.md)), which also covers the packages of each distribution, building on macOS and Linux, and upgrading. Background: [signing & distribution truth](docs/design/signing.md); agent-assisted install: [agent-assisted install](docs/user/src/agent-install.md). Inkuno never checks for updates: fetch a new release yourself when you want one.
 
 ## Getting started
 

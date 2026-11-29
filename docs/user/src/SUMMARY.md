@@ -6,6 +6,7 @@
 
 - [Install](install.md)
 - [First steps](first-steps.md)
+- [Agent-assisted install](agent-install.md)
 
 # Writing
 

@@ -59,7 +59,7 @@ cargo install --path crates/inkuno --locked
 
 This installs the `inkuno` command in `~/.cargo/bin`, without the `.app` bundle. Start it from a terminal.
 
-Why this is needed: [signing & distribution truth](../../SIGNING-TRUTH.md); agent-assisted install steps: [AGENT-INSTALL](../../AGENT-INSTALL.md).
+Why this is needed: [signing & distribution truth](../../design/signing.md); agent-assisted install steps: [agent-assisted install](agent-install.md).
 
 ## Ubuntu, Linux Mint, Debian
 

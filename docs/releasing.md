@@ -317,8 +317,8 @@ The certificate and the profile expire after a year. Renew them and update the
 secrets. The workflow imports the `.p12` into a temporary keychain and deletes
 that keychain at the end of the run. Nothing is committed.
 
-See also [SIGNING-TRUTH](SIGNING-TRUTH.md) for the overarching signing facts
-and [AGENT-INSTALL](AGENT-INSTALL.md) for copy-paste install blocks.
+See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
+and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
 
 ### Kept out of the GitHub release
 
@@ -326,5 +326,5 @@ and [AGENT-INSTALL](AGENT-INSTALL.md) for copy-paste install blocks.
 The IPA stays a workflow artifact. Do not add an `.ipa` to the release file
 list. `release-ios.yml` explains how to wire the workflow in later.
 
-See also [SIGNING-TRUTH](SIGNING-TRUTH.md) for the overarching signing facts
-and [AGENT-INSTALL](AGENT-INSTALL.md) for copy-paste install blocks.
+See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
+and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
