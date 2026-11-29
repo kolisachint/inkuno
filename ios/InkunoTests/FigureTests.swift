@@ -299,7 +299,8 @@ final class FigureStylerTests: XCTestCase {
         // No code box survives on a hidden figure.
         XCTAssertNil(storage.attribute(.inkCodeBlock, at: 0, effectiveRange: nil))
         // The probe renders at twice the natural size: 400x200 px is a 200x100 diagram, drawn as is.
-        XCTAssertEqual(spacingAfter(storage, line: layouts[2]), FigureLayout.gap + 100 + FigureLayout.gap, accuracy: 0.01)
+        // The magnifier's band sits over the drawn diagram, so the button never covers it.
+        XCTAssertEqual(spacingAfter(storage, line: layouts[2]), FigureLayout.gap + FigureLayout.magnifierBand + 100 + FigureLayout.gap, accuracy: 0.01)
     }
 
     func testMermaidSourceShowsOnCaret() {
