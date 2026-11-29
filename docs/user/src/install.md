@@ -35,6 +35,8 @@ The binary needs the WebKitGTK 4.1 libraries, which the HTML viewer (`inkuno vie
 > Universal binary: runs on Apple Silicon and Intel, macOS 11 or later
 > (including Sequoia).
 
+The app opens `.md` and `.markdown` files, and carries the user guide inside itself under `Inkuno.app/Contents/Resources/Guide/` (the same pages `inkuno guide` prints). A fresh vault seeds the same pages as `Welcome.md` plus a `Guide/` folder.
+
 1. Download [`inkuno-macos.dmg`](https://github.com/kolisachint/inkuno/releases/latest/download/inkuno-macos.dmg) and open it.
 2. Drag **Inkuno** to **Applications**.
 3. In Finder, open **Applications** and double-click **Inkuno**. macOS blocks it (it was not notarized, so Apple cannot check it for malicious software).
