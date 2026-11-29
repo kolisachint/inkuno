@@ -225,10 +225,14 @@ IPA without a USB cable, using AltStore or SideStore. This is a community
 workaround, not a smooth install: expect Apple-ID sign-in, weekly refreshes,
 and free-account limits.
 
-Prerequisites: the AltServer/SideServer helper on the same Wi-Fi network for
-refresh, an Apple ID for (re)signing, and room under the free limits (3 App
-IDs, 10 apps per 7 days). The app still expires after 7 days and must be
-refreshed over Wi-Fi before it stops launching.
+Prerequisites: the AltServer/SideServer helper reachable for refresh —
+same Wi-Fi (AltStore) or VPN-connected SideServer (SideStore), an Apple ID
+for (re)signing, and room under the free limits (3 App IDs, 10 apps per
+7 days). The app still expires after 7 days and must be refreshed before it
+stops launching.
+
+Do not change the bundle id com.inkuno.Inkuno; renaming burns a free App ID
+slot (3-app limit).
 
 1. On the Mac, archive and export a development-signed IPA with the existing
    debugging options (`ios/ExportOptions-development.plist`, automatic
@@ -249,8 +253,9 @@ refreshed over Wi-Fi before it stops launching.
 2. Send the resulting `ios/build/export/*.ipa` to the iPhone (AirDrop,
    Files, or the AltStore "My Apps" + install flow) and install it through
    AltStore / SideStore with the same Apple ID used for signing.
-3. Refresh before the 7-day expiry (AltStore does this over Wi-Fi when the
-   phone and the server share a network). If the app stops launching, refresh
+3. Refresh before the 7-day expiry (AltStore refreshes over Wi-Fi when the
+   phone and the server share a network; SideStore refreshes via its
+   VPN-connected SideServer). If the app stops launching, refresh
    or re-export and reinstall.
 
 ### CI
@@ -312,8 +317,14 @@ The certificate and the profile expire after a year. Renew them and update the
 secrets. The workflow imports the `.p12` into a temporary keychain and deletes
 that keychain at the end of the run. Nothing is committed.
 
+See also [SIGNING-TRUTH](SIGNING-TRUTH.md) for the overarching signing facts
+and [AGENT-INSTALL](AGENT-INSTALL.md) for copy-paste install blocks.
+
 ### Kept out of the GitHub release
 
 `scripts/publish-release.py` accepts only the macOS DMG and the Linux archive.
 The IPA stays a workflow artifact. Do not add an `.ipa` to the release file
 list. `release-ios.yml` explains how to wire the workflow in later.
+
+See also [SIGNING-TRUTH](SIGNING-TRUTH.md) for the overarching signing facts
+and [AGENT-INSTALL](AGENT-INSTALL.md) for copy-paste install blocks.
