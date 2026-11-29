@@ -54,6 +54,9 @@ struct NoteView: View {
     @State private var followsTitle = false
     /// The `#` title the note loaded with (desktop `Pane.h1`); a new or changed one makes the file follow it.
     @State private var loadedH1: String?
+    /// The file the vault's links name the note by (desktop `Pane.origin`): its file when it opened. Leaving after
+    /// its title renamed it, the links follow to its new name (`relinkFollowingTitle`), once, not at every save.
+    @State private var linkOrigin: URL?
     /// This session created the note (`VaultStore.takeCreated`): left blank, it is removed (desktop `drop_if_empty`).
     @State private var createdHere = false
     @State private var text = ""
@@ -272,6 +275,7 @@ struct NoteView: View {
             }
             let content = try vault.readNote(at: file)
             adoptTitle(of: content)
+            if linkOrigin == nil { linkOrigin = file }
             savedText = content
             text = content
             editor.update(text: content)
@@ -335,6 +339,12 @@ struct NoteView: View {
         guard stem != file.deletingPathExtension().lastPathComponent else { return }
         let target = file.deletingLastPathComponent().appendingPathComponent(stem + ".md")
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        // As the desktop's save: no rename while a link to the note sits in a pending change of a linking note.
+        // The text is saved under the current name.
+        guard !vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target).refused else {
+            flash("A note that links here has a pending change on that link: accept or reject it first.")
+            return
+        }
         guard let renamed = try? vault.renameItem(at: file, to: stem + ".md") else { return }
         let old = file
         file = renamed
@@ -346,11 +356,21 @@ struct NoteView: View {
     private func leave() {
         guard !trashed else { return }
         flush()
+        relinkFollowingTitle()
         if isScratch {
             ScratchStore.discardIfBlank(file)
         } else if createdHere, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             vault.discardBlankNote(at: file)
         }
+    }
+
+    /// The links to the note follow the name its title gave it since it opened (desktop `follow_title`): the
+    /// `[[links]]` to its old name and the relative addresses of its file are rewritten across the vault. A note
+    /// whose link sits in a pending change keeps it, as the desktop's `apply_links` keeps it.
+    private func relinkFollowingTitle() {
+        guard !isScratch, let origin = linkOrigin, origin != file else { return }
+        vault.applyRelink(vault.relinkPlan(from: origin, current: file, to: file))
+        linkOrigin = file
     }
 
     /// Copies the whole file's text, as it is on screen, to the pasteboard.

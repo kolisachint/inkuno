@@ -266,14 +266,42 @@ final class EditorStylerTests: XCTestCase {
     }
 
     func testTheCopyButtonSitsInsideTheBlockFill() {
-        let frame = MarkdownLayoutFragment.copyButtonFrame(top: 40, height: 20, containerRight: 300)
+        let frame = MarkdownLayoutFragment.copyButtonFrame(top: 40, lineHeight: 30, containerRight: 300)
         XCTAssertEqual(frame.maxX, 300 - MarkdownLayoutFragment.copyButtonInset)
-        XCTAssertEqual(frame.minY, 40 + MarkdownLayoutFragment.copyButtonInset, "inset from the fill's top edge")
+        XCTAssertEqual(frame.midY, 55, "centred on the first line of the line that holds it")
         XCTAssertEqual(frame.size, CGSize(width: 26, height: 26))
     }
 
+    /// The copy button sits on the first code line while the opening fence is hidden, so the fence stays a thin band
+    /// of fill and adds no blank line; on the opening fence while it shows, or when the block has no code line.
+    func testTheCopyButtonLineAndTheHiddenFenceBand() {
+        let text = "```\ncode\n```\nafter"
+        func mark(_ storage: NSAttributedString, _ at: Int) -> CodeBlockMark? {
+            storage.attribute(.inkCodeBlock, at: at, effectiveRange: nil) as? CodeBlockMark
+        }
+        func lineHeight(_ storage: NSAttributedString, _ at: Int) -> CGFloat? {
+            (storage.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.maximumLineHeight
+        }
+        let hidden = styled(text, caretLine: 3)
+        let code = location(of: "code", in: text)
+        let closing = location(of: "```\nafter", in: text)
+        XCTAssertEqual(mark(hidden, 0)?.holdsCopyButton, false)
+        XCTAssertEqual(mark(hidden, code)?.holdsCopyButton, true)
+        XCTAssertEqual(lineHeight(hidden, 0), MarkdownLayoutFragment.fencePadding)
+        XCTAssertEqual(lineHeight(hidden, closing), MarkdownLayoutFragment.fencePadding)
+
+        let live = styled(text, caretLine: 1)
+        XCTAssertEqual(mark(live, 0)?.holdsCopyButton, true)
+        XCTAssertEqual(mark(live, code)?.holdsCopyButton, false)
+        XCTAssertEqual(lineHeight(live, 0), 0, "a shown fence keeps its text's height")
+
+        let empty = styled("```\n```\nafter", caretLine: 2)
+        XCTAssertEqual(mark(empty, 0)?.holdsCopyButton, true)
+        XCTAssertEqual(lineHeight(empty, 0), MarkdownLayoutFragment.copyButtonSize + 2 * MarkdownLayoutFragment.copyButtonInset)
+    }
+
     func testTheCopyButtonHitAreaIs44Points() {
-        let button = MarkdownLayoutFragment.copyButtonFrame(top: 40, height: 20, containerRight: 300)
+        let button = MarkdownLayoutFragment.copyButtonFrame(top: 40, lineHeight: 20, containerRight: 300)
         let hit = MarkdownLayoutFragment.copyButtonHitFrame(for: button)
         XCTAssertEqual(hit.size, CGSize(width: 44, height: 44))
         XCTAssertEqual(hit.midX, button.midX, accuracy: 0.01)

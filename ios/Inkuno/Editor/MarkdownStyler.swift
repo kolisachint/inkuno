@@ -78,7 +78,11 @@ struct MarkdownStyler {
                     }
                 }
                 let calloutLine = callout(at: index, layouts: layouts, text: text)
-                let codeMark = block.map { CodeBlockMark(isFirst: $0.lowerBound == index, isLast: $0.upperBound == index) }
+                let codeMark = block.map { block in
+                    CodeBlockMark(isFirst: block.lowerBound == index, isLast: block.upperBound == index,
+                                  holdsCopyButton: index == copyButtonLine(of: block, layouts: layouts, caretLine: caretLine,
+                                                                           revealedLines: revealedLines))
+                }
                 styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine, codeBlock: codeMark)
                 styleInlineFigure(at: index, layouts: layouts, text: text, storage: storage, caretLine: caretLine,
                                   revealedLines: revealedLines)
@@ -92,6 +96,20 @@ struct MarkdownStyler {
             }
         }
         storage.endEditing()
+    }
+
+    /// Whether the fence line `index` shows its text: the caret is in its block (with the setting on), or the line is revealed.
+    private func fenceShows(_ index: Int, block: ClosedRange<Int>, caretLine: Int?, revealedLines: Set<Int>) -> Bool {
+        revealedLines.contains(index) || (showMarkersOnCaretLine && caretLine.map { block.contains($0) } == true)
+    }
+
+    /// The line of `block` that holds its copy button: the opening fence while it shows, or when the block holds no
+    /// code line; otherwise the first code line, so the hidden fence stays a thin band and adds no blank line.
+    func copyButtonLine(of block: ClosedRange<Int>, layouts: [LineLayout], caretLine: Int?, revealedLines: Set<Int>) -> Int {
+        let first = block.lowerBound
+        guard block.upperBound > first + 1,
+              !fenceShows(first, block: block, caretLine: caretLine, revealedLines: revealedLines) else { return first }
+        return first + 1
     }
 
     // MARK: One line
@@ -146,13 +164,18 @@ struct MarkdownStyler {
         // The block's fill is drawn by `MarkdownLayoutFragment` over the whole width, so the lines carry only its mark.
         if let codeBlock {
             storage.addAttribute(.inkCodeBlock, value: codeBlock, range: lineRange)
-            // The opening fence holds the copy button (`MarkdownLayoutFragment.copyButtonFrame`): hidden, it
-            // would shrink to a sliver, the button would hang into the next line and that line's fill would
-            // paint over it. The fence keeps the button's height, inset included, so it draws in full.
-            if codeBlock.isFirst,
+            // A hidden fence is a thin band of fill (`fencePadding`), so the block's text starts and ends close to its
+            // rounded edges. A hidden opening fence that holds the copy button (an empty block) keeps the button's
+            // height instead, inset included, so the button draws in full.
+            if line.kind == .fence, !live,
                let base = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle,
                let paragraph = base.mutableCopy() as? NSMutableParagraphStyle {
-                paragraph.minimumLineHeight = MarkdownLayoutFragment.copyButtonSize + 2 * MarkdownLayoutFragment.copyButtonInset
+                let height = codeBlock.holdsCopyButton
+                    ? MarkdownLayoutFragment.copyButtonSize + 2 * MarkdownLayoutFragment.copyButtonInset
+                    : MarkdownLayoutFragment.fencePadding
+                paragraph.lineHeightMultiple = 0
+                paragraph.minimumLineHeight = height
+                paragraph.maximumLineHeight = height
                 storage.addAttribute(.paragraphStyle, value: paragraph, range: lineRange)
             }
         }

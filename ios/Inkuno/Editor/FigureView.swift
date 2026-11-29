@@ -45,9 +45,7 @@ final class FigureView: UIView {
         magnifier.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
         magnifier.accessibilityLabel = "View full screen"
         magnifier.addTarget(self, action: #selector(magnify), for: .touchUpInside)
-        magnifier.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.9)
-        magnifier.layer.cornerRadius = Self.magnifierSize / 2
-        magnifier.clipsToBounds = true
+        magnifier.tintColor = .secondaryLabel
         addSubview(magnifier)
         errorLabel.font = .systemFont(ofSize: 14)
         errorLabel.textColor = .secondaryLabel
@@ -93,7 +91,6 @@ final class FigureView: UIView {
             magnifier.isHidden = tight
             imageView.image = image
             contentWidth = placed.displaySize.width
-            scrollView.contentSize = CGSize(width: placed.displaySize.width, height: placed.displaySize.height)
             errorLabel.text = nil
         case .failed:
             errorLabel.isHidden = false
@@ -110,16 +107,24 @@ final class FigureView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         var top: CGFloat = tight ? 0 : FigureLayout.gap
+        // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band.
+        let header = magnifier.isHidden ? (captionLabel.isHidden ? 0 : FigureLayout.captionHeight) : FigureLayout.magnifierBand
         if !captionLabel.isHidden {
-            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width, height: FigureLayout.captionHeight)
-            top += FigureLayout.captionHeight
+            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width - Self.magnifierSize, height: header)
         }
+        // The 44 pt hit area is centred on the band.
+        magnifier.frame = CGRect(
+            x: bounds.width - Self.magnifierSize, y: top + (FigureLayout.magnifierBand - Self.magnifierSize) / 2,
+            width: Self.magnifierSize, height: Self.magnifierSize
+        )
+        top += header
         if !scrollView.isHidden {
             // Tight (inline math) keeps no gap below either: the image fills its frame, so the
             // formula's baseline lands where the editor placed it, on the text's.
             let bottomGap = tight ? 0 : FigureLayout.gap
             let imageHeight = max(0, bounds.height - top - bottomGap - (indicator.isHidden ? 0 : 6))
             scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
+            scrollView.contentSize = CGSize(width: contentWidth, height: imageHeight)
             if contentWidth > scrollView.bounds.width + 1 {
                 indicator.isHidden = false
                 imageView.frame = CGRect(x: 0, y: 0, width: contentWidth, height: imageHeight)
@@ -144,10 +149,6 @@ final class FigureView: UIView {
                 )
             }
         }
-        magnifier.frame = CGRect(
-            x: bounds.width - Self.magnifierSize, y: 0,
-            width: Self.magnifierSize, height: Self.magnifierSize
-        )
     }
 
     @objc private func tapped() {

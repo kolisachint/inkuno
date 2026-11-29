@@ -42,6 +42,6 @@ pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
 pub use search::SnippetLine;
 pub use titles::{h1_of, title_of};
-pub use wiki::{LinkAnchor, LinkTarget};
+pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 
 uniffi::setup_scaffolding!();

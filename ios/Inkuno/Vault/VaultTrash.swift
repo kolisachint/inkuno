@@ -19,6 +19,13 @@ extension Notification.Name {
 // - A version lives in `.inkuno/revisions/<note-rel-path>/NNNN.md`.
 // - Pending changes live in `.inkuno/pending/<note-rel-path>.json`.
 
+/// The notes a rename rewrites the links of, with their new text, and whether a link to rewrite sits in a
+/// pending change (then nothing may be renamed). See `VaultStore.relinkPlan`.
+struct RelinkPlan {
+    var rewrites: [(url: URL, text: String)] = []
+    var refused = false
+}
+
 extension VaultStore {
     // MARK: Layout
 
@@ -269,6 +276,54 @@ extension VaultStore {
         moveAlongHistoryAndPending(from: url, to: target)
         indexMoved(from: url, to: target, isFolder: isFolder)
         return target
+    }
+
+    /// The links a note's rename rewrites across the vault (desktop `link_scan`): the `[[links]]` to its old name,
+    /// and the relative addresses of its file. The note was called `old` (its file at `oldURL`), is now on disk at
+    /// `current` and goes to `newURL`, all three in one folder (a title renames in place); the open note itself is
+    /// left out (its editor holds its text). Nothing is written: `refused` when a link to rewrite sits in a pending
+    /// change (core `relinkNote`), as the desktop refuses the rename then.
+    func relinkPlan(from oldURL: URL, current: URL, to newURL: URL) -> RelinkPlan {
+        var plan = RelinkPlan()
+        guard let currentRel = relativePath(of: current), let notes = try? allNotes() else { return plan }
+        let oldRel = Self.sibling(of: currentRel, named: oldURL.lastPathComponent)
+        let newRel = Self.sibling(of: currentRel, named: newURL.lastPathComponent)
+        let old = oldURL.deletingPathExtension().lastPathComponent
+        let new = newURL.deletingPathExtension().lastPathComponent
+        guard oldRel != newRel else { return plan }
+        // As `logic::wiki::relink_set`: the `[[links]]` stay when the names match ignoring case, or when another
+        // note is still called `old` (the links may be meant for it).
+        let paths = notes.compactMap { relativePath(of: $0.url) }
+        let kept = old.lowercased() == new.lowercased() || zip(notes, paths).contains { note, path in
+            path != currentRel && note.url.deletingPathExtension().lastPathComponent.lowercased() == old.lowercased()
+        }
+        for (note, path) in zip(notes, paths) where path != currentRel && !note.notDownloaded {
+            guard let base = try? readNote(at: note.url) else { continue }
+            switch relinkNote(base: base, pending: pendingEntries(for: note.url), linker: path, old: old, new: new,
+                              wiki: !kept, movedFrom: oldRel, movedTo: newRel) {
+            case .unchanged:
+                break
+            case .refused:
+                plan.refused = true
+            case .rewritten(let text):
+                plan.rewrites.append((note.url, text))
+            }
+        }
+        return plan
+    }
+
+    /// Writes the rewrites of a plan. Their pending lists stay as they are: a rewrite never takes a change off
+    /// its place (`relinkNote` refuses one that would). A note that cannot be written keeps its links.
+    func applyRelink(_ plan: RelinkPlan) {
+        for (url, text) in plan.rewrites {
+            try? writeNote(text, to: url)
+        }
+    }
+
+    /// The vault-relative path of a file named `name` in the folder of `path`.
+    private static func sibling(of path: String, named name: String) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        return folder.isEmpty ? name : folder + "/" + name
     }
 
     /// Moves a note or folder into another folder of the vault. Refuses when taken.
