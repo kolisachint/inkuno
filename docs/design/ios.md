@@ -29,7 +29,7 @@ at "Open items" below.
 | Xcode project | `ios/` folder in this repo, generated with **xcodegen** from `ios/project.yml`. The `.xcodeproj` is NOT committed (gitignored). |
 | New dependency | UniFFI approved (no issue needed). |
 | App identity | Bundle id `com.inkuno.Inkuno`, iOS 17.0 minimum, iPhone only. |
-| First builds | Development builds on the owner's own iPhone (TestFlight later). Simulator builds unsigned. The owner's team is a free Personal Team: device builds expire after 7 days, and `release-ios.yml` cannot export until a paid account. |
+| First builds | Development builds on the owner's own iPhone (TestFlight later). Simulator builds unsigned. The owner's team is a free Personal Team: device builds expire after 7 days, and the ad-hoc IPA needs a paid Distribution cert — not available yet. |
 | Fonts | System fonts in v1 (Inter and JetBrains Mono are not bundled). |
 | Scratch | As on the desktop: scratch notes live outside the vault, in the app's Application Support/Scratch. |
 | CI | `ci-ios.yml` (build + test) and `release-ios.yml` (packaging). |
