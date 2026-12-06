@@ -66,6 +66,62 @@ pub fn onto(base: &str, ours: &str, theirs: &str) -> Option<Vec<(Range<usize>, S
     Some(edits)
 }
 
+/// `ours` with what `theirs` changed since `base` put in (see `onto`), or `None` on a clash.
+pub fn merge_text(base: &str, ours: &str, theirs: &str) -> Option<String> {
+    let mut text = ours.to_string();
+    // The ranges are in `ours` as it was, in order: applied from the last, none moves another.
+    for (range, with) in onto(base, ours, theirs)?.into_iter().rev() {
+        text.replace_range(range, &with);
+    }
+    Some(text)
+}
+
+/// What a sync conflict keeps of the two versions of a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// Both: each block the two sides changed appears twice, `theirs` first.
+    Both,
+    /// `ours` as it is.
+    Ours,
+    /// `theirs` as it is.
+    Theirs,
+}
+
+/// The text a conflict's `choice` writes. With `Both`, the lines the two versions share appear
+/// once, and each block where they differ (aligned on their common lines, see `hunks`) appears
+/// as `theirs`'s lines, then `ours`'s: a line only one side has is kept once.
+pub fn conflict_result(ours: &str, theirs: &str, choice: Choice) -> String {
+    match choice {
+        Choice::Ours => return ours.to_string(),
+        Choice::Theirs => return theirs.to_string(),
+        Choice::Both => {}
+    }
+    // Lines without their `\n`, so a block never joins the line after it.
+    let (o, t): (Vec<&str>, Vec<&str>) = (ours.split('\n').collect(), theirs.split('\n').collect());
+    let mut out: Vec<&str> = Vec::with_capacity(o.len() + t.len());
+    let mut at = 0;
+    for hunk in hunks(&o, &t) {
+        out.extend_from_slice(&o[at..hunk.base.start]);
+        out.extend_from_slice(&t[hunk.side.clone()]);
+        out.extend_from_slice(&o[hunk.base.clone()]);
+        at = hunk.base.end;
+    }
+    out.extend_from_slice(&o[at..]);
+    out.join("\n")
+}
+
+/// The lines of `text` (split on `\n`), each with whether `other` changed it: the lines that are
+/// not among the lines the two texts share (see `hunks`).
+pub fn conflict_lines<'a>(text: &'a str, other: &str) -> Vec<(&'a str, bool)> {
+    let (mine, theirs): (Vec<&str>, Vec<&str>) =
+        (text.split('\n').collect(), other.split('\n').collect());
+    let mut changed = vec![false; mine.len()];
+    for hunk in hunks(&theirs, &mine) {
+        changed[hunk.side].fill(true);
+    }
+    mine.into_iter().zip(changed).collect()
+}
+
 /// What is still to apply of one of `theirs`'s hunks once `ours` is taken into account. A hunk
 /// that only deletes lines, and whose lines `ours` already deleted in part, is cut down to the
 /// lines `ours` still has. `None` when the hunk overlaps a change of `ours`: a clash.
@@ -1257,6 +1313,71 @@ mod tests {
         let start = std::time::Instant::now();
         assert_eq!(merged(&base, &ours, &all), None);
         assert!(start.elapsed().as_millis() < 500);
+    }
+
+    #[test]
+    fn merge_text_applies_the_edits_or_clashes() {
+        let (base, ours) = ("one\ntwo\nthree\n", "one\ntwo typed\nthree\n");
+        assert_eq!(
+            merge_text(base, ours, "one\ntwo\nthree agent\n").as_deref(),
+            Some("one\ntwo typed\nthree agent\n")
+        );
+        assert_eq!(
+            merge_text("one\ntwo\n", "one\nmine\n", "one\ntheirs\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn merging_both_keeps_each_changed_block_theirs_first() {
+        let mac = "- [ ] Spacing pass\n- [ ] Links: see [Roadmap](Roadmap.md)";
+        let iphone = "- [ ] Spacing pass for the editor\n- [ ] Links: picker writes relative links";
+        assert_eq!(
+            conflict_result(iphone, mac, Choice::Both),
+            "- [ ] Spacing pass\n- [ ] Links: see [Roadmap](Roadmap.md)\n\
+             - [ ] Spacing pass for the editor\n- [ ] Links: picker writes relative links"
+        );
+        assert_eq!(
+            conflict_result("one\nmine\nthree", "one\ntheirs\nthree", Choice::Both),
+            "one\ntheirs\nmine\nthree"
+        );
+    }
+
+    #[test]
+    fn merging_both_keeps_a_line_only_one_side_has_once() {
+        assert_eq!(
+            conflict_result("one\ntwo", "one\ntwo\nthree", Choice::Both),
+            "one\ntwo\nthree"
+        );
+        assert_eq!(
+            conflict_result("one\ntwo\nthree", "one\nthree", Choice::Both),
+            "one\ntwo\nthree"
+        );
+        // A line inserted on one side does not pair every line after it with the other side's.
+        assert_eq!(
+            conflict_result("new\na\nb\n", "a\nb\n", Choice::Both),
+            "new\na\nb\n"
+        );
+        assert_eq!(conflict_result("same\n", "same\n", Choice::Both), "same\n");
+    }
+
+    #[test]
+    fn keeping_one_side_keeps_it_whole() {
+        assert_eq!(conflict_result("a", "b", Choice::Ours), "a");
+        assert_eq!(conflict_result("a", "b", Choice::Theirs), "b");
+    }
+
+    #[test]
+    fn conflict_lines_mark_what_the_other_side_changed() {
+        assert_eq!(
+            conflict_lines("one\nmine\nthree", "one\ntheirs\nthree"),
+            [("one", false), ("mine", true), ("three", false)]
+        );
+        assert_eq!(
+            conflict_lines("new\na\nb", "a\nb"),
+            [("new", true), ("a", false), ("b", false)]
+        );
+        assert_eq!(conflict_lines("", "x"), [("", true)]);
     }
 
     #[test]

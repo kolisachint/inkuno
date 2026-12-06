@@ -24,6 +24,7 @@ pub mod rank;
 pub mod recall;
 pub mod review;
 pub mod revision;
+pub mod routes;
 pub mod scratch;
 pub mod session;
 pub mod sidecar;
