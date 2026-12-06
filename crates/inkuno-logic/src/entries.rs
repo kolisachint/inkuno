@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn folders_come_first_then_natural_order() {
-        let mut rows = vec![
+        let mut rows = [
             (Kind::Note, "Note 10"),
             (Kind::Folder, "Zeta"),
             (Kind::Note, "note 2"),

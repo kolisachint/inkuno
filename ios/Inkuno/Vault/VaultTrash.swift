@@ -210,13 +210,8 @@ extension VaultStore {
         guard let root = vaultURL else { throw VaultError.noVault }
         try FolderLayout.migrate(root)
         let folder = restoreDestination(of: url, root: root)
-        let stem = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)"
-        let free = (1...).lazy.map { n in
-            n == 1 ? folder.appendingPathComponent("\(stem)\(ext)")
-                   : folder.appendingPathComponent("\(stem) \(n)\(ext)")
-        }.first { !FileManager.default.fileExists(atPath: $0.path) }!
         let isFolder = Self.isFolder(url)
+        let free = Self.freeURL(for: url.lastPathComponent, isDir: isFolder, in: folder)
         try coordinateMove(from: url, to: free)
         restoreHistoryAndPending(trashedName: url.lastPathComponent, to: free, root: root)
         if let path = trashOriginPath(trashedName: url.lastPathComponent) {
@@ -302,17 +297,19 @@ extension VaultStore {
         return target
     }
 
-    /// Duplicates a note next to itself: `Plan.md`, then `Plan 2.md`, `Plan 3.md`…
-    /// (`platform/vault.rs` `free_path` numbering). Folders are not duplicated.
+    /// `name` in `folder`, numbered `name 2`, `name 3`… when taken (core `freeFileName`, the desktop's `free_path`;
+    /// a folder's name is never split at a dot, an iCloud placeholder takes its file's name).
+    private static func freeURL(for name: String, isDir: Bool, in folder: URL) -> URL {
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return folder.appendingPathComponent(freeFileName(name: name, isDir: isDir, taken: taken), isDirectory: isDir)
+    }
+
+    /// Duplicates a note next to itself: `Plan.md`, then `Plan 2.md`, `Plan 3.md`… (`freeURL`).
+    /// Folders are not duplicated.
     @discardableResult
     func duplicateItem(at url: URL) throws -> URL {
         guard url.pathExtension.lowercased() == "md" else { throw VaultError.coordination("only notes can be duplicated") }
-        let folder = url.deletingLastPathComponent()
-        let stem = url.deletingPathExtension().lastPathComponent
-        let free = (1...).lazy.map { n in
-            n == 1 ? folder.appendingPathComponent("\(stem).md")
-                   : folder.appendingPathComponent("\(stem) \(n).md")
-        }.first { !FileManager.default.fileExists(atPath: $0.path) }!
+        let free = Self.freeURL(for: url.lastPathComponent, isDir: false, in: url.deletingLastPathComponent())
         let data = try coordinateRead(url) { try Data(contentsOf: $0) }
         try coordinateWrite(free) { try data.write(to: $0, options: .withoutOverwriting) }
         indexNote(at: free, text: String(decoding: data, as: UTF8.self))
