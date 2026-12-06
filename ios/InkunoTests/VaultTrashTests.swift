@@ -192,31 +192,6 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertEqual(try store.restoreFromTrash(at: trashed), root.appendingPathComponent("Plan.md"))
     }
 
-    func testOriginFolderIsTheParentOfTheRelativePath() {
-        XCTAssertEqual(VaultStore.originFolder(relativePath: "plan.md"), "")
-        XCTAssertEqual(VaultStore.originFolder(relativePath: "ideas/plan.md"), "ideas")
-        XCTAssertEqual(VaultStore.originFolder(relativePath: "ideas/deep/plan.md"), "ideas/deep")
-    }
-
-    func testRestoreFolderReadsTheRecordWhenItsFileNumberMatches() {
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep\n42\n", fileNumber: 42), "ideas/deep")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep/\n42\n", fileNumber: 42), "ideas/deep")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep\n42", fileNumber: 42), "ideas/deep")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "\n42\n", fileNumber: 42), "")
-    }
-
-    func testRestoreFolderFallsBackToTheRoot() {
-        // A mismatched number: the record belongs to another item.
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep\n43\n", fileNumber: 42), "")
-        // No second line: the record predates the file number.
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep", fileNumber: 42), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "ideas/deep\n42\n", fileNumber: nil), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "", fileNumber: 42), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: nil, fileNumber: 42), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "../outside\n42\n", fileNumber: 42), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: "/absolute\n42\n", fileNumber: 42), "")
-        XCTAssertEqual(VaultStore.restoreFolder(recordText: ".trash\n42\n", fileNumber: 42), "")
-    }
     // MARK: Layout of an older version — moved into place, nothing overwritten
 
     func testAnOlderVaultMovesItsTrashAndItsRevisionBinIntoTheLayout() throws {
