@@ -183,6 +183,36 @@ pub fn fuzzy(query: &str, name: &str) -> Option<i32> {
     Some(-(name.len() as i32))
 }
 
+/// A command matches the search when its label contains it, or when each typed word
+/// starts one of its words (`new fol`: "New folder"). No subsequence, unlike
+/// notes: `plan` would bring up « Annuler le remplacement ».
+pub fn command(query: &str, label: &str) -> bool {
+    let (query, label) = (fold(query), fold(label));
+    if label.contains(query.trim()) {
+        return true;
+    }
+    let words: Vec<&str> = label
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    query
+        .split_whitespace()
+        .all(|typed| words.iter().any(|word| word.starts_with(typed)))
+}
+
+/// The positions of the names that match `query` (`fuzzy` on the folded, trimmed texts), best
+/// first; at equal score the given order is kept.
+pub fn ranked(query: &str, names: &[String]) -> Vec<usize> {
+    let query = fold(query.trim());
+    let mut scored: Vec<(i32, usize)> = names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, name)| Some((fuzzy(&query, &fold(name))?, i)))
+        .collect();
+    scored.sort_by_key(|(score, _)| -score);
+    scored.into_iter().map(|(_, i)| i).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +240,25 @@ mod tests {
         let long = format!("{}Citron{}", "a".repeat(100), "b".repeat(100));
         let cut = snippet(&long, &long.to_lowercase(), "citron");
         assert!(cut.starts_with('…') && cut.ends_with('…') && cut.contains("Citron"));
+    }
+
+    #[test]
+    fn commands_match_by_label_or_word_starts() {
+        assert!(command("new fol", "New folder"));
+        assert!(command("folder", "New folder"));
+        assert!(command("theme", "Thème sombre"));
+        assert!(command("", "Today"));
+        assert!(!command("plan", "Annuler le remplacement"));
+        assert!(!command("nf", "New folder"));
+    }
+
+    #[test]
+    fn ranked_names_are_best_first() {
+        let names = ["les courses".to_string(), "Courses".into(), "plan".into()];
+        assert_eq!(ranked("cou", &names), vec![1, 0]);
+        assert_eq!(ranked(" Thème ", &["theme.png".to_string()]), vec![0]);
+        assert_eq!(ranked("", &names), vec![0, 1, 2]);
+        assert!(ranked("xyz", &names).is_empty());
     }
 
     #[test]

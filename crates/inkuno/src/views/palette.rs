@@ -14,7 +14,7 @@ use gpui::{
 use crate::{
     lang::tr,
     logic::markdown::ListStyle,
-    logic::rank::{self, contains_all, fuzzy, snippet},
+    logic::rank::{self, command, contains_all, fuzzy, snippet},
     ui::components::{kbd::keycaps, list_row::list_row, popover::popover, scroll::scroll_area},
     ui::line::{self, Line},
     ui::theme::Theme,
@@ -219,23 +219,6 @@ impl Focusable for Palette {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
-}
-
-/// A command matches the search when its label contains it, or when each typed word
-/// starts one of its words (`new fol`: "New folder"). No subsequence, unlike
-/// notes: `plan` would bring up « Annuler le remplacement ».
-pub fn command(query: &str, label: &str) -> bool {
-    let (query, label) = (rank::fold(query), rank::fold(label));
-    if label.contains(query.trim()) {
-        return true;
-    }
-    let words: Vec<&str> = label
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    query
-        .split_whitespace()
-        .all(|typed| words.iter().any(|word| word.starts_with(typed)))
 }
 
 /// Whether a palette command matches the search: by its label, or by one of its aliases
