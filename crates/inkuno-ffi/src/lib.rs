@@ -21,6 +21,7 @@ mod index;
 mod lines;
 mod merging;
 mod notes;
+mod palette;
 mod search;
 mod text;
 mod titles;
@@ -40,6 +41,7 @@ pub use lines::{
 };
 pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
+pub use palette::Palette;
 pub use search::SnippetLine;
 pub use titles::{h1_of, title_of};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};

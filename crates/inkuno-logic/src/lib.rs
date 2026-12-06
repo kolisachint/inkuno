@@ -17,6 +17,7 @@ pub mod lines;
 pub mod markdown;
 pub mod merge;
 pub mod note;
+pub mod palette;
 pub mod pending;
 pub mod prefs;
 pub mod rank;
