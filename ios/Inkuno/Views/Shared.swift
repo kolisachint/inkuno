@@ -1,3 +1,4 @@
+import InkunoCore
 import SwiftUI
 
 /// The square app mark shown on onboarding (68pt).
@@ -32,16 +33,15 @@ struct InkSectionTitle: View {
 }
 
 enum InkFormat {
-    private static let relative: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter
-    }()
-
-    /// "3 days ago", "1 month ago". Empty when the date is unknown.
+    /// "today", "yesterday", "3 days ago", "a month ago", in local days (core `age_label`). Empty when the
+    /// date is unknown.
     static func age(_ date: Date?, now: Date = .now) -> String {
         guard let date else { return "" }
-        return relative.localizedString(for: date, relativeTo: now)
+        return ageLabel(
+            mtimeUnix: Int64(date.timeIntervalSince1970.rounded(.down)),
+            nowUnix: Int64(now.timeIntervalSince1970.rounded(.down)),
+            utcOffsetSeconds: Int64(TimeZone.current.secondsFromGMT(for: now))
+        )
     }
 }
 

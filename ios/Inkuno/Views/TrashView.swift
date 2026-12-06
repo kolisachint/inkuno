@@ -1,3 +1,4 @@
+import InkunoCore
 import SwiftUI
 
 /// The vault's Trash: trashed notes with Restore buttons. Restoring brings a note back to the folder it
@@ -85,11 +86,11 @@ struct TrashView: View {
         .task { reload() }
         .refreshable { reload() }
         .confirmationDialog(
-            "Delete \(confirmedItems.count) \(confirmedItems.count == 1 ? "item" : "items") for good?",
+            "Delete \(countLabel(n: UInt64(clamping: confirmedItems.count), one: "item", many: "items")) for good?",
             isPresented: $confirmEmpty,
             titleVisibility: .visible
         ) {
-            Button("Delete \(confirmedItems.count) \(confirmedItems.count == 1 ? "item" : "items") for good", role: .destructive) { emptyTrash() }
+            Button("Delete \(countLabel(n: UInt64(clamping: confirmedItems.count), one: "item", many: "items")) for good", role: .destructive) { emptyTrash() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The notes and their saved versions leave the trash. This cannot be undone.")
@@ -111,7 +112,7 @@ struct TrashView: View {
         do {
             let count = try vault.emptyTrash(confirmed: confirmedItems)
             reload()
-            notice = InkNotice("Deleted \(count) \(count == 1 ? "item" : "items")")
+            notice = InkNotice("Deleted \(countLabel(n: UInt64(clamping: count), one: "item", many: "items"))")
         } catch {
             self.error = error.localizedDescription
         }

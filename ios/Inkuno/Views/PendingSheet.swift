@@ -15,7 +15,7 @@ struct PendingPill: View {
         VStack(spacing: 0) {
             if count > 0 {
                 Button(action: onReview) {
-                    Text("\(count) change\(count == 1 ? "" : "s") · Review")
+                    Text("\(countLabel(n: UInt64(clamping: count), one: "change", many: "changes")) · Review")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(InkColor.toastInk)
                         .padding(.horizontal, 16)
@@ -58,7 +58,7 @@ struct PendingSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
-                    Text("\(entries.count) pending change\(entries.count == 1 ? "" : "s")")
+                    Text(countLabel(n: UInt64(clamping: entries.count), one: "pending change", many: "pending changes"))
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(InkColor.ink)
                     Spacer(minLength: 8)

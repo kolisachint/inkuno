@@ -528,13 +528,23 @@ pub fn default_author(env: impl Fn(&str) -> Option<String>) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// An author on one line: control characters become spaces, the ends are trimmed.
+/// An author on one line: control characters become spaces, runs of whitespace collapse to one
+/// space, the ends are trimmed. Empty stays empty (see `author_or_unknown`).
 pub fn clean_author(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>()
-        .trim()
-        .to_string()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The author a revision or a comment carries for a chosen name: the name cleaned
+/// (`clean_author`), `unknown` when nothing is left.
+pub fn author_or_unknown(name: &str) -> String {
+    Some(clean_author(name))
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// Days since 1970-01-01 to (year, month, day), in the proleptic Gregorian calendar.
@@ -924,6 +934,13 @@ mod tests {
         );
         assert_eq!(default_author(env(&[])), "unknown");
         assert_eq!(clean_author("a\tb"), "a b");
+        // Runs of whitespace collapse, as the iOS setting typed them.
+        assert_eq!(clean_author("  Ana   Kim  "), "Ana Kim");
+        assert_eq!(clean_author("a\r\nb"), "a b");
+        assert_eq!(clean_author("   "), "");
+        assert_eq!(clean_author("Sachin Kolisetty"), "Sachin Kolisetty");
+        assert_eq!(author_or_unknown(" \n "), "unknown");
+        assert_eq!(author_or_unknown("  Ana Kim "), "Ana Kim");
     }
 
     #[test]

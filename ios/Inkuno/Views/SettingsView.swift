@@ -1,3 +1,4 @@
+import InkunoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -102,11 +103,11 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.large)
         .task { trashCount = vault.trashCount() }
         .confirmationDialog(
-            "Delete \(purgeCount ?? 0) saved \((purgeCount ?? 0) == 1 ? "version" : "versions") for good?",
+            "Delete \(countLabel(n: UInt64(clamping: purgeCount ?? 0), one: "saved version", many: "saved versions")) for good?",
             isPresented: $confirmPurge,
             titleVisibility: .visible
         ) {
-            Button("Delete \(purgeCount ?? 0) \((purgeCount ?? 0) == 1 ? "version" : "versions") for good", role: .destructive) {
+            Button("Delete \(countLabel(n: UInt64(clamping: purgeCount ?? 0), one: "version", many: "versions")) for good", role: .destructive) {
                 purge()
             }
             Button("Cancel", role: .cancel) {}
@@ -147,7 +148,7 @@ struct SettingsView: View {
         do {
             let count = try vault.purgeRevisions()
             purgeCount = 0
-            notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
+            notice = "Deleted \(countLabel(n: UInt64(clamping: count), one: "version", many: "versions"))"
             error = nil
         } catch {
             self.error = error.localizedDescription
