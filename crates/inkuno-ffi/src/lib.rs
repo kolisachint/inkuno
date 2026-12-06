@@ -13,6 +13,7 @@
 
 mod changes;
 mod comments;
+mod conflicts;
 mod editing;
 mod figures;
 mod files;
@@ -21,6 +22,7 @@ mod index;
 mod lines;
 mod merging;
 mod notes;
+mod pages;
 mod search;
 mod text;
 mod titles;
@@ -28,6 +30,7 @@ mod wiki;
 
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};
+pub use conflicts::{ConflictChoice, ConflictLine};
 pub use editing::{EnterOutcome, TextEdit};
 pub use figures::{FigureError, FigureImage, FigureInk};
 pub use history::{
@@ -40,6 +43,7 @@ pub use lines::{
 };
 pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
+pub use pages::PageRoute;
 pub use search::SnippetLine;
 pub use titles::{h1_of, title_of};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};

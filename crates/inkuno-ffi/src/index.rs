@@ -12,7 +12,7 @@ use std::{
 use inkuno_logic::{
     markdown,
     note::{Note, is_template, lowered},
-    rank, recall, wiki,
+    rank, recall, routes, wiki,
 };
 
 use crate::{
@@ -129,6 +129,17 @@ impl VaultIndex {
     pub fn backlinks(&self, path: String) -> Vec<NoteRef> {
         let notes = self.lock();
         wiki::backlinks(&notes, Path::new(&path))
+            .into_iter()
+            .map(note_ref)
+            .collect()
+    }
+
+    /// The notes whose links name a file called `file_name` (an HTML page, an image), in any folder
+    /// and any case: their `[[links]]`, `[text](path)` links and images, outside code (see
+    /// `inkuno_logic::routes::file_backlinks`). By name order.
+    pub fn file_backlinks(&self, file_name: String) -> Vec<NoteRef> {
+        let notes = self.lock();
+        routes::file_backlinks(&notes, &file_name)
             .into_iter()
             .map(note_ref)
             .collect()
@@ -347,6 +358,21 @@ mod tests {
             .collect();
         assert_eq!(found, ["A", "b"]);
         assert!(index.backlinks("absent.md".into()).is_empty());
+    }
+
+    #[test]
+    fn file_backlinks_are_the_notes_linking_the_file() {
+        let index = VaultIndex::new(vec![
+            input("Notes/b.md", "see [the report](../Pages/report.html)", NOW),
+            input("A.md", "[[Report.html]]", NOW),
+            input("C.md", "report.html, only named", NOW),
+        ]);
+        let found: Vec<String> = index
+            .file_backlinks("report.html".into())
+            .into_iter()
+            .map(|n| n.path)
+            .collect();
+        assert_eq!(found, ["A.md", "Notes/b.md"]);
     }
 
     #[test]
