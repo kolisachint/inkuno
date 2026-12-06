@@ -97,18 +97,9 @@ fn location(item: &Item) -> (Option<String>, String) {
     )
 }
 
-/// How long ago a UTC minute was, as the card says it: `now`, `12 min`, `3 h`, `2 j`, then the date.
+/// How long ago a UTC minute was, as the card says it (`inkuno_logic::review::age_label`).
 fn ago(time: &str) -> String {
-    let Some(secs) = feed::seconds_since(crate::platform::revisions::now(), time) else {
-        return String::new();
-    };
-    match secs {
-        s if s < 60 => tr("now", "maintenant").to_string(),
-        s if s < 3_600 => format!("{} min", s / 60),
-        s if s < 86_400 => format!("{} h", s / 3_600),
-        s if s < 7 * 86_400 => format!("{} {}", s / 86_400, tr("d", "j")),
-        _ => time[..10].to_string(),
-    }
+    feed::age_label(crate::platform::revisions::now(), time)
 }
 
 /// The author a card shows: the name, or Unknown when there is none. None, an empty name and `unknown` in any

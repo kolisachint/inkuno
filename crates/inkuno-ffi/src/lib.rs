@@ -24,6 +24,7 @@ mod notes;
 mod search;
 mod text;
 mod titles;
+mod vault;
 mod wiki;
 
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
@@ -42,6 +43,7 @@ pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
 pub use search::SnippetLine;
 pub use titles::{h1_of, title_of};
+pub use vault::{ClassifiedEntry, EntryKind, RawDirItem};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 
 uniffi::setup_scaffolding!();

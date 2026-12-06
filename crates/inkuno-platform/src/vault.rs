@@ -16,9 +16,10 @@ use std::{
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::{revisions, scratch, sidecar};
+pub use inkuno_logic::entries::{Chunk, is_attachment, is_file_shown, is_image, is_table, natural};
 use inkuno_logic::note::{self, Note, lowered};
 pub use inkuno_logic::title::{clean_name, h1_of, title_of};
-use inkuno_logic::{lang::tr, markdown, revision, trash};
+use inkuno_logic::{lang::tr, markdown, names, revision, trash};
 
 /// The user's configuration folder, per platform.
 pub fn config_dir() -> PathBuf {
@@ -384,33 +385,6 @@ pub fn shown(path: &Path) -> String {
     }
 }
 
-/// Piece of a name for natural sort: a number compares by its value, before text.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub enum Chunk {
-    Number(u128),
-    Text(String),
-}
-
-/// "Natural" sort key, like file managers use: `Note 2` before
-/// `Note 10`, ignoring case.
-pub fn natural(name: &str) -> Vec<Chunk> {
-    let mut chunks = Vec::new();
-    let mut rest = name;
-    while let Some(first) = rest.chars().next() {
-        let digit = first.is_ascii_digit();
-        let end = rest
-            .find(|c: char| c.is_ascii_digit() != digit)
-            .unwrap_or(rest.len());
-        let (part, tail) = rest.split_at(end);
-        chunks.push(match part.parse() {
-            Ok(n) if digit => Chunk::Number(n),
-            _ => Chunk::Text(part.to_lowercase()),
-        });
-        rest = tail;
-    }
-    chunks
-}
-
 pub fn stem(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -442,42 +416,6 @@ pub fn template_dir(root: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// is neither in the graph nor in tags and links: its `{{words}}` are not links.
 pub fn in_templates(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(note::is_template)
-}
-
-/// The file is an image the app can display.
-pub fn is_image(path: &Path) -> bool {
-    let known = [
-        "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff", "avif",
-    ];
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| known.iter().any(|k| e.eq_ignore_ascii_case(k)))
-}
-
-/// Files kept in the vault without being read: they are listed in the tree, found in
-/// the palette, targeted by `[[name.pdf]]` and opened in the system's application.
-const ATTACHMENTS: [&str; 34] = [
-    "pdf", "mp4", "m4v", "mov", "mkv", "webm", "avi", "mp3", "m4a", "wav", "ogg", "opus", "flac",
-    "zip", "7z", "tar", "gz", "rar", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
-    "odp", "epub", "txt", "json", "xml", "html", "rtf", "log",
-];
-
-pub fn is_attachment(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ATTACHMENTS.iter().any(|k| e.eq_ignore_ascii_case(k)))
-}
-
-/// The file is an image, a table or an attachment: what the tree shows besides notes.
-pub fn is_file_shown(path: &Path) -> bool {
-    is_image(path) || is_table(path) || is_attachment(path)
-}
-
-/// The file is a table (CSV or TSV): listed with the notes, opened as plain text.
-pub fn is_table(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ["csv", "tsv"].iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 /// The images among the vault's files (the graph and `![[…]]` links ignore tables).
@@ -1384,11 +1322,7 @@ pub fn restore(root: &Path, path: &Path) -> io::Result<PathBuf> {
 /// Free path in `dir` for a file `name.extension`: the name is followed
 /// by a number if already taken.
 pub fn free_path(dir: &Path, name: &str, extension: &str) -> PathBuf {
-    let numbered = (1..).map(|n| match n {
-        1 => dir.join(format!("{name}.{extension}")),
-        n => dir.join(format!("{name} {n}.{extension}")),
-    });
-    numbered.into_iter().find(|p| !p.exists()).unwrap()
+    dir.join(names::free(name, Some(extension), |n| dir.join(n).exists()))
 }
 
 /// A dropped item, stored in the vault: where it is, whether it is a folder, how many files it holds.
@@ -1403,32 +1337,11 @@ pub struct Imported {
 /// A free name in `dir`: `name.ext`, then `name 2.ext`, `name 3.ext`… Nothing is ever overwritten.
 #[cfg(test)]
 fn free_name(dir: &Path, name: &std::ffi::OsStr, folder: bool) -> PathBuf {
-    let as_path = Path::new(name);
-    let (stem, ext) = match (folder, as_path.extension()) {
-        (false, Some(ext)) => (
-            as_path
-                .file_stem()
-                .unwrap_or(name)
-                .to_string_lossy()
-                .into_owned(),
-            Some(ext.to_string_lossy().into_owned()),
-        ),
-        _ => (name.to_string_lossy().into_owned(), None),
-    };
-    (1..)
-        .map(|n| {
-            let numbered = if n == 1 {
-                stem.clone()
-            } else {
-                format!("{stem} {n}")
-            };
-            dir.join(match &ext {
-                Some(ext) => format!("{numbered}.{ext}"),
-                None => numbered,
-            })
-        })
-        .find(|path| !path.exists() && path.symlink_metadata().is_err())
-        .unwrap()
+    let free = names::free_name(&name.to_string_lossy(), folder, |n| {
+        let path = dir.join(n);
+        path.exists() || path.symlink_metadata().is_ok()
+    });
+    dir.join(free)
 }
 
 /// Copies `from` to `to`: a file is first written under a hidden name then renamed, so an interrupted
@@ -1630,32 +1543,6 @@ pub fn save_quiet(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sorts_names_naturally() {
-        let mut names = vec![
-            "Note 10",
-            "note 2",
-            "Note 1",
-            "Notes",
-            "2026-10-09",
-            "2026-9-30",
-            "Note 1b",
-        ];
-        names.sort_by_cached_key(|n| natural(n));
-        assert_eq!(
-            names,
-            [
-                "2026-9-30",
-                "2026-10-09",
-                "Note 1",
-                "Note 1b",
-                "note 2",
-                "Note 10",
-                "Notes"
-            ]
-        );
-    }
 
     /// Runs a future on the current thread, which sleeps between wakeups.
     fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
