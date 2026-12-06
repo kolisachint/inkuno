@@ -113,3 +113,70 @@ pub fn dates(query: &str, today: Date) -> Vec<(&'static str, &'static str, Date)
     });
     typed().into_iter().chain(named).collect()
 }
+
+/// The day a whole word after `@` names from `today`: a day name, English or French (`tomorrow`,
+/// `lundi`, any case), or a written date as a note writes it (`2026-11-24`). A prefix the completion
+/// offers (`tom`) names no day.
+pub fn day_named(word: &str, today: Date) -> Option<Date> {
+    let lower = word.to_lowercase().replace('’', "'");
+    dates(word, today)
+        .into_iter()
+        .find(|&(en, fr, date)| match en.is_empty() {
+            true => crate::lang::date_name(date) == word,
+            false => en == lower || fr == lower,
+        })
+        .map(|(.., date)| date)
+}
+
+/// The `@` words of `line` that name a day (`day_named`): each one's range, `@` included, and its
+/// day. An `@` after a letter, a digit, `_`, `.` or `\` is part of an address, not a date.
+pub fn date_runs(line: &str, today: Date) -> Vec<(std::ops::Range<usize>, Date)> {
+    let mut out = Vec::new();
+    for (at, _) in line.match_indices('@') {
+        let before = line[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\')) {
+            continue;
+        }
+        let len = line[at + 1..]
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+            .count();
+        if len == 0 {
+            continue;
+        }
+        if let Some(date) = day_named(&line[at + 1..at + 1 + len], today) {
+            out.push((at..at + 1 + len, date));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A Tuesday.
+    const TODAY: Date = (2026, 11, 24);
+
+    #[test]
+    fn only_a_whole_day_word_names_a_day() {
+        assert_eq!(day_named("tomorrow", TODAY), Some((2026, 11, 25)));
+        assert_eq!(day_named("Monday", TODAY), Some((2026, 11, 30)));
+        assert_eq!(day_named("demain", TODAY), Some((2026, 11, 25)));
+        assert_eq!(day_named("2026-10-09", TODAY), Some((2026, 10, 9)));
+        assert_eq!(day_named("tom", TODAY), None);
+        assert_eq!(day_named("2026-02-30", TODAY), None);
+        assert_eq!(day_named("nonsense", TODAY), None);
+    }
+
+    #[test]
+    fn date_runs_skip_addresses_and_unknown_words() {
+        let line = "see @2026-11-24 and @nonsense, mail a@today.fr or x.@today \\@today, @Today!";
+        let runs: Vec<&str> = date_runs(line, TODAY)
+            .into_iter()
+            .map(|(range, _)| &line[range])
+            .collect();
+        assert_eq!(runs, ["@2026-11-24", "@Today"]);
+        assert_eq!(date_runs("@today", TODAY), [(0..6, TODAY)]);
+    }
+}
