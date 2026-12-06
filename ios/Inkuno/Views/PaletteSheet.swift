@@ -38,9 +38,8 @@ struct PaletteSheet: View {
     }
 
     private var recent: [VaultEntry] {
-        notes.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-            .prefix(6)
-            .map { $0 }
+        let mtimes = notes.map { $0.modified.map { Int64($0.timeIntervalSince1970) } }
+        return recentOrder(mtimesUnix: mtimes, limit: 6).map { notes[Int($0)] }
     }
 
     /// A note found by its text, with the line that holds the word.
@@ -67,14 +66,13 @@ struct PaletteSheet: View {
     }
 
     private var showCreateRow: Bool {
-        !needle.isEmpty && !notes.contains { $0.title.lowercased() == needle.lowercased() }
+        offersCreate(query: needle, names: notes.map(\.title))
     }
 
-    /// Images whose file name holds the query, for quick-open.
+    /// Images whose file name matches the query (core `rank_names`), best first, for quick-open.
     private var mediaHits: [VaultEntry] {
         guard !isCommandMode, !needle.isEmpty else { return [] }
-        return media.filter { $0.title.localizedStandardContains(needle) }
-            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return rankNames(query: needle, names: media.map(\.title)).map { media[Int($0)] }
     }
 
     private var commands: [PaletteCommand] {
@@ -84,7 +82,7 @@ struct PaletteSheet: View {
             hasPending: pendingCount > 0,
             hasFormatHost: onFormat != nil
         )
-            .filter { needle.isEmpty || $0.title.localizedStandardContains(needle) }
+            .filter { needle.isEmpty || commandMatches(query: needle, label: $0.title) }
     }
 
     var body: some View {
@@ -181,28 +179,33 @@ struct PaletteSheet: View {
 
     @ViewBuilder
     private var commandSection: some View {
-        let groups = Dictionary(grouping: commands, by: \.group)
-        ForEach(PaletteCommand.Group.allCases) { group in
-            if let rows = groups[group], !rows.isEmpty {
-                Section {
-                    ForEach(rows) { command in
-                        Button { run(command) } label: {
-                            // A command is not a link: ink text, with its symbol in the icon colour, as the note rows.
-                            HStack(spacing: 12) {
-                                Image(systemName: command.symbol)
-                                    .frame(width: InkMetrics.markerIconSize)
-                                    .foregroundStyle(InkColor.icon)
-                                    .accessibilityHidden(true)
-                                Text(command.title)
-                                    .font(InkType.rowTitle)
-                                    .foregroundStyle(InkColor.ink)
-                            }
-                            .frame(minHeight: InkMetrics.rowMinHeight)
+        // The core lists the commands section by section: consecutive rows share a group.
+        let groups = commands.reduce(into: [(title: String, rows: [PaletteCommand])]()) { groups, command in
+            if groups.last?.title == command.group {
+                groups[groups.count - 1].rows.append(command)
+            } else {
+                groups.append((title: command.group, rows: [command]))
+            }
+        }
+        ForEach(groups, id: \.title) { group in
+            Section {
+                ForEach(group.rows) { command in
+                    Button { run(command) } label: {
+                        // A command is not a link: ink text, with its symbol in the icon colour, as the note rows.
+                        HStack(spacing: 12) {
+                            Image(systemName: command.symbol)
+                                .frame(width: InkMetrics.markerIconSize)
+                                .foregroundStyle(InkColor.icon)
+                                .accessibilityHidden(true)
+                            Text(command.title)
+                                .font(InkType.rowTitle)
+                                .foregroundStyle(InkColor.ink)
                         }
+                        .frame(minHeight: InkMetrics.rowMinHeight)
                     }
-                } header: {
-                    InkSectionTitle(group.title)
                 }
+            } header: {
+                InkSectionTitle(group.title)
             }
         }
         if commands.isEmpty {
@@ -307,8 +310,11 @@ struct PaletteSheet: View {
     private func create() {
         do {
             guard let root = vault.vaultURL else { throw VaultError.noVault }
-            // A name cannot contain "/" or ":" on the Files side.
-            let name = String(needle.filter { $0 != "/" && $0 != ":" })
+            // Without the characters a file name refuses (core `note_file_stem`).
+            guard let name = noteFileStem(typed: needle) else {
+                error = "“\(needle)” cannot be a note name."
+                return
+            }
             let url = try vault.createNote(at: root.appendingPathComponent(name).appendingPathExtension("md"))
             onOpen(.note(url))
         } catch {
@@ -317,31 +323,9 @@ struct PaletteSheet: View {
     }
 }
 
-/// One `>` command of the palette.
+/// One `>` command of the palette: the core's row (`palette_commands`: id, section, title), with the
+/// action and SF Symbol its id stands for here.
 struct PaletteCommand: Identifiable {
-    /// The sections of the `>` commands, in the order the palette lists them.
-    enum Group: String, CaseIterable, Identifiable {
-        /// New note and Today.
-        case notes
-        /// Bold, Italic and Heading for the open note. Hidden without a format host (`hasFormatHost`).
-        case formatting
-        /// Save version and the panel tabs, for the open note.
-        case thisNote
-        /// Accept and reject all changes, Open Settings and Restore from Trash.
-        case window
-
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .notes: return "Notes"
-            case .formatting: return "Formatting"
-            case .thisNote: return "This note"
-            case .window: return "Window"
-            }
-        }
-    }
-
     enum Action {
         case today, newNote, settings, trash
         case saveVersion
@@ -352,10 +336,41 @@ struct PaletteCommand: Identifiable {
         case format(EditorFormat)
     }
 
-    var id: String { title }
-    var group: Group
+    var id: String
+    /// The title of the command's section.
+    var group: String
     var title: String
     var action: Action
+
+    /// The command for a core row; nil for an id this app does not know.
+    init?(_ info: PaletteCommandInfo) {
+        guard let action = Self.action(for: info.id) else { return nil }
+        id = info.id
+        group = info.group
+        title = info.title
+        self.action = action
+    }
+
+    /// The action a core command id names.
+    static func action(for id: String) -> Action? {
+        switch id {
+        case "today": return .today
+        case "new-note": return .newNote
+        case "settings": return .settings
+        case "trash": return .trash
+        case "save-version": return .saveVersion
+        case "accept-all": return .resolveAll(accept: true)
+        case "reject-all": return .resolveAll(accept: false)
+        case "bold": return .format(.bold)
+        case "italic": return .format(.italic)
+        case "heading": return .format(.heading)
+        case "show-outline": return .showPanel(.outline)
+        case "show-comments": return .showPanel(.comments)
+        case "show-versions": return .showPanel(.versions)
+        case "show-backlinks": return .showPanel(.backlinks)
+        default: return nil
+        }
+    }
 
     /// The SF Symbol of the row.
     var symbol: String {
@@ -382,40 +397,15 @@ struct PaletteCommand: Identifiable {
         }
     }
 
-    /// The full command list. The This-note commands (Save version, Outline/Comments/Versions/
-    /// Backlinks) appear only when a note is open; the panel ones also need a host for the sheet.
-    /// Accept/Reject all changes (Window) appear only when the open note has `hasPending` changes.
-    /// Bold, Italic and Heading (Formatting) appear only for an open note with `hasFormatHost`.
+    /// The commands the core lists for what is open (`palette_commands`): the open note's need
+    /// `currentNote`, Accept/Reject all `hasPending`, Bold/Italic/Heading `hasFormatHost`, the panel
+    /// tabs `hasPanelHost`.
     static func all(for currentNote: URL?, hasPanelHost: Bool, hasPending: Bool = false, hasFormatHost: Bool = false) -> [PaletteCommand] {
-        var list = [
-            PaletteCommand(group: .notes, title: "Today", action: .today),
-            PaletteCommand(group: .notes, title: "New note", action: .newNote),
-        ]
-        if currentNote != nil, hasPending {
-            list += [
-                PaletteCommand(group: .window, title: "Accept all changes", action: .resolveAll(accept: true)),
-                PaletteCommand(group: .window, title: "Reject all changes", action: .resolveAll(accept: false)),
-            ]
-        }
-        if currentNote != nil, hasFormatHost {
-            list += [
-                PaletteCommand(group: .formatting, title: "Bold", action: .format(.bold)),
-                PaletteCommand(group: .formatting, title: "Italic", action: .format(.italic)),
-                PaletteCommand(group: .formatting, title: "Heading", action: .format(.heading)),
-            ]
-        }
-        list += [
-            PaletteCommand(group: .window, title: "Open Settings", action: .settings),
-            PaletteCommand(group: .window, title: "Restore from Trash", action: .trash),
-        ]
-        if currentNote != nil {
-            list.append(PaletteCommand(group: .thisNote, title: "Save version", action: .saveVersion))
-            if hasPanelHost {
-                for tab in PanelTab.allCases {
-                    list.append(PaletteCommand(group: .thisNote, title: "Show \(tab.title.lowercased())", action: .showPanel(tab)))
-                }
-            }
-        }
-        return list
+        paletteCommands(
+            hasNote: currentNote != nil,
+            hasPending: hasPending,
+            hasFormatHost: hasFormatHost,
+            hasPanelHost: hasPanelHost
+        ).compactMap(PaletteCommand.init)
     }
 }
