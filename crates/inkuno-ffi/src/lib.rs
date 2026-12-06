@@ -31,6 +31,7 @@ mod search;
 mod tables;
 mod text;
 mod titles;
+mod vault;
 mod wiki;
 
 pub use blocks::{DateRun, FigureInfo, FigureInfoKind, PictureInfo};
@@ -56,6 +57,7 @@ pub use palette_cmds::PaletteCommandInfo;
 pub use search::SnippetLine;
 pub use tables::{GridPipe, GridRow, GridSpan, TableGrid};
 pub use titles::{follows_title, follows_title_at_load, h1_of, title_of};
+pub use vault::{ClassifiedEntry, EntryKind, RawDirItem};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 
 uniffi::setup_scaffolding!();

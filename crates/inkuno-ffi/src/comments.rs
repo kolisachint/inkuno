@@ -19,6 +19,9 @@ pub struct CommentInfo {
     pub inside_utf16: u64,
     /// Where the whole comment ends.
     pub end_utf16: u64,
+    /// The 0-based line the comment starts on.
+    #[uniffi(default = 0)]
+    pub line: u64,
     /// In a table: `Cell C2`, `Row Léa`, `Column Âge`, `Table`; empty elsewhere.
     pub scope: String,
     /// Who wrote the comment; `None` when unknown (`Unknown`, or the legacy form).
@@ -105,6 +108,36 @@ pub fn comment_add_by(
     .map_err(|message| CommentError::Refused { message })
 }
 
+/// The line with a comment by `author`, written at `unix_time`, after the part of the line that follows
+/// its last comment: a line that has comments takes another one on the text after them. Refused when that
+/// part is blank, or `comment_add_by` refuses the comment.
+#[uniffi::export]
+pub fn comment_on_line_tail(
+    line: String,
+    comment: String,
+    author: String,
+    unix_time: i64,
+) -> Result<String, CommentError> {
+    let after = markdown::comments(&line)
+        .into_iter()
+        .map(|(whole, ..)| whole.end)
+        .max()
+        .unwrap_or(0);
+    let passage = line[after..].to_string();
+    if passage.trim().is_empty() {
+        return Err(refused("nothing to comment on the line"));
+    }
+    comment_add_by(line, passage, comment, author, unix_time)
+}
+
+/// How long ago the comment time `time` (a UTC minute, `2026-11-24T10:02Z`) was at `now_unix`, as the
+/// desktop's comment cards say it: `now`, `12 min`, `3 h`, `2 d`, then the date. Empty when `time` is not
+/// a UTC minute.
+#[uniffi::export]
+pub fn comment_age_label(time: String, now_unix: i64) -> String {
+    inkuno_logic::review::age_label(now_unix, &time)
+}
+
 /// `text` with `reply`, by `author` at `unix_time`, added after the replies of the comment that starts at
 /// `comment_start_utf16`. See `inkuno_logic::markdown::reply_on`. The reply is refused when it is empty or
 /// no comment starts there.
@@ -177,6 +210,7 @@ fn info(text: &str, note: markdown::Note<'_>) -> CommentInfo {
         start_utf16: offset_utf16(text, note.at),
         inside_utf16: offset_utf16(text, note.inside),
         end_utf16: offset_utf16(text, note.end),
+        line: text[..note.at].matches('\n').count() as u64,
         scope: note.scope,
         author: markdown::shown_author(&note.author).map(String::from),
         time: note.time,
@@ -335,6 +369,62 @@ mod tests {
             ANA_AT,
         );
         assert_eq!(refused.unwrap_err().to_string(), "the comment is empty");
+    }
+
+    #[test]
+    fn a_comment_tells_its_line() {
+        let text = "é\n\nlait<!-- comment: a --> et<!-- comment: b -->\n";
+        let lines: Vec<u64> = all_comments(text.into()).iter().map(|c| c.line).collect();
+        assert_eq!(lines, [2, 2]);
+    }
+
+    #[test]
+    fn a_line_tail_comment_goes_after_the_last_comment() {
+        let line = "one<!-- comment: x --> two";
+        assert_eq!(
+            comment_on_line_tail(line.into(), "y".into(), "Ana".into(), ANA_AT).unwrap(),
+            "one<!-- comment: x --> two<!-- comment @Ana 2026-11-24T10:02Z: y -->"
+        );
+        assert_eq!(
+            comment_on_line_tail("plain".into(), "y".into(), "Ana".into(), ANA_AT).unwrap(),
+            "plain<!-- comment @Ana 2026-11-24T10:02Z: y -->"
+        );
+        assert!(
+            comment_on_line_tail(
+                "one<!-- comment: x -->  ".into(),
+                "y".into(),
+                "Ana".into(),
+                ANA_AT
+            )
+            .is_err()
+        );
+        assert!(comment_on_line_tail("   ".into(), "y".into(), "Ana".into(), ANA_AT).is_err());
+        assert!(comment_on_line_tail("one".into(), " ".into(), "Ana".into(), ANA_AT).is_err());
+    }
+
+    #[test]
+    fn a_line_tail_comment_spaces_its_marks_and_refuses_marked_text() {
+        let tail = |line: &str, said: &str| {
+            comment_on_line_tail(line.into(), said.into(), "Ana".into(), ANA_AT).ok()
+        };
+        assert_eq!(
+            tail("Ship it", "a --> b").as_deref(),
+            Some("Ship it<!-- comment @Ana 2026-11-24T10:02Z: a -- > b -->")
+        );
+        assert_eq!(tail("{==marked==}", "x"), None);
+        assert_eq!(
+            tail("| a |", "x | y").as_deref(),
+            Some("| a |<!-- comment @Ana 2026-11-24T10:02Z: x \\| y -->")
+        );
+    }
+
+    #[test]
+    fn a_comment_age_matches_the_desktop() {
+        assert_eq!(
+            comment_age_label("2026-11-24T10:02Z".into(), ANA_AT + 180),
+            "3 min"
+        );
+        assert_eq!(comment_age_label("09:12".into(), ANA_AT), "");
     }
 
     #[test]

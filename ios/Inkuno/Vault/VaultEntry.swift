@@ -1,4 +1,5 @@
 import Foundation
+import InkunoCore
 
 /// One row of the notes folder: a subfolder, a note, an HTML page, an image, or a file that iCloud
 /// has not downloaded yet.
@@ -12,14 +13,12 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
         case image
     }
 
-    /// The image file extensions, lowercase and without the dot.
-    static let imageExtensions: Set<String> = [
-        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg",
-    ]
+    /// The image file extensions, lowercase and without the dot (core `imageFileExtensions`).
+    static let imageExtensions: Set<String> = Set(imageFileExtensions())
 
-    /// Whether `url` names an image file.
+    /// Whether `url` names an image file (core `isImageFileName`).
     static func isImageFile(_ url: URL) -> Bool {
-        imageExtensions.contains(url.pathExtension.lowercased())
+        isImageFileName(name: url.lastPathComponent)
     }
 
     /// The real URL: the folder itself, or the `.md` / `.html` file (even for a placeholder).
@@ -30,19 +29,18 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
     /// (a placeholder image is `.image`), so every entry routes by its extension.
     let notDownloaded: Bool
     let modified: Date?
+    /// Folder name, or the note name without its extension (core `entryTitle`; an HTML page shows its
+    /// `<title>`).
+    let title: String
 
     var id: URL { url }
 
-    init(url: URL, kind: Kind, notDownloaded: Bool = false, modified: Date?) {
+    init(url: URL, kind: Kind, notDownloaded: Bool = false, modified: Date?, title: String? = nil) {
         self.url = url
         self.kind = kind
         self.notDownloaded = notDownloaded
         self.modified = modified
-    }
-
-    /// Folder name, or the note name without its extension (an HTML page shows its `<title>`).
-    var title: String {
-        kind == .folder ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+        self.title = title ?? entryTitle(fileName: url.lastPathComponent, isFolder: kind == .folder)
     }
 
     var isNote: Bool { kind != .folder }
@@ -58,23 +56,23 @@ struct VaultEntry: Identifiable, Hashable, Sendable {
     }
 
     /// The note a conflict copy belongs to: `Dir/Name (conflict DATE).md` → `Dir/Name.md`, with the
-    /// numbered form (`Name (conflict DATE) 2.md`) mapping back too. Nil when the name is no copy.
-    /// Mirrors the desktop's `conflict_path` / `free_conflict_path` (`shell/notes.rs`).
+    /// numbered form (`Name (conflict DATE) 2.md`) mapping back too. Nil when the name is no copy
+    /// (core `conflictTarget`, the desktop's conflict names).
     static func conflictTarget(ofConflictCopy url: URL) -> URL? {
-        let ext = url.pathExtension
-        let stem = url.deletingPathExtension().lastPathComponent
-        guard let open = stem.range(of: " (conflict ") else { return nil }
-        guard let close = stem.range(of: ")", range: open.upperBound..<stem.endIndex),
-              close.lowerBound > open.upperBound
-        else { return nil }
-        let base = String(stem[..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
-        guard !base.isEmpty else { return nil }
-        // A numbered copy (`Name (conflict DATE) 2.md`) maps back like the unnumbered one; anything
-        // else after the marker is a plain note that happens to share the shape.
-        let after = String(stem[close.upperBound...]).trimmingCharacters(in: .whitespaces)
-        guard after.isEmpty || Int(after) != nil else { return nil }
-        var target = url.deletingLastPathComponent().appendingPathComponent(base)
-        if !ext.isEmpty { target = target.appendingPathExtension(ext) }
-        return target
+        InkunoCore.conflictTarget(fileName: url.lastPathComponent).map {
+            url.deletingLastPathComponent().appendingPathComponent($0)
+        }
+    }
+}
+
+extension VaultEntry.Kind {
+    /// The kind of a row the core listed (`EntryKind`).
+    init(_ kind: EntryKind) {
+        switch kind {
+        case .folder: self = .folder
+        case .note: self = .note
+        case .page: self = .page
+        case .image: self = .image
+        }
     }
 }

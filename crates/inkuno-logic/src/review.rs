@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::lang::tr;
 use crate::markdown;
 use crate::pending::{Area, Entry};
 use crate::revision;
@@ -98,6 +99,21 @@ pub fn seconds_since(now: i64, time: &str) -> Option<i64> {
     Some(now - revision::unix_of(time)?)
 }
 
+/// How long ago the UTC minute `time` was at `now` (Unix seconds), as a comment card says it: `now`,
+/// `12 min`, `3 h`, `2 d`, then the date (`2026-11-24`). Empty when `time` is not a minute.
+pub fn age_label(now: i64, time: &str) -> String {
+    let Some(secs) = seconds_since(now, time) else {
+        return String::new();
+    };
+    match secs {
+        s if s < 60 => tr("now", "maintenant").to_string(),
+        s if s < 3_600 => format!("{} min", s / 60),
+        s if s < 86_400 => format!("{} h", s / 3_600),
+        s if s < 7 * 86_400 => format!("{} {}", s / 86_400, tr("d", "j")),
+        _ => time.get(..10).unwrap_or(time).to_string(),
+    }
+}
+
 /// The saved entry of the pending change `old` to `new`, from the list `entries`: its author and its
 /// `created` minute. None when no entry has these two sides.
 pub fn entry_of<'a>(entries: &'a [Entry], old: &str, new: &str) -> Option<&'a Entry> {
@@ -159,6 +175,19 @@ mod tests {
         let now = 1_000_000_000;
         assert_eq!(seconds_since(now, "2001-09-09T01:46Z"), Some(40));
         assert_eq!(seconds_since(now, "not a time"), None);
+    }
+
+    #[test]
+    fn a_comment_age_is_told_in_the_largest_unit_then_by_its_date() {
+        // 2001-09-09T01:46Z is 999_999_960.
+        let at = |secs: i64| age_label(999_999_960 + secs, "2001-09-09T01:46Z");
+        assert_eq!(at(-120), "now");
+        assert_eq!(at(59), "now");
+        assert_eq!(at(12 * 60), "12 min");
+        assert_eq!(at(3 * 3_600 + 5), "3 h");
+        assert_eq!(at(2 * 86_400), "2 d");
+        assert_eq!(at(7 * 86_400), "2001-09-09");
+        assert_eq!(age_label(0, "09:12"), "");
     }
 
     #[test]

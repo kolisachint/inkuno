@@ -147,16 +147,12 @@ pub fn list() -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir()) else {
         return Vec::new();
     };
-    let mut stems: Vec<String> = entries
+    let names = entries
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "md"))
-        .filter_map(|path| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    scratch::newest_first(&mut stems);
-    stems
+        .map(|entry| entry.file_name().to_string_lossy().into_owned());
+    scratch::note_names(names)
         .into_iter()
-        .map(|stem| dir().join(format!("{stem}.md")))
+        .map(|name| dir().join(name))
         .collect()
 }
 

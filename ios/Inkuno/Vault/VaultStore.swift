@@ -323,9 +323,7 @@ final class VaultStore {
     /// lists recount after the leave that dropped it (the pop's navigation update can run before the drop).
     @discardableResult
     func discardBlankNote(at url: URL) -> Bool {
-        guard let text = try? readNote(at: url),
-              text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return false }
+        guard let text = try? readNote(at: url), scratchIsBlank(text: text) else { return false }
         do {
             try coordinateWrite(url) { try FileManager.default.removeItem(at: $0) }
         } catch {
@@ -336,16 +334,11 @@ final class VaultStore {
         return true
     }
 
-    /// `Untitled.md`, `Untitled 2.md`, … in `folder`: the first name not taken.
+    /// `Untitled.md`, `Untitled 2.md`, … in `folder`: the first name not taken (core `untitledNoteName`; an
+    /// iCloud placeholder takes its file's name).
     func newNoteURL(in folder: URL) -> URL {
-        var candidate = folder.appendingPathComponent("Untitled.md")
-        var index = 2
-        while FileManager.default.fileExists(atPath: candidate.path)
-            || FileManager.default.fileExists(atPath: Self.placeholderURL(for: candidate).path) {
-            candidate = folder.appendingPathComponent("Untitled \(index).md")
-            index += 1
-        }
-        return candidate
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return folder.appendingPathComponent(untitledNoteName(taken: taken))
     }
 
     /// Opens today's daily note in the vault root, creating it empty if needed.
@@ -362,7 +355,7 @@ final class VaultStore {
 
     /// The iCloud placeholder that stands in for `url` while it is not downloaded: `folder/.Name.md.icloud`.
     static func placeholderURL(for url: URL) -> URL {
-        url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        url.deletingLastPathComponent().appendingPathComponent(icloudPlaceholderName(name: url.lastPathComponent))
     }
 
     /// Creates an empty note at `url` unless a file is already there. Returns `url` either way.
@@ -415,71 +408,36 @@ final class VaultStore {
         .ubiquitousItemDownloadingStatusKey,
     ]
 
+    /// The rows of `folder`: the core sorts them and decides what lists (`classifyAndSortEntries`: hidden items
+    /// left out, iCloud placeholders read as their real file, folders first then natural order); only the
+    /// attributes are read here.
     private static func scan(_ folder: URL) throws -> [VaultEntry] {
         let items = try FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: scanKeys, options: []
         )
-        var folders: [VaultEntry] = []
-        var notes: [VaultEntry] = []
-        for item in items {
+        var urls: [String: URL] = [:]
+        let raw = items.map { item -> RawDirItem in
             let name = item.lastPathComponent
-            if let realName = placeholderRealName(name) {
-                // An iCloud placeholder for a note, page or image: `.Name.md.icloud` stands for `Name.md`.
-                // It keeps its real kind and routes by its extension; only the download is missing.
-                let lowered = realName.lowercased()
-                let kind: VaultEntry.Kind?
-                if lowered.hasSuffix(".md") {
-                    kind = .note
-                } else if lowered.hasSuffix(".html") || lowered.hasSuffix(".htm") {
-                    kind = .page
-                } else if VaultEntry.imageExtensions.contains(where: { lowered.hasSuffix("." + $0) }) {
-                    kind = .image
-                } else {
-                    kind = nil
-                }
-                guard let kind else { continue }
-                let real = folder.appendingPathComponent(realName)
-                let modified = try? item.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                notes.append(VaultEntry(url: real, kind: kind, notDownloaded: true, modified: modified))
-                continue
-            }
-            if name.hasPrefix(".") { continue }
-            let values = try item.resourceValues(forKeys: Set(scanKeys))
-            if values.isDirectory == true {
-                folders.append(VaultEntry(url: item, kind: .folder, modified: values.contentModificationDate))
-            } else {
-                // Notes, HTML pages and images list; other files are ignored. A page is named by its
-                // `<title>` (see `HTMLTitle`), a conflict copy shows a warning dot (see `TreeView`).
-                let ext = item.pathExtension.lowercased()
-                let kind: VaultEntry.Kind?
-                if ext == "md" {
-                    kind = .note
-                } else if ext == "html" || ext == "htm" {
-                    kind = .page
-                } else if VaultEntry.imageExtensions.contains(ext) {
-                    kind = .image
-                } else {
-                    kind = nil
-                }
-                guard let kind else { continue }
-                let notDownloaded = values.isUbiquitousItem == true
-                    && values.ubiquitousItemDownloadingStatus == .notDownloaded
-                notes.append(VaultEntry(
-                    url: item,
-                    kind: kind,
-                    notDownloaded: notDownloaded,
-                    modified: values.contentModificationDate
-                ))
-            }
+            urls[name] = item
+            let values = try? item.resourceValues(forKeys: Set(scanKeys))
+            return RawDirItem(
+                name: name,
+                isDir: values?.isDirectory == true,
+                notDownloaded: values?.isUbiquitousItem == true
+                    && values?.ubiquitousItemDownloadingStatus == .notDownloaded,
+                mtimeUnix: values?.contentModificationDate.map { Int64($0.timeIntervalSince1970) }
+            )
         }
-        folders.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        notes.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        return folders + notes
-    }
-
-    /// `.Name.md.icloud` → `Name.md`; any other name → nil.
-    private static func placeholderRealName(_ name: String) -> String? {
-        guard name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > ".icloud".count + 1 else { return nil }
-        return String(name.dropFirst().dropLast(".icloud".count))
+        return classifyAndSortEntries(items: raw).map { entry -> VaultEntry in
+            // A listed item keeps the URL the folder gave it; a placeholder's row is its real file.
+            let url = urls[entry.realName] ?? folder.appendingPathComponent(entry.realName)
+            return VaultEntry(
+                url: url,
+                kind: VaultEntry.Kind(entry.kind),
+                notDownloaded: entry.notDownloaded,
+                modified: entry.mtimeUnix.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                title: entry.title
+            )
+        }
     }
 }
