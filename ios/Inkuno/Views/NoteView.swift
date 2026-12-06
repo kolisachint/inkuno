@@ -359,7 +359,7 @@ struct NoteView: View {
         relinkFollowingTitle()
         if isScratch {
             ScratchStore.discardIfBlank(file)
-        } else if createdHere, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if createdHere, InkunoCore.scratchIsBlank(text: text) {
             vault.discardBlankNote(at: file)
         }
     }
@@ -472,11 +472,17 @@ struct NoteView: View {
             }
             showNote(noteURL, anchor: target.anchor)
         case .note:
-            let isFromRoot = link.target.hasPrefix("/")
-            let folder = isFromRoot ? vault.vaultURL : file.deletingLastPathComponent()
-            let path = isFromRoot ? String(link.target.dropFirst()) : link.target
+            // The core resolves the path from this note's folder, or the vault for a leading "/"
+            // (`resolve_note_link`): `..` stays inside the vault and `.md` is added when missing.
             let anchor = link.anchor.map { InkunoCore.LinkAnchor.heading(title: $0) } ?? .whole
-            guard let noteURL = folder?.appendingPathComponent(path) else { return }
+            // A note outside the vault (a scratch note) links from the vault's root, as the desktop's unsaved note.
+            let from = vault.relativePath(of: file) ?? "New.md"
+            guard let found = InkunoCore.resolveNoteLink(notePath: from, target: link.target),
+                  let noteURL = vault.noteURL(path: found)
+            else {
+                flash("No note at “\(link.target)”.")
+                return
+            }
             showNote(noteURL, anchor: anchor)
         case .tag:
             showPalette(query: "#" + link.target)
@@ -510,12 +516,8 @@ struct NoteView: View {
             flash("No note at “\(noteURL.lastPathComponent)”.")
             return
         }
-        var line: Int?
-        if let content = try? vault.readNote(at: noteURL),
-           let offset = InkunoCore.linkPosition(text: content, anchor: anchor) {
-            line = content.utf16.prefix(Int(offset)).filter { $0 == 10 }.count
-        }
-        openLinked(noteURL, line)
+        let line = (try? vault.readNote(at: noteURL)).flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
+        openLinked(noteURL, line.map { Int($0) })
     }
 
     /// Opens the palette with `query`, for a tag or a name that no note answers.
