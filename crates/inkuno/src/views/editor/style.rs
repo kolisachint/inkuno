@@ -181,6 +181,7 @@ impl Editor {
     }
 
     /// The signs of style `flag` around `part` (text bytes), if it is wholly inside a span of that style.
+    #[cfg(test)]
     pub(super) fn cut(
         &self,
         part: &Range<usize>,
