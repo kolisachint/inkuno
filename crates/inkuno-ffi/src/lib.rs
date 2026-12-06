@@ -30,7 +30,7 @@ mod wiki;
 
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};
-pub use conflicts::{ConflictChoice, ConflictLine};
+pub use conflicts::{ConflictLine, MergeChoice};
 pub use editing::{EnterOutcome, TextEdit};
 pub use figures::{FigureError, FigureImage, FigureInk};
 pub use history::{
