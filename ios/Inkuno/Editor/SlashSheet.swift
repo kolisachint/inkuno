@@ -37,29 +37,20 @@ enum SlashItem: CaseIterable, Identifiable {
         }
     }
 
-    /// The Markdown inserted at the caret line.
-    var markdown: String {
+    /// The id of the block in the core's table (`InkunoCore.slashBlocks()`), which writes its Markdown and places
+    /// the caret. `heading` is the level-2 heading the iPhone has always inserted.
+    var blockId: String {
         switch self {
-        case .heading: return "## "
-        case .bullet: return "- "
-        case .numbered: return "1. "
-        case .task: return "- [ ] "
-        case .quote: return "> "
-        case .code: return "```\n\n```"
-        case .table: return "| Column | Column |\n| --- | --- |\n|  |  |"
-        case .math: return "$$\n\n$$"
-        case .mermaid: return "```mermaid\n\n```"
-        case .divider: return "---"
-        }
-    }
-
-    /// The caret position inside `markdown`, in UTF-16 units: on the empty line of the block, else the end.
-    var caretOffset: Int {
-        switch self {
-        case .code: return 4
-        case .math: return 3
-        case .mermaid: return 11
-        default: return markdown.utf16.count
+        case .heading: return "h2"
+        case .bullet: return "list"
+        case .numbered: return "num"
+        case .task: return "todo"
+        case .quote: return "quote"
+        case .code: return "code"
+        case .table: return "table"
+        case .math: return "math"
+        case .mermaid: return "mermaid"
+        case .divider: return "rule"
         }
     }
 }
