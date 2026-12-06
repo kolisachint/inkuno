@@ -2,6 +2,7 @@
 
 mod comments;
 mod dates;
+mod figures;
 mod front;
 mod lists;
 mod pictures;
@@ -10,6 +11,7 @@ mod tables;
 
 pub use comments::*;
 pub use dates::*;
+pub use figures::*;
 pub use front::*;
 pub use lists::*;
 pub use pictures::*;

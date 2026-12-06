@@ -6,95 +6,27 @@ import XCTest
 // InkunoCore exports its own LineLayout for the bindings; the tests below mean the editor's.
 typealias LineLayout = Inkuno.LineLayout
 
+// The detection rules (fences, `$$` blocks, pandoc's inline rule, code spans) are tested in Rust
+// (`inkuno-logic` markdown/figures.rs, `inkuno-ffi` blocks.rs). These check the adapter's mapping.
 final class FigureBlockTests: XCTestCase {
-    private let provider = CoreMarkdownProvider()
-
-    private func layouts(_ text: String) -> [LineLayout] {
-        provider.documentLayout(text)
+    func testMapsKindsLinesAndRanges() {
+        let text = "# T\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nEuler's $e^{i\\pi}+1=0$ here.\n\n$$\nx\n$$\n"
+        let found = FigureBlock.detect(text: text)
+        XCTAssertEqual(found.map(\.kind), [.mermaid, .mathInline, .mathDisplay])
+        XCTAssertEqual(found[0].source, "flowchart LR\n  A --> B")
+        XCTAssertEqual(found[0].lines, 2...5)
+        XCTAssertEqual((text as NSString).substring(with: found[0].range), "```mermaid\nflowchart LR\n  A --> B\n```")
+        XCTAssertEqual(found[1].lines, 7...7)
+        XCTAssertEqual((text as NSString).substring(with: found[1].range), "$e^{i\\pi}+1=0$")
+        XCTAssertEqual(found[2].source, "x")
+        XCTAssertEqual(found[2].lines, 9...11)
     }
 
-    func testFindsMermaidBlock() {
-        let text = "# T\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\ndone\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        let figure = found[0]
-        XCTAssertEqual(figure.kind, .mermaid)
-        XCTAssertEqual(figure.source, "flowchart LR\n  A --> B")
-        XCTAssertEqual(figure.lines, 2...5)
-    }
-
-    func testMermaidInfoIsCaseInsensitiveAndIgnoresOtherFences() {
-        let text = "```Mermaid\nA\n```\n\n```rust\nlet x = 1;\n```\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].kind, .mermaid)
-        XCTAssertEqual(found[0].source, "A")
-    }
-
-    func testUnclosedFenceIsNoFigure() {
-        let text = "```mermaid\nA --> B\n"
-        XCTAssertTrue(FigureBlock.detect(layouts: layouts(text), text: text).isEmpty)
-    }
-
-    func testFindsSingleLineDisplayMath() {
-        let text = "before\n\n$$\\int_0^1 x^2$$\n\nafter\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].kind, .mathDisplay)
-        XCTAssertEqual(found[0].source, "\\int_0^1 x^2")
-        XCTAssertEqual(found[0].lines, 2...2)
-    }
-
-    func testFindsMultilineDisplayMath() {
-        let text = "$$\n\\frac{1}{2}\n$$\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].kind, .mathDisplay)
-        XCTAssertEqual(found[0].source, "\n\\frac{1}{2}")
-        XCTAssertEqual(found[0].lines, 0...2)
-    }
-
-    func testUnclosedDisplayMathIsNoFigure() {
-        XCTAssertTrue(FigureBlock.detect(layouts: layouts("$$\nx\n"), text: "$$\nx\n").isEmpty)
-    }
-
-    func testNoMathInsideCodeBlocks() {
-        // `$$x$$` in a plain fence is source, not math; in a mermaid fence it is the diagram's source.
-        let text = "```\n$$x$$\n```\n\n```mermaid\n$$x$$\n```\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].kind, .mermaid)
-        XCTAssertEqual(found[0].source, "$$x$$")
-    }
-
-    func testFindsInlineMath() {
-        let text = "Euler's $e^{i\\pi}+1=0$ sits here.\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].kind, .mathInline)
-        XCTAssertEqual(found[0].source, "e^{i\\pi}+1=0")
-        let run = (text as NSString).substring(with: found[0].range)
-        XCTAssertEqual(run, "$e^{i\\pi}+1=0$")
-    }
-
-    func testInlineMathSkipsCodeSpansAndDoubleDollars() {
-        let text = "`$x$` and $$y$$ and $ $ and $z$.\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.map(\.source), ["z"])
-    }
-
-    func testInvalidInlineStaysDetectableForTheCacheToRefuse() {
-        // Detection finds the run; the render decides it is unreadable, and the line keeps its source.
-        let text = "$\\unknowncommand$\n"
-        let found = FigureBlock.detect(layouts: layouts(text), text: text)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].source, "\\unknowncommand")
-    }
-
-    func testRangesAreOrdered() {
-        let text = "$a$\n\n```mermaid\nB\n```\n\n$$c$$\n"
-        let ranges = FigureBlock.detect(layouts: layouts(text), text: text).map(\.range.location)
-        XCTAssertEqual(ranges, ranges.sorted())
+    func testTheLayoutsCallFindsTheSameFigures() {
+        let text = "$a$ and `$b$`\n"
+        let layouts = CoreMarkdownProvider().documentLayout(text)
+        XCTAssertEqual(FigureBlock.detect(layouts: layouts, text: text), FigureBlock.detect(text: text))
+        XCTAssertEqual(FigureBlock.detect(text: text).map(\.source), ["a"])
     }
 }
 

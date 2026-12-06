@@ -11,6 +11,7 @@
 //! (`history`), the paths and trash names (`files`), the links (`wiki`), the comments (`comments`), the note's name from its text (`titles`),
 //! the merge of an outside change (`merging`), and the vault index with its search (`index`).
 
+mod blocks;
 mod changes;
 mod commands;
 mod comments;
@@ -32,6 +33,7 @@ mod text;
 mod titles;
 mod wiki;
 
+pub use blocks::{DateRun, FigureInfo, FigureInfoKind, PictureInfo};
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
 pub use commands::{BlockTurn, EditSpan, InlineStyle, SlashBlock, TaskBox};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};

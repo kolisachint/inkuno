@@ -4,15 +4,12 @@ import XCTest
 
 private let testFolder = URL(fileURLWithPath: "/tmp/inkuno-image-tests", isDirectory: true)
 
+// The detection and path rules (forms, code, tables, formulas, percent-decoding, `..`) are tested in Rust
+// (`inkuno-logic` markdown/figures.rs, `inkuno-ffi` blocks.rs). These check the adapter and the URLs it builds.
 final class EmbeddedImageDetectionTests: XCTestCase {
-    private let provider = CoreMarkdownProvider()
-
-    private func layouts(_ text: String) -> [LineLayout] {
-        provider.documentLayout(text)
-    }
-
     private func detect(_ text: String) -> [EmbeddedImage] {
-        let layouts = layouts(text)
+        let provider = CoreMarkdownProvider()
+        let layouts = provider.documentLayout(text)
         let figures = FigureBlock.detect(layouts: layouts, text: text)
         return EmbeddedImage.detect(layouts: layouts, text: text, figures: figures, lineImages: provider.lineImages)
     }
@@ -24,14 +21,10 @@ final class EmbeddedImageDetectionTests: XCTestCase {
         XCTAssertEqual(image.line, 0)
         XCTAssertEqual(image.alt, "A chart")
         XCTAssertEqual(image.src, "media/chart.png")
+        XCTAssertEqual(image.caption, "A chart")
         XCTAssertFalse(image.isRemote)
         let run = ("see ![A chart](media/chart.png) here\n" as NSString).substring(with: image.range)
         XCTAssertEqual(run, "![A chart](media/chart.png)")
-    }
-
-    func testIgnoresCodeSpansAndCodeBlocks() {
-        let found = detect("`![a](b.png)`\n\n```\n![c](d.png)\n```\n")
-        XCTAssertTrue(found.isEmpty)
     }
 
     func testRemoteIsNeverResolved() {
@@ -39,7 +32,7 @@ final class EmbeddedImageDetectionTests: XCTestCase {
         XCTAssertEqual(found.count, 1)
         XCTAssertTrue(found[0].isRemote)
         XCTAssertNil(found[0].resolvedURL(noteDirectory: testFolder, vaultRoot: testFolder))
-        XCTAssertEqual(found[0].caption(noteDirectory: testFolder, vaultRoot: nil), "Upstream")
+        XCTAssertEqual(found[0].caption, "Upstream")
     }
 
     func testResolvesRelativePathsAgainstTheNotesFolder() {
@@ -48,15 +41,25 @@ final class EmbeddedImageDetectionTests: XCTestCase {
             found[0].resolvedURL(noteDirectory: testFolder, vaultRoot: nil),
             testFolder.appendingPathComponent("media/chart.png")
         )
+        // In a vault: relative to the note's folder, a leading `/` from the root.
+        let notes = testFolder.appendingPathComponent("notes", isDirectory: true)
+        XCTAssertEqual(
+            found[0].resolvedURL(noteDirectory: notes, vaultRoot: testFolder),
+            testFolder.appendingPathComponent("notes/media/chart.png")
+        )
+        let rooted = EmbeddedImage.detect(text: "![](/media/a%20b.png)\n", notePath: "notes/plan.md")
+        XCTAssertEqual(rooted[0].vaultPath, "media/a b.png")
+        XCTAssertEqual(
+            rooted[0].resolvedURL(noteDirectory: notes, vaultRoot: testFolder),
+            testFolder.appendingPathComponent("media/a b.png")
+        )
         XCTAssertTrue(detect("plain text\n").isEmpty)
     }
 
     func testFallsBackToTheFileNameForABlankAlt() {
         let found = detect("![](media/chart.png)\n")
         XCTAssertEqual(found[0].alt, "")
-        XCTAssertEqual(
-            found[0].caption(noteDirectory: testFolder, vaultRoot: nil), "chart.png"
-        )
+        XCTAssertEqual(found[0].caption, "chart.png")
     }
 }
 
