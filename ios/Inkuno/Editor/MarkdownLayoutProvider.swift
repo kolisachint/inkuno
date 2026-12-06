@@ -34,6 +34,18 @@ struct LineLayout: Equatable {
     var inCodeBlock = false
     /// The info string of the block a code line is in ("rust"), empty otherwise. Picks the colouring.
     var codeLang = ""
+    /// The lines of the fenced code block the line is in, its fences included; nil when it is in none.
+    var codeBlock: ClosedRange<Int>?
+    /// The lines of the table block the line is in (the run of table lines around it); nil off a table.
+    var tableBlock: ClosedRange<Int>?
+    /// The kind of the callout the line belongs to ("note", "warning"…): the nearest `> [!TYPE]` line at or
+    /// above it in its run of quote lines. Nil off a callout.
+    var callout: String?
+    /// On a callout's opening line, its `[!TYPE]` marker, relative to the line start. Nil on the other lines.
+    var calloutMarker: Range<Int>?
+    /// The block marker hidden off the live line, relative to the line start: a list item keeps its
+    /// indentation, so the nesting shows, and an ordered item its number (empty then).
+    var hiddenMarker: Range<Int> = 0..<0
 }
 
 /// Bits of a `StyleRun`. The editor's own bits: `CoreMarkdownProvider` maps the core's bits onto them.
@@ -114,17 +126,12 @@ extension Array where Element == LineLayout {
 }
 
 extension Array where Element == LineLayout {
-    /// The fenced code blocks of the text, as the ranges of their lines with both fences, in order. `inCodeBlock`
-    /// marks every line of a block, the fences too: a fence that opens a block closes at the next fence line.
+    /// The fenced code blocks of the text, as the ranges of their lines with both fences, in order.
     var codeBlocks: [ClosedRange<Int>] {
         var blocks: [ClosedRange<Int>] = []
-        var open: Int?
-        for (index, line) in enumerated() where line.inCodeBlock && line.kind == .fence {
-            if let start = open {
-                blocks.append(start...index)
-                open = nil
-            } else {
-                open = index
+        for line in self {
+            if let block = line.codeBlock, block != blocks.last {
+                blocks.append(block)
             }
         }
         return blocks
@@ -132,21 +139,11 @@ extension Array where Element == LineLayout {
 
     /// The fenced code block that holds line `index`, its fences included; nil when the line is in none.
     func codeBlock(containing index: Int) -> ClosedRange<Int>? {
-        codeBlocks.first { $0.contains(index) }
+        indices.contains(index) ? self[index].codeBlock : nil
     }
-}
 
-extension Array where Element == LineLayout {
     /// The lines of the table block that holds line `index` (a table line): the run of table lines around it.
     func tableBlock(containing index: Int) -> ClosedRange<Int> {
-        var low = index
-        var high = index
-        while low > 0, self[low - 1].kind == .table {
-            low -= 1
-        }
-        while high < count - 1, self[high + 1].kind == .table {
-            high += 1
-        }
-        return low...high
+        self[index].tableBlock ?? index...index
     }
 }

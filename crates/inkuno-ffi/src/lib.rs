@@ -25,6 +25,7 @@ mod notes;
 mod palette;
 mod pages;
 mod search;
+mod tables;
 mod text;
 mod titles;
 mod wiki;
@@ -39,14 +40,15 @@ pub use history::{
 };
 pub use index::{NoteInput, NoteRef, RecalledNote, SearchHit, SearchKind, VaultIndex};
 pub use lines::{
-    CalloutInfo, DocumentLayout, HeadingInfo, LineInfo, LineKind, LineLayout, LinkInfo, LinkKind,
-    NoteIndex, StyleBits, StyleRun,
+    CalloutInfo, DocumentLayout, HeadingInfo, LineInfo, LineKind, LineLayout, LineSpan, LinkInfo,
+    LinkKind, NoteIndex, StyleBits, StyleRun,
 };
 pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
 pub use palette::Palette;
 pub use pages::PageRoute;
 pub use search::SnippetLine;
+pub use tables::{GridPipe, GridRow, GridSpan, TableGrid};
 pub use titles::{h1_of, title_of};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 

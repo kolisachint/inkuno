@@ -63,6 +63,32 @@ pub struct LineLayout {
     /// The line is in a fenced code block, its opening and closing fences included. A fence that
     /// is never closed opens no block.
     pub in_code_block: bool,
+    /// The info string of the opening fence of the code block the line is in, lowercased (`rust`);
+    /// empty outside a block. Picks the colouring (`code_style_runs`).
+    pub code_lang: String,
+    /// The lines of the code block the line is in, its fences included.
+    pub code_block: Option<LineSpan>,
+    /// The lines of the table block the line is in: the run of table lines around it.
+    pub table_block: Option<LineSpan>,
+    /// The kind of the callout the line belongs to (`note`, `warning`…): the nearest `> [!TYPE]`
+    /// line at or above it in its run of quote lines. `None` off a callout.
+    pub callout: Option<String>,
+    /// On a callout's opening line, its `[!TYPE]` marker, in UTF-16 over the line; 0 and 0 on
+    /// every other line.
+    pub callout_marker_start_utf16: u64,
+    pub callout_marker_len_utf16: u64,
+    /// The block marker hidden off the live line, in UTF-16 over the line: the whole marker of a
+    /// heading, a quote or a fence; the marker of a bullet or a task without its indentation, so
+    /// the nesting shows. Empty (0 and 0) for the other kinds: an ordered item keeps its number.
+    pub hidden_marker_start_utf16: u64,
+    pub hidden_marker_len_utf16: u64,
+}
+
+/// A run of lines, by the 0-based indices of its first and last line.
+#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineSpan {
+    pub first: u64,
+    pub last: u64,
 }
 
 /// The lines of a note, in order.
@@ -178,14 +204,19 @@ pub fn classify_line(line: String, in_code: bool) -> LineInfo {
     }
 }
 
-/// Every line of `text` with its kind, marker, and whether it is code. Fenced blocks are read
-/// as `inkuno_logic::markdown::blocks` reads them; one pass, linear in the size of the text.
+/// Every line of `text` with its kind, marker, and the blocks it is in (code, table, callout).
+/// Fenced blocks are read as `inkuno_logic::markdown::blocks` reads them; linear in the size of the
+/// text.
 #[uniffi::export]
 pub fn document_layout(text: String) -> DocumentLayout {
     let blocks = md::blocks(&text);
     let meta = md::front_matter(&text);
     let mut lines = Vec::new();
-    let (mut at, mut start_utf16) = (0usize, 0u64);
+    // The code block of each line, by its index in `blocks`.
+    let mut in_block: Vec<Option<usize>> = Vec::new();
+    let (mut at, mut start_utf16, mut next_block) = (0usize, 0u64, 0usize);
+    let mut lang = String::new();
+    let mut callout: Option<String> = None;
     for line in text.split('\n') {
         let open = md::open_at(&blocks, at);
         let (kind, marker) = if at < meta {
@@ -197,7 +228,35 @@ pub fn document_layout(text: String) -> DocumentLayout {
             Kind::Heading(level) => level,
             _ => 0,
         };
+        // The blocks come in order: the one the line may be in is the first not closed before it.
+        while blocks.get(next_block).is_some_and(|b| b.close < at) {
+            next_block += 1;
+        }
+        let block = blocks
+            .get(next_block)
+            .filter(|b| b.open <= at && at <= b.close)
+            .map(|_| next_block);
+        if block.is_some() && blocks[next_block].open == at {
+            lang = md::fence_of(line).map_or_else(String::new, |(_, info)| info.to_lowercase());
+        }
+        in_block.push(block);
+        // A callout runs from its `> [!TYPE]` line to the end of its run of quote lines.
+        let mut marker_at = (0, 0);
+        if kind == Kind::Quote {
+            if let Some(info) = callout_of(line) {
+                marker_at = (info.start_utf16, info.len_utf16);
+                callout = Some(info.kind);
+            }
+        } else {
+            callout = None;
+        }
+        let hidden = match kind {
+            Kind::Heading(_) | Kind::Quote | Kind::Fence => 0..marker,
+            Kind::Bullet | Kind::Task(_) => md::indent_len(line).min(marker)..marker,
+            _ => 0..0,
+        };
         let len_utf16 = utf16_len(line);
+        let hidden_start = offset_utf16(line, hidden.start);
         lines.push(LineLayout {
             start_utf16,
             len_utf16,
@@ -205,9 +264,45 @@ pub fn document_layout(text: String) -> DocumentLayout {
             heading_level,
             marker_len_utf16: offset_utf16(line, marker),
             in_code_block: open.is_some() || kind == Kind::Fence,
+            code_lang: if block.is_some() {
+                lang.clone()
+            } else {
+                String::new()
+            },
+            code_block: None,
+            table_block: None,
+            callout: callout.clone(),
+            callout_marker_start_utf16: marker_at.0,
+            callout_marker_len_utf16: marker_at.1,
+            hidden_marker_start_utf16: hidden_start,
+            hidden_marker_len_utf16: offset_utf16(line, hidden.end) - hidden_start,
         });
         at += line.len() + 1;
         start_utf16 += len_utf16 + 1;
+    }
+    // The spans of the code blocks and the table blocks, once every line is known.
+    let mut first = 0;
+    while first < lines.len() {
+        let mut last = first;
+        let same = |i: usize, lines: &[LineLayout]| match in_block[first] {
+            Some(b) => in_block[i] == Some(b),
+            None => lines[first].kind == LineKind::Table && lines[i].kind == LineKind::Table,
+        };
+        while last + 1 < lines.len() && same(last + 1, &lines) {
+            last += 1;
+        }
+        let span = LineSpan {
+            first: first as u64,
+            last: last as u64,
+        };
+        for line in &mut lines[first..=last] {
+            if in_block[first].is_some() {
+                line.code_block = Some(span);
+            } else if line.kind == LineKind::Table {
+                line.table_block = Some(span);
+            }
+        }
+        first = last + 1;
     }
     DocumentLayout { lines }
 }
@@ -317,7 +412,11 @@ pub struct CalloutInfo {
 /// `None` for a quote without a marker, or for an empty `[!]` marker.
 #[uniffi::export]
 pub fn line_callout(line: String) -> Option<CalloutInfo> {
-    let range = md::callout(&line)?;
+    callout_of(&line)
+}
+
+fn callout_of(line: &str) -> Option<CalloutInfo> {
+    let range = md::callout(line)?;
     let marker = &line[range.clone()];
     // The marker is `[!` + TYPE + `]`: the TYPE sits between the first two and the last byte.
     let kind = marker[2..marker.len() - 1].to_lowercase();
@@ -325,7 +424,7 @@ pub fn line_callout(line: String) -> Option<CalloutInfo> {
         return None;
     }
     Some(CalloutInfo {
-        start_utf16: offset_utf16(&line, range.start),
+        start_utf16: offset_utf16(line, range.start),
         len_utf16: utf16_len(marker),
         kind,
     })
@@ -456,6 +555,91 @@ mod tests {
         assert_eq!(layout[0].kind, LineKind::Fence);
         assert_eq!(layout[1].kind, LineKind::Heading { level: 1 });
         assert!(!layout[1].in_code_block);
+    }
+
+    #[test]
+    fn code_lines_carry_the_language_of_their_opening_fence() {
+        let text = "```Rust title\nlet x = 1;\n```\n~~~\nplain\n~~~\nafter";
+        let langs: Vec<String> = document_layout(text.into())
+            .lines
+            .into_iter()
+            .map(|l| l.code_lang)
+            .collect();
+        assert_eq!(
+            langs,
+            ["rust title", "rust title", "rust title", "", "", "", ""]
+        );
+        // An unclosed fence opens no block, so no language.
+        let layout = document_layout("```rust\nx".into()).lines;
+        assert!(layout.iter().all(|l| l.code_lang.is_empty()));
+    }
+
+    #[test]
+    fn code_blocks_are_the_spans_of_their_lines_with_fences() {
+        let layout = document_layout("```\na\n```\n```\nb\n```\ntext".into()).lines;
+        let span = |first, last| Some(LineSpan { first, last });
+        let blocks: Vec<Option<LineSpan>> = layout.iter().map(|l| l.code_block).collect();
+        assert_eq!(
+            blocks,
+            [
+                span(0, 2),
+                span(0, 2),
+                span(0, 2),
+                span(3, 5),
+                span(3, 5),
+                span(3, 5),
+                None
+            ]
+        );
+        // A lone fence opens nothing.
+        assert_eq!(document_layout("```\nx".into()).lines[0].code_block, None);
+    }
+
+    #[test]
+    fn table_blocks_are_runs_of_table_lines() {
+        let layout = document_layout("| a |\n| - |\n\n| b |\ntext".into()).lines;
+        let span = |first, last| Some(LineSpan { first, last });
+        let blocks: Vec<Option<LineSpan>> = layout.iter().map(|l| l.table_block).collect();
+        assert_eq!(blocks, [span(0, 1), span(0, 1), None, span(3, 3), None]);
+    }
+
+    #[test]
+    fn a_callout_runs_from_its_marker_to_the_end_of_its_quote() {
+        let text = "> [!NOTE] Title\n> body\n> [!TIP]\n> more\n\n> plain";
+        let layout = document_layout(text.into()).lines;
+        let kinds: Vec<Option<&str>> = layout.iter().map(|l| l.callout.as_deref()).collect();
+        assert_eq!(
+            kinds,
+            [
+                Some("note"),
+                Some("note"),
+                Some("tip"),
+                Some("tip"),
+                None,
+                None
+            ]
+        );
+        let marker = |l: &LineLayout| (l.callout_marker_start_utf16, l.callout_marker_len_utf16);
+        assert_eq!(marker(&layout[0]), (2, 7));
+        assert_eq!(marker(&layout[1]), (0, 0));
+        assert_eq!(marker(&layout[2]), (2, 6));
+        // A quote without a marker above it in its run is no callout.
+        assert_eq!(document_layout("> a\n> [!x]".into()).lines[0].callout, None);
+    }
+
+    #[test]
+    fn the_hidden_marker_leaves_a_list_items_indent_and_an_ordered_number() {
+        let hidden = |line: &str| {
+            let l = &document_layout(line.into()).lines[0];
+            (l.hidden_marker_start_utf16, l.hidden_marker_len_utf16)
+        };
+        assert_eq!(hidden("## Title"), (0, 3));
+        assert_eq!(hidden("> quote"), (0, 2));
+        assert_eq!(hidden("  - item"), (2, 2));
+        assert_eq!(hidden("\t- [x] done"), (1, 6));
+        assert_eq!(hidden("1. first"), (0, 0));
+        assert_eq!(hidden("plain"), (0, 0));
+        assert_eq!(hidden("```rust"), (0, 7));
     }
 
     #[test]

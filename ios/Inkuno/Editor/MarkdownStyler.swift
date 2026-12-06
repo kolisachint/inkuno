@@ -46,8 +46,7 @@ struct MarkdownStyler {
         let text = NSString(string: storage.string)
         storage.beginEditing()
         var done: Set<Int> = []
-        let codeBlocks = layouts.codeBlocks
-        let caretBlock = caretLine.flatMap { line in codeBlocks.first { $0.contains(line) } }
+        let caretBlock = caretLine.flatMap { layouts.codeBlock(containing: $0) }
         for index in lines where layouts.indices.contains(index) && !done.contains(index) {
             if layouts[index].kind == .table {
                 // A table is styled as a whole: its columns are padded to the widest cell of each column.
@@ -63,7 +62,7 @@ struct MarkdownStyler {
                 }
             } else {
                 // The fences of a code block show while the caret is anywhere in it, as the caret line's markers do.
-                let block = codeBlocks.first { $0.contains(index) }
+                let block = layouts[index].codeBlock
                 let fenceLive = showMarkersOnCaretLine && layouts[index].kind == .fence && block != nil && block == caretBlock
                 let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine) || fenceLive
                 // A figure block off the caret shows its figure, not its source: the source hides and the last
@@ -77,7 +76,7 @@ struct MarkdownStyler {
                         continue
                     }
                 }
-                let calloutLine = callout(at: index, layouts: layouts, text: text)
+                let calloutLine = callout(of: layouts[index])
                 let codeMark = block.map { block in
                     CodeBlockMark(isFirst: block.lowerBound == index, isLast: block.upperBound == index,
                                   holdsCopyButton: index == copyButtonLine(of: block, layouts: layouts, caretLine: caretLine,
@@ -123,37 +122,17 @@ struct MarkdownStyler {
         let label: NSAttributedString?
     }
 
-    /// The callout that quote line `index` belongs to: the nearest `> [!TYPE]` line at or above it in the same quote
-    /// run. Nil for a line that is not a quote, or a quote with no marker above it in its run.
-    private func callout(at index: Int, layouts: [LineLayout], text: NSString) -> CalloutLine? {
-        var opener = index
-        while layouts[opener].kind == .quote {
-            if let info = InkunoCore.lineCallout(line: lineString(layouts[opener], text: text)) {
-                guard opener == index else {
-                    return CalloutLine(mark: CalloutMark(kind: info.kind), marker: nil, label: nil)
-                }
-                let start = Int(info.startUtf16)
-                let label = NSAttributedString(string: info.kind.capitalized, attributes: [
-                    .font: UIFont.systemFont(ofSize: textSize * 0.95, weight: .semibold),
-                    .foregroundColor: color(CalloutMark.color(for: info.kind)),
-                ])
-                return CalloutLine(mark: CalloutMark(kind: info.kind), marker: start..<start + Int(info.lenUtf16), label: label)
-            }
-            guard opener > 0 else { break }
-            opener -= 1
+    /// The callout `line` belongs to, as the layout gives it: its mark, and on the opening line its marker and label.
+    private func callout(of line: LineLayout) -> CalloutLine? {
+        guard let kind = line.callout else { return nil }
+        guard let marker = line.calloutMarker else {
+            return CalloutLine(mark: CalloutMark(kind: kind), marker: nil, label: nil)
         }
-        return nil
-    }
-
-    /// The text of `line` without its line break.
-    private func lineString(_ line: LineLayout, text: NSString) -> String {
-        let range = NSRange(location: line.startUTF16, length: line.lenUTF16)
-        guard NSMaxRange(range) <= text.length else { return "" }
-        var length = line.lenUTF16
-        if length > 0, text.character(at: NSMaxRange(range) - 1) == 10 {
-            length -= 1
-        }
-        return text.substring(with: NSRange(location: line.startUTF16, length: length))
+        let label = NSAttributedString(string: kind.capitalized, attributes: [
+            .font: UIFont.systemFont(ofSize: textSize * 0.95, weight: .semibold),
+            .foregroundColor: color(CalloutMark.color(for: kind)),
+        ])
+        return CalloutLine(mark: CalloutMark(kind: kind), marker: marker, label: label)
     }
 
     private func styleLine(_ line: LineLayout, text: NSString, storage: NSMutableAttributedString, live: Bool,
@@ -216,7 +195,8 @@ struct MarkdownStyler {
             }
         }
 
-        let block = blockMarkerRange(line, lineText: lineText, length: length)
+        // The block marker hidden off the live line (the core's `hiddenMarker`), within the line's text.
+        let block = line.hiddenMarker.clamped(to: 0..<length)
         let isListMarker = block.lowerBound < block.upperBound && isListKind(line.kind)
         let glyph = isListMarker ? block.lowerBound : -1
         if case .task(checked: true) = line.kind {
@@ -268,20 +248,6 @@ struct MarkdownStyler {
         if let label = callout.label {
             storage.addAttributes([.inkCalloutLabel: label, .kern: label.size().width],
                                   range: NSRange(location: range.location, length: 1))
-        }
-    }
-
-    /// The block marker characters of the line, relative to the line start. A list item keeps its
-    /// indentation visible, so the nesting shows.
-    private func blockMarkerRange(_ line: LineLayout, lineText: String, length: Int) -> Range<Int> {
-        switch line.kind {
-        case .heading, .quote, .fence:
-            return 0..<min(line.markerLenUTF16, length)
-        case .bullet, .task:
-            let indent = lineText.prefix { $0 == " " }.utf16.count
-            return indent..<max(indent, min(line.markerLenUTF16, length))
-        default:
-            return 0..<0
         }
     }
 
@@ -451,32 +417,19 @@ struct MarkdownStyler {
 
     // MARK: Tables
 
-    /// A table block off the caret line, drawn as a grid. The delimiter row (`| --- |`) collapses, and the outer
-    /// pipes are hidden, with the spaces that follow the leading pipe. Each inner pipe is clear and keeps one
-    /// character of width; its kern pads the cell before it to the widest cell of its column, so the columns line
-    /// up in the table's monospace font. The header row is semibold. Each row carries a `TableRowMark` that
-    /// `MarkdownLayoutFragment` draws the background, the rules and the border from.
-    // ponytail: the padding counts visible characters, so a wide character (CJK, emoji) or a smaller inline code
-    // span misaligns its column. A table wider than the text scrolls sideways inside its box, by the offset the
-    // controller keeps; cells are not editable in v1 (the caret on the table shows its raw Markdown).
+    /// A table block off the caret line, drawn as a grid (`InkunoCore.tableGrid` reads it). The delimiter row
+    /// (`| --- |`) collapses, and the outer pipes are hidden, with the spaces that follow the leading pipe. Each inner
+    /// pipe is clear and keeps one character of width; its kern pads the cell before it to the widest cell of its
+    /// column, so the columns line up in the table's monospace font. The header row is semibold. Each row carries a
+    /// `TableRowMark` that `MarkdownLayoutFragment` draws the background, the rules and the border from.
+    // ponytail: the padding counts display columns (a wide character takes two), so a smaller inline code span or a
+    // glyph whose advance is not one or two columns misaligns its column. A table wider than the text scrolls sideways
+    // inside its box, by the offset the controller keeps; cells are not editable in v1 (the caret on the table shows
+    // its raw Markdown).
     private func styleTable(_ block: ClosedRange<Int>, layouts: [LineLayout], text: NSString, storage: NSMutableAttributedString) {
-        struct Row {
-            let index: Int
-            /// UTF-16 start of the line in the storage, and the line's units without the line break.
-            let start: Int
-            let units: [UInt16]
-            /// Characters that are hidden markers (`**`, a link's address…), which take no room.
-            let hidden: [Bool]
-            let pipes: [Int]
-            let isDelimiter: Bool
-            /// The leading units that take no room: an outer leading pipe and the spaces after it, so the first
-            /// cell starts at the margin.
-            let lead: Int
-            /// Where the spaces before an outer trailing pipe start, so the last cell ends at the border.
-            let tail: Int
-        }
-
-        var rows: [Row] = []
+        /// A row's line and its UTF-16 start and length in the storage, without the line break.
+        var rows: [(index: Int, start: Int, length: Int)] = []
+        var lineTexts: [String] = []
         for index in block {
             let line = layouts[index]
             let full = NSRange(location: line.startUTF16, length: line.lenUTF16)
@@ -485,50 +438,11 @@ struct MarkdownStyler {
             if length > 0, text.character(at: NSMaxRange(full) - 1) == 10 {
                 length -= 1
             }
-            let lineText = text.substring(with: NSRange(location: line.startUTF16, length: length))
-            let units = Array(lineText.utf16)
-            var hidden = [Bool](repeating: false, count: units.count)
-            for run in provider.styleRuns(line: lineText) where run.bits & (StyleBit.marker | StyleBit.quiet) != 0 {
-                let low = max(0, run.startUTF16)
-                let high = min(units.count, run.startUTF16 + run.lenUTF16)
-                guard low < high else { continue }
-                for unit in low..<high {
-                    hidden[unit] = true
-                }
-            }
-            let pipes = units.indices.filter { units[$0] == Self.pipe }
-            var lead = 0
-            if let first = pipes.first, units[..<first].allSatisfy(Self.isBlank) {
-                lead = first + 1
-                while lead < units.count, Self.isBlank(units[lead]) {
-                    lead += 1
-                }
-            }
-            for unit in 0..<lead {
-                hidden[unit] = true
-            }
-            var tail = units.count
-            if let last = pipes.last, units[(last + 1)...].allSatisfy(Self.isBlank) {
-                tail = last
-                while tail > lead, Self.isBlank(units[tail - 1]) {
-                    tail -= 1
-                }
-                for unit in tail..<last {
-                    hidden[unit] = true
-                }
-            }
-            rows.append(Row(
-                index: index,
-                start: line.startUTF16,
-                units: units,
-                hidden: hidden,
-                pipes: pipes,
-                isDelimiter: Self.isDelimiter(lineText),
-                lead: lead,
-                tail: tail
-            ))
+            rows.append((index, line.startUTF16, length))
+            lineTexts.append(text.substring(with: NSRange(location: line.startUTF16, length: length)))
         }
         guard !rows.isEmpty else { return }
+        let grid = InkunoCore.tableGrid(rows: lineTexts)
 
         let tableFont = lineFont(layouts[block.lowerBound]).font()
         let advance = ("0" as NSString).size(withAttributes: [.font: tableFont]).width
@@ -537,65 +451,24 @@ struct MarkdownStyler {
             .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
             .foregroundColor: clear,
         ]
-
-        /// The cells of a row: the spans between its pipes, the first before the first pipe, the last after the last.
-        func spans(_ row: Row) -> [Range<Int>] {
-            var result: [Range<Int>] = []
-            var start = 0
-            for pipe in row.pipes {
-                result.append(start..<pipe)
-                start = pipe + 1
-            }
-            result.append(start..<row.units.count)
-            return result
-        }
-        func visibleWidth(_ row: Row, _ span: Range<Int>) -> Int {
-            span.filter { !row.hidden[$0] }.count
-        }
-        /// An outer pipe: nothing but spaces lies between it and the line's edge.
-        func isOuter(_ row: Row, pipe: Int, first: Bool) -> Bool {
-            let rest = first ? row.units[..<pipe] : row.units[(pipe + 1)...]
-            return rest.allSatisfy(Self.isBlank)
-        }
-        /// The pipe at `column` is an outer pipe, drawn as nothing.
-        func isOuterPipe(_ row: Row, column: Int) -> Bool {
-            let pipe = row.pipes[column]
-            return (column == 0 && isOuter(row, pipe: pipe, first: true))
-                || (column == row.pipes.count - 1 && isOuter(row, pipe: pipe, first: false))
-        }
-
-        var widths: [Int] = []
-        for row in rows where !row.isDelimiter {
-            for (column, span) in spans(row).enumerated() {
-                if column == widths.count { widths.append(0) }
-                widths[column] = max(widths[column], visibleWidth(row, span))
-            }
-        }
-        // The rules span the table: its padded cells, and one character for each inner pipe. A trailing outer pipe
-        // leaves a last cell of spaces, which is not counted.
-        let innerPipes = rows.map { row in row.pipes.indices.filter { !isOuterPipe(row, column: $0) }.count }.max() ?? 0
-        let trailing = rows.contains { row in !row.pipes.isEmpty && isOuterPipe(row, column: row.pipes.count - 1) }
-        let ruleUnits = widths.dropLast(trailing ? 1 : 0).reduce(0, +) + innerPipes
-        let ruleWidth = CGFloat(ruleUnits) * advance + 2 * Self.tablePadding
-
-        // The header is the first row when the second is the delimiter row.
-        let header = rows.count > 1 && rows[1].isDelimiter ? rows[0].index : nil
-        let bodyRows = rows.filter { !$0.isDelimiter }
-        for row in rows {
-            let lineRange = NSRange(location: row.start, length: row.units.count)
-            if row.isDelimiter {
-                // The whole line, its break too: a collapsed line takes no height.
-                let whole = NSRange(location: row.start, length: min(row.units.count + 1, storage.length - row.start))
+        let ruleWidth = CGFloat(grid.ruleColumns) * advance + 2 * Self.tablePadding
+        let header = grid.header.map { rows[Int($0)].index }
+        let lastBody = grid.rows.indices.last { !grid.rows[$0].isDelimiter }.map { rows[$0].index }
+        for (row, cells) in zip(rows, grid.rows) {
+            let lineRange = NSRange(location: row.start, length: row.length)
+            // The whole line, its break too.
+            let whole = NSRange(location: row.start, length: min(row.length + 1, storage.length - row.start))
+            if cells.isDelimiter {
+                // A collapsed line takes no height.
                 storage.addAttributes(hiddenAttributes, range: whole)
                 continue
             }
             let mark = TableRowMark(isHeader: row.index == header,
-                                    isLast: row.index == bodyRows.last?.index,
+                                    isLast: row.index == lastBody,
                                     width: ruleWidth,
                                     offset: tableOffsets[block.lowerBound] ?? 0)
             storage.addAttribute(.inkTableRow, value: mark, range: lineRange)
             // The text is inset from the border on both sides; the paragraph keeps its other attributes.
-            let whole = NSRange(location: row.start, length: min(row.units.count + 1, storage.length - row.start))
             let paragraph = (storage.attribute(.paragraphStyle, at: row.start, effectiveRange: nil) as? NSParagraphStyle)?
                 .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
             paragraph.firstLineHeadIndent = Self.tablePadding
@@ -611,42 +484,25 @@ struct MarkdownStyler {
                     storage.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .semibold), range: range)
                 }
             }
-            if row.lead > 0 {
-                storage.addAttributes(hiddenAttributes, range: NSRange(location: row.start, length: row.lead))
+            // The leading pipe with its spaces, the spaces before the trailing pipe, and the inline syntax take no room.
+            for span in cells.hiddenUtf16 {
+                storage.addAttributes(hiddenAttributes,
+                                      range: NSRange(location: row.start + Int(span.startUtf16), length: Int(span.lenUtf16)))
             }
-            if let last = row.pipes.last, row.tail < last {
-                storage.addAttributes(hiddenAttributes, range: NSRange(location: row.start + row.tail, length: last - row.tail))
-            }
-
-            let cells = spans(row)
-            for (column, pipe) in row.pipes.enumerated() {
-                let range = NSRange(location: row.start + pipe, length: 1)
-                if isOuterPipe(row, column: column) {
+            for pipe in cells.pipes {
+                let range = NSRange(location: row.start + Int(pipe.atUtf16), length: 1)
+                if pipe.outer {
                     storage.addAttributes(hiddenAttributes, range: range)
                     continue
                 }
-                // The pipe after cell `column` takes the cell's padding.
-                let padding = column < cells.count ? widths[column] - visibleWidth(row, cells[column]) : 0
+                // The pipe after a cell takes the cell's padding.
                 var attributes: [NSAttributedString.Key: Any] = [.font: tableFont, .foregroundColor: clear]
-                if padding > 0 {
-                    attributes[.kern] = CGFloat(padding) * advance
+                if pipe.padColumns > 0 {
+                    attributes[.kern] = CGFloat(pipe.padColumns) * advance
                 }
                 storage.addAttributes(attributes, range: range)
             }
         }
-    }
-
-    private static let pipe: UInt16 = 124
-
-    /// A space or a tab.
-    private static func isBlank(_ unit: UInt16) -> Bool {
-        unit == 32 || unit == 9
-    }
-
-    /// A delimiter row: dashes, colons, pipes and spaces, with at least one dash.
-    private static func isDelimiter(_ line: String) -> Bool {
-        let body = line.filter { !" \t|".contains($0) }
-        return body.contains("-") && body.allSatisfy { $0 == "-" || $0 == ":" }
     }
 
     // MARK: Figures

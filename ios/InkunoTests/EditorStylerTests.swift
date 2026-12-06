@@ -265,6 +265,16 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertNil(layouts.codeBlock(containing: 6))
     }
 
+    func testLayoutCarriesTheCoresTableAndCalloutBlocks() {
+        let layouts = provider.documentLayout("| a |\n| - |\n> [!NOTE] Hi\n> body\n```rust\nlet x\n```")
+        XCTAssertEqual(layouts.tableBlock(containing: 1), 0...1)
+        XCTAssertEqual(layouts[2].callout, "note")
+        XCTAssertEqual(layouts[2].calloutMarker, 2..<9)
+        XCTAssertEqual(layouts[3].callout, "note")
+        XCTAssertNil(layouts[3].calloutMarker)
+        XCTAssertEqual(layouts[5].codeLang, "rust")
+    }
+
     func testTheCopyButtonSitsInsideTheBlockFill() {
         let frame = MarkdownLayoutFragment.copyButtonFrame(top: 40, lineHeight: 30, containerRight: 300)
         XCTAssertEqual(frame.maxX, 300 - MarkdownLayoutFragment.copyButtonInset)
