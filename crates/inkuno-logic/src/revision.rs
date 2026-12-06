@@ -625,6 +625,113 @@ pub fn rfc3339(unix: i64) -> String {
     )
 }
 
+/// The most a header may take on disk: a revision's front matter is a few lines, so a file that has
+/// no closing line within this many bytes is not read further.
+pub const HEADER_LIMIT: usize = 16 * 1024;
+
+/// Whether the first bytes of a revision file, read so far, hold its closing `---` line: a later line
+/// than the first, ended by its line break, that reads `---` (a `\r` before the break is allowed). The
+/// bytes may stop inside a line or inside a character: an unfinished line closes nothing.
+pub fn header_closed(head: &[u8]) -> bool {
+    let mut lines = head.split_inclusive(|b| *b == b'\n');
+    lines.next();
+    lines.any(|line| {
+        line.strip_suffix(b"\n")
+            .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+            .is_some_and(|line| line == FENCE.as_bytes())
+    })
+}
+
+/// The revision a save writes: numbered after the `saved` numbers, its parent the latest of them.
+/// `None` when `latest_text` (the text of that latest revision) is `text` already: an unchanged
+/// note makes no file. `unix` is the time of the save.
+pub fn prepare(
+    saved: &[u32],
+    latest_text: Option<&str>,
+    author: &str,
+    unix: i64,
+    kind: Kind,
+    memo: Option<&str>,
+    text: &str,
+) -> Option<Revision> {
+    let latest = saved.iter().copied().max();
+    if latest.is_some() && latest_text == Some(text) {
+        return None;
+    }
+    Some(Revision {
+        number: next_number(saved.iter().copied()),
+        parent: latest,
+        author: author.to_string(),
+        date: rfc3339(unix),
+        kind,
+        note: memo.map(str::to_string),
+        text: text.to_string(),
+    })
+}
+
+/// The notes of the two automatic revisions a restore of version `number` saves: the text before it,
+/// then the restored text. `pending` when the restored text is proposed as pending changes rather
+/// than written.
+pub fn restore_memos(number: u32, pending: bool) -> (String, String) {
+    let after = match pending {
+        true => format!("version {number} restored, pending"),
+        false => format!("version {number} restored"),
+    };
+    (format!("before restoring version {number}"), after)
+}
+
+/// One entry of the folders Purge Revisions empties, for `purge_plan`: its path relative to the
+/// folder's root (`.inkuno/revisions/ideas/plan.md/0001.md`), and whether it is a folder (a link is
+/// not one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgeEntry {
+    pub path: String,
+    pub dir: bool,
+}
+
+/// What Purge Revisions deletes, from every entry (at any depth) of `DIR` and of the trash's revision
+/// bin: the entries directly under either that hold revision files (a folder holding at least one at
+/// any depth, or a revision file itself), then `DIR` itself when nothing stays in it (the bin stays:
+/// it marks the trash as made by this layout). With how many versions go. Anything else stays.
+pub fn purge_plan(entries: &[PurgeEntry]) -> (Vec<String>, usize) {
+    let bin = format!("{}/{}", crate::trash::DIR, crate::trash::REVISIONS);
+    let mut delete = Vec::new();
+    let mut count = 0;
+    for root in [DIR, bin.as_str()] {
+        let under = |path: &'_ str| -> Option<String> {
+            Some(path.strip_prefix(root)?.strip_prefix('/')?.to_string())
+        };
+        let mut stays = false;
+        for top in entries
+            .iter()
+            .filter(|e| under(&e.path).is_some_and(|r| !r.contains('/')))
+        {
+            let versions = match top.dir {
+                true => {
+                    let inside = format!("{}/", top.path);
+                    entries
+                        .iter()
+                        .filter(|e| !e.dir && e.path.starts_with(&inside))
+                        .filter(|e| number_of(e.path.rsplit('/').next().unwrap_or("")).is_some())
+                        .count()
+                }
+                false => usize::from(number_of(&under(&top.path).unwrap_or_default()).is_some()),
+            };
+            match versions {
+                0 => stays = true,
+                n => {
+                    count += n;
+                    delete.push(top.path.clone());
+                }
+            }
+        }
+        if root == DIR && !stays {
+            delete.push(DIR.to_string());
+        }
+    }
+    (delete, count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,6 +756,102 @@ mod tests {
         };
         let back = parse(&render(&original)).unwrap();
         assert_eq!(back, original, "text {text:?}, note {note:?}");
+    }
+
+    #[test]
+    fn a_header_closes_on_a_whole_fence_line_after_the_first() {
+        assert!(header_closed(b"---\nrevision: 1\n---\ntext"));
+        assert!(header_closed(b"---\r\nrevision: 1\r\n---\r\n"));
+        assert!(!header_closed(b"---\nrevision: 1\n"));
+        assert!(!header_closed(b"---\n"));
+        // An unfinished line may become `----`: it closes nothing yet.
+        assert!(!header_closed(b"---\nrevision: 1\n---"));
+        // Bytes cut inside a character are not an error.
+        assert!(!header_closed(&"---\nauthor: é".as_bytes()[..14]));
+        assert!(header_closed(
+            &[b"---\nauthor: \xC3\n---\n".as_slice()].concat()
+        ));
+    }
+
+    #[test]
+    fn a_save_is_numbered_after_the_latest_and_skips_an_unchanged_text() {
+        let made = prepare(
+            &[2, 1],
+            Some("old\n"),
+            "ana",
+            0,
+            Kind::Auto,
+            Some("memo"),
+            "new\n",
+        )
+        .unwrap();
+        assert_eq!(made.number, 3);
+        assert_eq!(made.parent, Some(2));
+        assert_eq!(made.date, "1970-01-01T00:00:00Z");
+        assert_eq!(made.note.as_deref(), Some("memo"));
+        assert_eq!(
+            prepare(&[1], Some("same"), "a", 0, Kind::Auto, None, "same"),
+            None
+        );
+        // An unreadable latest text never skips the save.
+        assert_eq!(
+            prepare(&[1], None, "a", 0, Kind::Auto, None, "x")
+                .unwrap()
+                .number,
+            2
+        );
+        let first = prepare(&[], None, "a", 0, Kind::Checkpoint, None, "").unwrap();
+        assert_eq!((first.number, first.parent), (1, None));
+    }
+
+    #[test]
+    fn a_restore_names_its_two_revisions() {
+        assert_eq!(
+            restore_memos(4, false),
+            (
+                "before restoring version 4".into(),
+                "version 4 restored".into()
+            )
+        );
+        assert_eq!(restore_memos(4, true).1, "version 4 restored, pending");
+    }
+
+    #[test]
+    fn a_purge_takes_what_holds_versions_and_keeps_the_rest() {
+        let e = |path: &str, dir: bool| PurgeEntry {
+            path: path.into(),
+            dir,
+        };
+        let entries = [
+            e(".inkuno/revisions/Plan.md", true),
+            e(".inkuno/revisions/Plan.md/0001.md", false),
+            e(".inkuno/revisions/Plan.md/0002.md", false),
+            e(".inkuno/revisions/ideas", true),
+            e(".inkuno/revisions/ideas/Deep.md", true),
+            e(".inkuno/revisions/ideas/Deep.md/0001.md", false),
+            e(".inkuno/revisions/stray.txt", false),
+            e(".inkuno/revisions/empty", true),
+            e(".inkuno/trash/.revisions/Gone.md", true),
+            e(".inkuno/trash/.revisions/Gone.md/0001.md", false),
+            e(".inkuno/trash/.revisions/0003.md", false),
+            e(".inkuno/trash/.revisions/keep.txt", false),
+            e(".inkuno/trash/Other.md", false),
+        ];
+        let (delete, count) = purge_plan(&entries);
+        assert_eq!(count, 5);
+        assert_eq!(
+            delete,
+            [
+                ".inkuno/revisions/Plan.md",
+                ".inkuno/revisions/ideas",
+                ".inkuno/trash/.revisions/Gone.md",
+                ".inkuno/trash/.revisions/0003.md",
+            ]
+        );
+        // Nothing stays in the revisions folder: it goes too.
+        let (delete, count) = purge_plan(&entries[..3]);
+        assert_eq!(count, 2);
+        assert_eq!(delete, [".inkuno/revisions/Plan.md", ".inkuno/revisions"]);
     }
 
     #[test]

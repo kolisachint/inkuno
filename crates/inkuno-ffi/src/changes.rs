@@ -262,9 +262,81 @@ fn entries_of(entries: Vec<PendingEntry>) -> Vec<Entry> {
     entries.into_iter().map(Entry::from).collect()
 }
 
+/// A note's text and the changes left beside it, after a change is accepted or rejected.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct PendingResolution {
+    pub text: String,
+    pub entries: Vec<PendingEntry>,
+}
+
+impl PendingResolution {
+    fn of((text, entries): (String, Vec<Entry>)) -> Self {
+        Self {
+            text,
+            entries: entries.into_iter().map(PendingEntry::from).collect(),
+        }
+    }
+}
+
+/// The note's text `base` with the change `id` of `entries` accepted, and the changes left (see
+/// `inkuno_logic::pending::accept_entry`). `None` when there is no such change, or when its text is
+/// not placed in `base`: the caller keeps it then.
+#[uniffi::export]
+pub fn accept_pending_entry(
+    base: String,
+    entries: Vec<PendingEntry>,
+    id: u32,
+) -> Option<PendingResolution> {
+    pending::accept_entry(&base, &entries_of(entries), id).map(PendingResolution::of)
+}
+
+/// The changes left once the change `id` is rejected: the note's text is not touched.
+#[uniffi::export]
+pub fn reject_pending_entry(entries: Vec<PendingEntry>, id: u32) -> Vec<PendingEntry> {
+    pending::reject_entry(&entries_of(entries), id)
+        .into_iter()
+        .map(PendingEntry::from)
+        .collect()
+}
+
+/// Accept all (`accept`) or Reject all of the changes beside `base` (see
+/// `inkuno_logic::pending::resolve_entries`): accept writes every placed change and keeps the
+/// others; reject drops them all and leaves the text.
+#[uniffi::export]
+pub fn resolve_all_pending(
+    base: String,
+    entries: Vec<PendingEntry>,
+    accept: bool,
+) -> PendingResolution {
+    PendingResolution::of(pending::resolve_entries(
+        &base,
+        &entries_of(entries),
+        accept,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_is_accepted_into_the_file_and_leaves_the_list() {
+        let mut change = entry(1, "old\n", "new\n");
+        change.before = "a\n".into();
+        change.after = "b\n".into();
+        let resolved = accept_pending_entry("a\nold\nb\n".into(), vec![change.clone()], 1).unwrap();
+        assert_eq!(resolved.text, "a\nnew\nb\n");
+        assert!(resolved.entries.is_empty());
+        assert_eq!(
+            accept_pending_entry("x\nold\ny\n".into(), vec![change.clone()], 1),
+            None
+        );
+        assert!(reject_pending_entry(vec![change.clone()], 1).is_empty());
+        let all = resolve_all_pending("a\nold\nb\n".into(), vec![change.clone()], true);
+        assert_eq!((all.text.as_str(), all.entries.len()), ("a\nnew\nb\n", 0));
+        let none = resolve_all_pending("a\nold\nb\n".into(), vec![change], false);
+        assert_eq!((none.text.as_str(), none.entries.len()), ("a\nold\nb\n", 0));
+    }
 
     const MARKED: &str = "keep\n{--\nold line\n--}\n{++\nnew line\n++}\nend\n";
 

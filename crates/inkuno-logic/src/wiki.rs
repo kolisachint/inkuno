@@ -61,11 +61,19 @@ pub fn link_line<'a>(body: &'a str, aimed: &Note) -> Option<&'a str> {
 /// note is still called `old` (the links may be meant for it). The renamed note itself must
 /// already bear `new` in `notes`.
 pub fn relink_set<'a>(notes: &'a [Note], old: &str, new: &str) -> Option<Vec<&'a Note>> {
-    let key = old.to_lowercase();
-    if key == new.to_lowercase() || notes.iter().any(|n| n.name.to_lowercase() == key) {
+    if links_kept(notes.iter().map(|n| n.name.as_str()), old, new) {
         return None;
     }
+    let key = old.to_lowercase();
     Some(notes.iter().filter(|n| n.links.contains(&key)).collect())
+}
+
+/// Whether a rename of `old` to `new` leaves the `[[links]]` as they are (see `relink_set`): the two
+/// names match ignoring case, or one of `names` (the other notes, the renamed one bearing `new` or
+/// left out) is still `old`, ignoring case.
+pub fn links_kept<'a>(mut names: impl Iterator<Item = &'a str>, old: &str, new: &str) -> bool {
+    let key = old.to_lowercase();
+    key == new.to_lowercase() || names.any(|name| name.to_lowercase() == key)
 }
 
 /// The note a relative address names, from note `from` of the vault `root`: a leading `/` counts
@@ -401,6 +409,13 @@ mod tests {
         let set = relink_set(&notes, "Ancien", "Nouveau").unwrap();
         assert_eq!(set.len(), 1);
         assert_eq!(set[0].name, "Autre");
+    }
+
+    #[test]
+    fn links_stay_when_the_names_match_or_another_note_keeps_the_old_name() {
+        assert!(links_kept(["Other"].into_iter(), "Draft", "draft"));
+        assert!(links_kept(["Other", "DRAFT"].into_iter(), "Draft", "Final"));
+        assert!(!links_kept(["Other"].into_iter(), "Draft", "Final"));
     }
 }
 

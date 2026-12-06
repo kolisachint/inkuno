@@ -84,22 +84,36 @@ pub fn trash_origin_path(trashed_name: String) -> Option<String> {
 /// `\r` or a `\t`).
 #[uniffi::export]
 pub fn trash_origin_folder(text: String) -> Option<String> {
-    let text = text.trim();
-    if text.chars().any(char::is_control) {
-        return None;
-    }
-    if text.starts_with('/') {
-        return None;
-    }
-    let rel = text.strip_prefix("./").unwrap_or(text);
-    let rel = rel.strip_suffix('/').unwrap_or(rel);
-    if rel.is_empty() {
-        return Some(String::new());
-    }
-    // A part starting with `.` covers `.`, `..` and the hidden app folders alike.
-    rel.split('/')
-        .all(|part| !part.is_empty() && !part.starts_with('.'))
-        .then(|| rel.to_string())
+    trash::origin_folder(&text)
+}
+
+/// The folder a trashed item goes back to, from its vault-relative path: its parent, `""` for the
+/// root (`ideas/plan.md` is `ideas`). Written in its origin record (`trash_origin_render`).
+#[uniffi::export]
+pub fn trash_origin_of_rel_path(rel_path: String) -> String {
+    trash::origin_of(&rel_path).to_string()
+}
+
+/// The text of a trashed item's origin record: `folder`, then the item's file number (its inode,
+/// which a rename keeps), one per line.
+#[uniffi::export]
+pub fn trash_origin_render(folder: String, file_number: u64) -> String {
+    trash::origin_render(&folder, file_number)
+}
+
+/// The folder a trashed item goes back to, from the text of its origin record and the item's file
+/// number now: `None` when the record is another item's (its number differs), has no number, or
+/// names no plain folder (`trash_origin_folder`). The item then goes back to the root.
+#[uniffi::export]
+pub fn trash_origin_parse(record_text: String, file_number: u64) -> Option<String> {
+    trash::origin_parse(&record_text, file_number)
+}
+
+/// What a trashed item shows under its title for its origin `folder`: the folder, or `Notes` for the
+/// vault root, as the tree labels it.
+#[uniffi::export]
+pub fn trash_origin_shown(folder: String) -> String {
+    trash::origin_shown(&folder).to_string()
 }
 
 /// The trash of a vault, where deleted notes and folders go: `.inkuno/trash` at the root. The same
@@ -181,6 +195,166 @@ pub fn is_legacy_revision_bin(entries: Vec<TrashEntry>) -> bool {
         })
         .collect();
     inkuno_logic::trash::is_legacy_revision_bin(&entries)
+}
+
+/// The folder of the notes' revisions, relative to the folder's root: `.inkuno/revisions`.
+#[uniffi::export]
+pub fn revisions_folder() -> String {
+    revision::DIR.to_string()
+}
+
+/// The set-aside name of an older revision bin while a migration moves it: `.inkuno/trash-moving`
+/// (kept if the move is interrupted; the next migration finishes it).
+#[uniffi::export]
+pub fn trash_moving_folder() -> String {
+    trash::MOVING.to_string()
+}
+
+/// Whether an entry of the trash folder is a trashed item (a note or a folder), not its revision bin.
+#[uniffi::export]
+pub fn is_trash_item(name: String) -> bool {
+    trash::is_item(&name)
+}
+
+/// What `migration_plan` needs to know of a folder, read by the Swift side before anything moves (see
+/// `inkuno_logic::trash::LayoutSnapshot`). Entry names are matched exactly, case included.
+#[derive(uniffi::Record)]
+pub struct LayoutSnapshot {
+    /// `layout_marker_name` exists.
+    pub marked: bool,
+    /// `trash_moving_folder` is a folder.
+    pub moving: bool,
+    /// `vault_revision_bin` exists.
+    pub bin: bool,
+    /// The entries of `vault_trash_folder` when it is a folder; a folder that cannot be listed is
+    /// given as a file.
+    pub trash: Option<Vec<TrashEntry>>,
+    /// The scratch folder: its older `legacy_scratch_revision_folder` moves too.
+    pub scratch: bool,
+    /// `legacy_scratch_revision_folder` is a folder.
+    pub legacy_revisions: bool,
+    /// That folder holds an entry named exactly `legacy_trash_folder`.
+    pub legacy_revisions_trash: bool,
+    /// The root holds an entry named exactly `legacy_trash_folder`.
+    pub legacy_trash: bool,
+}
+
+/// One step of a layout migration, paths relative to the folder's root (see
+/// `inkuno_logic::trash::MigrationStep`). Run in order; the first failure stops the migration, but
+/// for `RemoveEmptyDir`, which may fail silently.
+#[derive(uniffi::Enum, Debug, Clone, PartialEq, Eq)]
+pub enum MigrationStep {
+    /// Creates the folder and its parents.
+    CreateDir { path: String },
+    /// Renames `from` to `to`, which must not exist.
+    Move { from: String, to: String },
+    /// Moves every entry of `from` into `to` (created first) under its name, numbered when taken
+    /// (`trash_name`); `skip` stays where it is.
+    MoveEntries {
+        from: String,
+        to: String,
+        skip: Option<String>,
+    },
+    /// Removes the folder if it is empty; a failure is not an error.
+    RemoveEmptyDir { path: String },
+    /// Writes `layout_marker_text` to `layout_marker_name`, atomically.
+    WriteMarker,
+}
+
+/// The steps that bring a folder's layout up to date, the desktop's (`platform::vault::migrate_folder`):
+/// none for a marked folder; otherwise the older revision bin, the scratch folder's `.revisions` and an
+/// older `.trash` move into place, and the marker is written last.
+#[uniffi::export]
+pub fn migration_plan(snapshot: LayoutSnapshot) -> Vec<MigrationStep> {
+    let entry = |e: TrashEntry| trash::TrashEntry {
+        name: e.name,
+        dir: e.dir,
+        children: e.children,
+    };
+    let snapshot = trash::LayoutSnapshot {
+        marked: snapshot.marked,
+        moving: snapshot.moving,
+        bin: snapshot.bin,
+        trash: snapshot
+            .trash
+            .map(|entries| entries.into_iter().map(entry).collect()),
+        scratch: snapshot.scratch,
+        legacy_revisions: snapshot.legacy_revisions,
+        legacy_revisions_trash: snapshot.legacy_revisions_trash,
+        legacy_trash: snapshot.legacy_trash,
+    };
+    trash::migration_plan(&snapshot)
+        .into_iter()
+        .map(|step| match step {
+            trash::MigrationStep::CreateDir(path) => MigrationStep::CreateDir { path },
+            trash::MigrationStep::Move { from, to } => MigrationStep::Move { from, to },
+            trash::MigrationStep::MoveEntries { from, to, skip } => {
+                MigrationStep::MoveEntries { from, to, skip }
+            }
+            trash::MigrationStep::RemoveEmptyDir(path) => MigrationStep::RemoveEmptyDir { path },
+            trash::MigrationStep::WriteMarker => MigrationStep::WriteMarker,
+        })
+        .collect()
+}
+
+/// What Empty Trash deletes, by name, from `trash_names` (the names in the trash folder): its items,
+/// not the revision bin, in name order. With `confirmed` (the names the confirmation listed), only
+/// those: anything trashed after it opened stays.
+#[uniffi::export]
+pub fn empty_trash_targets(
+    trash_names: Vec<String>,
+    confirmed: Option<Vec<String>>,
+) -> Vec<String> {
+    trash::empty_targets(&trash_names, confirmed.as_deref())
+}
+
+/// One entry under `revisions_folder` or `vault_revision_bin`, for `purge_revisions_plan`: its path
+/// relative to the folder's root, and whether it is a folder (a link is not one).
+#[derive(uniffi::Record)]
+pub struct RevisionTreeEntry {
+    pub rel_path: String,
+    pub dir: bool,
+}
+
+/// What Purge Revisions deletes (paths relative to the folder's root, deleted in order), and how
+/// many versions go.
+#[derive(uniffi::Record, Debug, PartialEq, Eq)]
+pub struct PurgePlan {
+    pub delete_rel_paths: Vec<String>,
+    pub version_count: u64,
+}
+
+/// Purge Revisions, the desktop's (`platform::revisions::purge`), from every entry at any depth of
+/// `revisions_folder` and `vault_revision_bin`: the entries directly under either that hold revision
+/// files (a folder holding one, or a revision file), then the revisions folder when nothing stays in
+/// it. Anything else stays. `version_count` is also what the confirmation names.
+#[uniffi::export]
+pub fn purge_revisions_plan(entries: Vec<RevisionTreeEntry>) -> PurgePlan {
+    let entries: Vec<revision::PurgeEntry> = entries
+        .into_iter()
+        .map(|e| revision::PurgeEntry {
+            path: e.rel_path,
+            dir: e.dir,
+        })
+        .collect();
+    let (delete_rel_paths, count) = revision::purge_plan(&entries);
+    PurgePlan {
+        delete_rel_paths,
+        version_count: count as u64,
+    }
+}
+
+/// The file name a rename gives an item, from the name typed: cleaned of what a file system or a
+/// wikilink refuses (`inkuno_logic::title::clean_name`), and with `.md` added to a note's name that
+/// has no extension. `None` when nothing is left of it.
+#[uniffi::export]
+pub fn rename_target_name(input: String, is_dir: bool) -> Option<String> {
+    let name = inkuno_logic::title::clean_name(&input)?;
+    let has_extension = std::path::Path::new(&name).extension().is_some();
+    Some(match is_dir || has_extension {
+        true => name,
+        false => format!("{name}.md"),
+    })
 }
 
 /// The name an item gets in a trash folder: `name` if no item of that name is there, else `2 name`,
@@ -329,6 +503,104 @@ mod tests {
         assert_eq!(legacy_scratch_revision_folder(), ".revisions");
         assert_eq!(scratch_trash_folder(), ".inkuno/trash");
         assert_eq!(scratch_revision_bin(), ".inkuno/trash/.revisions");
+    }
+
+    #[test]
+    fn the_origin_record_round_trips_with_its_file_number() {
+        assert_eq!(trash_origin_of_rel_path("ideas/plan.md".into()), "ideas");
+        assert_eq!(trash_origin_of_rel_path("plan.md".into()), "");
+        let record = trash_origin_render("ideas".into(), 42);
+        assert_eq!(record, "ideas\n42\n");
+        assert_eq!(
+            trash_origin_parse(record.clone(), 42).as_deref(),
+            Some("ideas")
+        );
+        assert_eq!(trash_origin_parse(record, 43), None);
+        assert_eq!(trash_origin_shown(String::new()), "Notes");
+    }
+
+    #[test]
+    fn the_layout_steps_and_the_deletions_are_the_desktops() {
+        assert_eq!(revisions_folder(), ".inkuno/revisions");
+        assert_eq!(trash_moving_folder(), ".inkuno/trash-moving");
+        assert!(!is_trash_item(".revisions".into()));
+        let snapshot = LayoutSnapshot {
+            marked: false,
+            moving: false,
+            bin: false,
+            trash: None,
+            scratch: false,
+            legacy_revisions: false,
+            legacy_revisions_trash: false,
+            legacy_trash: true,
+        };
+        assert_eq!(
+            migration_plan(snapshot),
+            [
+                MigrationStep::MoveEntries {
+                    from: ".trash".into(),
+                    to: ".inkuno/trash".into(),
+                    skip: None
+                },
+                MigrationStep::RemoveEmptyDir {
+                    path: ".trash".into()
+                },
+                MigrationStep::WriteMarker,
+            ]
+        );
+        assert_eq!(
+            empty_trash_targets(
+                vec!["b".into(), ".revisions".into(), "a".into()],
+                Some(vec!["b".into()])
+            ),
+            ["b"]
+        );
+        let plan = purge_revisions_plan(vec![
+            RevisionTreeEntry {
+                rel_path: ".inkuno/revisions/Plan.md".into(),
+                dir: true,
+            },
+            RevisionTreeEntry {
+                rel_path: ".inkuno/revisions/Plan.md/0001.md".into(),
+                dir: false,
+            },
+        ]);
+        assert_eq!(
+            plan,
+            PurgePlan {
+                delete_rel_paths: vec![
+                    ".inkuno/revisions/Plan.md".into(),
+                    ".inkuno/revisions".into()
+                ],
+                version_count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn a_renamed_note_keeps_or_gets_its_extension() {
+        assert_eq!(
+            rename_target_name(" Final ".into(), false).as_deref(),
+            Some("Final.md")
+        );
+        assert_eq!(
+            rename_target_name("Taken.md".into(), false).as_deref(),
+            Some("Taken.md")
+        );
+        assert_eq!(
+            rename_target_name("photo.png".into(), false).as_deref(),
+            Some("photo.png")
+        );
+        assert_eq!(
+            rename_target_name("Ideas".into(), true).as_deref(),
+            Some("Ideas")
+        );
+        assert_eq!(
+            rename_target_name("a/b:c".into(), false).as_deref(),
+            Some("abc.md")
+        );
+        assert_eq!(rename_target_name("  ".into(), false), None);
+        assert_eq!(rename_target_name("..".into(), true), None);
     }
 
     #[test]
