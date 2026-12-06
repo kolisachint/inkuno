@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "inkuno"
-version = "0.0.21"
+version = "0.0.22"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
