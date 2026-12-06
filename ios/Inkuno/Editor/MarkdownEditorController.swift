@@ -12,16 +12,6 @@ enum EditorFormat: Equatable {
     case heading
 }
 
-/// A replacement of `range` in a text with `text`, and the selection that follows it.
-struct EditorEdit: Equatable {
-    /// The UTF-16 range replaced.
-    let range: NSRange
-    /// What replaces it.
-    let text: String
-    /// The selection after the replacement.
-    let selection: NSRange
-}
-
 /// Drives the live editor's text view. After every change and caret move it restyles only the lines the
 /// edit touched and the caret lines, and it performs the editing actions: list continuation, indent,
 /// the accessory bar, the slash blocks, the formatting (Bold, Italic, Heading) and the block menu (Comment,
@@ -219,7 +209,7 @@ final class MarkdownEditorController: NSObject {
             layouts.lineIndex(containing: styledCaret),
         ]
         if change.isChanged {
-            if Self.touchesFence(change, old: old, new: new) {
+            if change.touchesFence {
                 // A fence changes how every later line reads, so restyle the lot.
                 lines = Set(layouts.indices)
             } else {
@@ -317,17 +307,6 @@ final class MarkdownEditorController: NSObject {
             guard length > 0 else { return nil }
             return (range: NSRange(location: Int(comment.startUtf16), length: length), comment: comment)
         }
-    }
-
-    private static func touchesFence(_ change: TextChange, old: NSString, new: NSString) -> Bool {
-        func hasFence(_ text: NSString, _ from: Int, _ to: Int) -> Bool {
-            let low = max(0, from - 2)
-            let high = min(text.length, to + 2)
-            guard low < high else { return false }
-            let part = text.substring(with: NSRange(location: low, length: high - low))
-            return part.contains("```") || part.contains("~~~")
-        }
-        return hasFence(new, change.prefix, change.newEnd) || hasFence(old, change.prefix, change.oldEnd)
     }
 
     // MARK: Figures
@@ -696,18 +675,23 @@ final class MarkdownEditorController: NSObject {
 
     /// Bold: wraps the selection in `**`, or unwraps it when it is already wrapped.
     func toggleBold() {
-        applyWrap("**")
+        applyStyle(.bold)
     }
 
     /// Italic: wraps the selection in `*`, or unwraps it when it is already wrapped.
     func toggleItalic() {
-        applyWrap("*")
+        applyStyle(.italic)
     }
 
     /// Heading: adds `# ` to the start of the caret's line, or removes it when the line already has it.
     func toggleHeading() {
-        let edit = Self.headingEdit(textView.textStorage.string, caret: textView.selectedRange.location)
-        replace(edit.range, with: edit.text, selection: edit.selection)
+        let sel = textView.selectedRange
+        applyEdit(InkunoCore.toggleHeading(
+            text: textView.textStorage.string,
+            startUtf16: UInt64(sel.location),
+            endUtf16: UInt64(NSMaxRange(sel)),
+            level: 1
+        ))
     }
 
     /// Applies `format` to the note, as the palette's Formatting group asks.
@@ -719,79 +703,30 @@ final class MarkdownEditorController: NSObject {
         }
     }
 
-    /// Wraps or unwraps the selection in `marker` through the edit path, so it is one undo step.
-    private func applyWrap(_ marker: String) {
-        let edit = Self.wrapEdit(textView.textStorage.string, selection: textView.selectedRange, marker: marker)
-        replace(edit.range, with: edit.text, selection: edit.selection)
+    /// Puts `style` on the selection, or takes it off when it is already there (the core's rule, `toggleStyle`).
+    private func applyStyle(_ style: InlineStyle) {
+        let sel = textView.selectedRange
+        applyEdit(InkunoCore.toggleStyle(
+            text: textView.textStorage.string,
+            startUtf16: UInt64(sel.location),
+            endUtf16: UInt64(NSMaxRange(sel)),
+            style: style
+        ))
     }
 
-    /// The edit that wraps `selection` of `text` in `marker`. A selection already wrapped, inside it (`**x**` selected
-    /// whole) or just outside it (`x` between the `**`), is unwrapped instead. An empty selection gets the pair with the
-    /// caret between them. Pure, so the tests read it without a view.
-    static func wrapEdit(_ text: String, selection: NSRange, marker: String) -> EditorEdit {
-        let ns = text as NSString
-        let m = marker.utf16.count
-        let at = selection.location
-        let end = NSMaxRange(selection)
-        guard selection.length > 0 else {
-            return EditorEdit(range: selection, text: marker + marker, selection: NSRange(location: at + m, length: 0))
+    /// Applies an edit the core computed, through `replace`, so it is one undo step. `keepSelection`: the caret stays
+    /// where it is (a tap on a task box); else the edit's selection is set. An edit that changes nothing only moves the caret.
+    private func applyEdit(_ edit: TextEdit, keepSelection: Bool = false) {
+        let range = NSRange(location: Int(edit.startUtf16), length: Int(edit.endUtf16 - edit.startUtf16))
+        let selection = keepSelection
+            ? textView.selectedRange
+            : NSRange(location: Int(edit.selectionStartUtf16), length: Int(edit.selectionEndUtf16 - edit.selectionStartUtf16))
+        let current = (textView.textStorage.string as NSString).substring(with: range)
+        guard current != edit.replacement else {
+            textView.selectedRange = selection
+            return
         }
-        let inner = ns.substring(with: selection)
-        if let core = unwrapped(inner, marker: marker) {
-            return EditorEdit(range: selection, text: core, selection: NSRange(location: at, length: core.utf16.count))
-        }
-        // The markers outside the selection: they must not be part of a longer run of the same character
-        // (`*x*` inside `**x**` is not italic, so Italic wraps the bold text again).
-        if let last = marker.utf16.last, at >= m, end + m <= ns.length,
-           ns.substring(with: NSRange(location: at - m, length: m)) == marker,
-           ns.substring(with: NSRange(location: end, length: m)) == marker,
-           !(at - m > 0 && ns.character(at: at - m - 1) == last),
-           !(end + m < ns.length && ns.character(at: end + m) == last) {
-            return EditorEdit(
-                range: NSRange(location: at - m, length: selection.length + 2 * m),
-                text: inner,
-                selection: NSRange(location: at - m, length: selection.length)
-            )
-        }
-        return EditorEdit(
-            range: selection,
-            text: marker + inner + marker,
-            selection: NSRange(location: at + m, length: selection.length)
-        )
-    }
-
-    /// The text between `marker`s when `part` is wrapped in them, else nil. The core must not start or end with the
-    /// marker's character: `**x**` is bold, not italic `*x*`.
-    private static func unwrapped(_ part: String, marker: String) -> String? {
-        let ns = part as NSString
-        let m = marker.utf16.count
-        guard ns.length > 2 * m, part.hasPrefix(marker), part.hasSuffix(marker), let last = marker.utf16.last else {
-            return nil
-        }
-        let core = ns.substring(with: NSRange(location: m, length: ns.length - 2 * m))
-        guard core.utf16.first != last, core.utf16.last != last else { return nil }
-        return core
-    }
-
-    /// The edit that adds `# ` to the start of the line of `caret`, or removes it when the line already starts with it.
-    /// The caret moves with the text. Pure, so the tests read it without a view.
-    static func headingEdit(_ text: String, caret: Int) -> EditorEdit {
-        let ns = text as NSString
-        let marker = "# "
-        let m = marker.utf16.count
-        let line = ns.lineRange(for: NSRange(location: caret, length: 0)).location
-        if line + m <= ns.length, ns.substring(with: NSRange(location: line, length: m)) == marker {
-            return EditorEdit(
-                range: NSRange(location: line, length: m),
-                text: "",
-                selection: NSRange(location: max(line, caret - m), length: 0)
-            )
-        }
-        return EditorEdit(
-            range: NSRange(location: line, length: 0),
-            text: marker,
-            selection: NSRange(location: caret + m, length: 0)
-        )
+        replace(range, with: edit.replacement, selection: selection)
     }
 
     // MARK: Block menu
@@ -803,14 +738,6 @@ final class MarkdownEditorController: NSObject {
         let end = selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location
         let last = layouts.lineIndex(containing: max(selection.location, end))
         return first...max(first, last)
-    }
-
-    /// The UTF-16 range of a block: its lines, with the line break after the last one when it has one.
-    /// A layout's `lenUTF16` already counts that break.
-    private func blockRange(_ lines: ClosedRange<Int>) -> NSRange {
-        let start = layouts[lines.lowerBound].startUTF16
-        let last = layouts[lines.upperBound]
-        return NSRange(location: start, length: last.startUTF16 + last.lenUTF16 - start)
     }
 
     /// Comment: asks the host for the comment text of the block's line.
@@ -843,58 +770,44 @@ final class MarkdownEditorController: NSObject {
         style(Array(lines))
     }
 
-    /// Copy: the block's text on the pasteboard, without its line break.
+    /// Copy: the block's text on the pasteboard, without its line break (the core's `selectedLinesText`).
     func copyBlock() {
-        let range = blockRange(selectedLines())
-        var text = textView.textStorage.string.substring(startUTF16: range.location, lengthUTF16: range.length)
-        if text.hasSuffix("\n") {
-            text.removeLast()
-        }
-        UIPasteboard.general.string = text
+        let sel = textView.selectedRange
+        UIPasteboard.general.string = InkunoCore.selectedLinesText(
+            text: textView.textStorage.string,
+            startUtf16: UInt64(sel.location),
+            endUtf16: UInt64(NSMaxRange(sel))
+        )
     }
 
     /// Duplicate: a copy of the block goes right after it, and the caret moves to the copy.
     func duplicateBlock() {
-        let range = blockRange(selectedLines())
-        let block = textView.textStorage.string.substring(startUTF16: range.location, lengthUTF16: range.length)
-        let end = NSMaxRange(range)
-        let hasBreak = block.hasSuffix("\n")
-        // A block at the very end of the note has no break after it: its copy comes after a new one.
-        let copy = hasBreak ? block : "\n" + block
-        replace(NSRange(location: end, length: 0), with: copy, selection: NSRange(location: end + (hasBreak ? 0 : 1), length: 0))
+        let sel = textView.selectedRange
+        applyEdit(InkunoCore.duplicateLines(
+            text: textView.textStorage.string,
+            startUtf16: UInt64(sel.location),
+            endUtf16: UInt64(NSMaxRange(sel))
+        ))
     }
 
     /// Delete: the block goes, with its line break (or the one before it, for the last line of the note).
     func deleteBlock() {
-        let range = blockRange(selectedLines())
-        let text = textView.textStorage.string as NSString
-        let hasBreak = range.length > 0 && text.character(at: NSMaxRange(range) - 1) == 10
-        var cut = range
-        if !hasBreak, range.location > 0 {
-            cut = NSRange(location: range.location - 1, length: range.length + 1)
-        }
-        replace(cut, with: "", selection: NSRange(location: cut.location, length: 0))
+        let sel = textView.selectedRange
+        applyEdit(InkunoCore.deleteLines(
+            text: textView.textStorage.string,
+            startUtf16: UInt64(sel.location),
+            endUtf16: UInt64(NSMaxRange(sel))
+        ))
     }
 
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.
+    /// The core writes the Markdown and places the caret (`insertBlock`, by the block's id).
     func insertBlock(_ item: SlashItem) {
-        let index = layouts.lineIndex(containing: textView.selectedRange.location)
-        let line = layouts[index]
-        let text = lineText(index)
-        let end = line.startUTF16 + text.utf16.count
-        if text.isEmpty {
-            replace(
-                NSRange(location: line.startUTF16, length: 0),
-                with: item.markdown,
-                selection: NSRange(location: line.startUTF16 + item.caretOffset, length: 0)
-            )
-        } else {
-            replace(
-                NSRange(location: end, length: 0),
-                with: "\n" + item.markdown,
-                selection: NSRange(location: end + 1 + item.caretOffset, length: 0)
-            )
-        }
+        applyEdit(InkunoCore.insertBlock(
+            text: textView.textStorage.string,
+            caretUtf16: UInt64(textView.selectedRange.location),
+            blockId: item.blockId
+        ))
         _ = textView.becomeFirstResponder()
     }
 
@@ -908,12 +821,12 @@ final class MarkdownEditorController: NSObject {
         case .wikiLink:
             replace(selection, with: "[[]]", selection: NSRange(location: selection.location + 2, length: 0))
         case .task:
-            let start = layouts[layouts.lineIndex(containing: selection.location)].startUTF16
-            replace(
-                NSRange(location: start, length: 0),
-                with: "- [ ] ",
-                selection: NSRange(location: selection.location + 6, length: selection.length)
-            )
+            applyEdit(InkunoCore.turnLine(
+                text: textView.textStorage.string,
+                startUtf16: UInt64(selection.location),
+                endUtf16: UInt64(NSMaxRange(selection)),
+                turn: .task
+            ))
         case .indent:
             indent(outdent: false)
         case .outdent:
@@ -924,13 +837,6 @@ final class MarkdownEditorController: NSObject {
             onTextChange?(textView.text)
         case .hideKeyboard:
             _ = textView.resignFirstResponder()
-        }
-    }
-
-    /// The link of `line` that holds the UTF-16 `column`, if any. Pure, so the tests read it without a view.
-    static func link(in line: String, at column: Int) -> InkunoCore.LinkInfo? {
-        InkunoCore.lineLinks(line: line).first { link in
-            column >= Int(link.startUtf16) && column < Int(link.startUtf16 + link.lenUtf16)
         }
     }
 
@@ -948,7 +854,7 @@ final class MarkdownEditorController: NSObject {
         guard !layouts[index].inCodeBlock else { return false }
         let text = lineText(index)
         let column = offset - layouts[index].startUTF16
-        if let link = Self.link(in: text, at: column) {
+        if let link = InkunoCore.linkAt(line: text, colUtf16: UInt64(max(0, column))) {
             switch link.kind {
             case .url:
                 if let url = URL(string: link.target) {
@@ -977,11 +883,6 @@ final class MarkdownEditorController: NSObject {
         return true
     }
 
-    /// The body of the code block `block`: its lines between the fences, without the fences, joined by line breaks.
-    func codeBody(of block: ClosedRange<Int>) -> String {
-        return (block.lowerBound + 1..<block.upperBound).map { lineText($0) }.joined(separator: "\n")
-    }
-
     /// Copies the body of the code block whose copy button is under `point`, at the top right of the block: on the
     /// line that holds it (`CodeBlockMark.holdsCopyButton`). The 44 pt tap area reaches past that line, so the
     /// button is found from the block under the point. False when the point is not on such a button.
@@ -1008,7 +909,7 @@ final class MarkdownEditorController: NSObject {
             containerRight: textView.textContainer.size.width
         ))
         guard button.contains(inContainer) else { return false }
-        UIPasteboard.general.string = codeBody(of: block)
+        UIPasteboard.general.string = InkunoCore.codeBlockBody(text: textView.textStorage.string, line: UInt64(block.lowerBound)) ?? ""
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         return true
     }
@@ -1033,13 +934,12 @@ final class MarkdownEditorController: NSObject {
         guard case .task = line.kind else { return }
         guard !isLive else { return }
 
-        let indent = lineText(index).prefix { $0 == " " }.utf16.count
-        let glyph = line.startUTF16 + indent
+        guard let box = InkunoCore.taskBox(line: lineText(index)) else { return }
+        let glyph = line.startUTF16 + Int(box.glyphUtf16)
         guard offset == glyph || offset == glyph + 1 else { return }
-        let box = glyph + 3
-        let mark = textView.textStorage.string.substring(startUTF16: box, lengthUTF16: 1)
-        guard mark == " " || mark == "x" || mark == "X" else { return }
-        replace(NSRange(location: box, length: 1), with: mark == " " ? "x" : " ", selection: textView.selectedRange)
+        if let edit = InkunoCore.toggleTask(text: textView.textStorage.string, lineStartUtf16: UInt64(line.startUTF16)) {
+            applyEdit(edit, keepSelection: true)
+        }
     }
 
     /// The first line of the table block under `point` in the text view, when the point is on a table row.
