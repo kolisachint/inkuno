@@ -83,13 +83,12 @@ impl Editor {
 
     /// Checks or unchecks the `[ ]` box that starts at byte `at`.
     pub(super) fn flip_box(&mut self, at: usize, cx: &mut Context<Self>) {
-        let done = self.content.as_bytes()[at + 1] != b' ';
-        let (range, text) = (at + 1..at + 2, if done { " " } else { "x" });
-        if self.touches_pending(&range, text) {
+        let (range, text) = edits::flip_box(&self.content, at);
+        if self.touches_pending(&range, &text) {
             return self.refuse_pending(cx);
         }
         self.push_undo(true);
-        self.splice(range, text, cx);
+        self.splice(range, &text, cx);
     }
 
     /// Checkbox under the pointer: its start. It is on the pointer's visual line,
@@ -173,68 +172,22 @@ impl Editor {
                 .filter_map(|c| self.trimmed(c.start, c.end))
                 .collect();
         }
-        let sel = self.sel.clone();
-        let first = self.line_range(sel.start);
-        let mut parts = Vec::new();
-        if sel.is_empty() {
-            if !self.in_code(first.start) {
-                parts.push(sel);
-            }
-            return parts;
-        }
-        let fenced = md::blocks(&self.content);
-        let mut at = first.start;
-        while at <= sel.end {
-            let lr = self.line_range(at);
-            let line = &self.content[lr.clone()];
-            let prose = md::open_at(&fenced, lr.start).is_none() && !md::is_fence(line);
-            if prose && self.is_table_line(&lr) {
-                if !self.is_dash_row(&lr) {
-                    parts.extend(
-                        self.line_cells(&lr, &sel)
-                            .into_iter()
-                            .filter_map(|c| self.trimmed(c.start, c.end)),
-                    );
-                }
-            } else if prose {
-                let (a, b) = (
-                    sel.start.max(lr.start + md::classify(line, false).1),
-                    sel.end.min(lr.end),
-                );
-                parts.extend(self.trimmed(a, b));
-            }
-            at = lr.end + 1;
-        }
-        parts
+        edits::mark_parts(&self.content, self.sel.clone())
     }
 
     /// `a..b` without its edge whitespace; `None` if nothing is left.
     pub(super) fn trimmed(&self, a: usize, b: usize) -> Option<Range<usize>> {
-        let text = self.content.get(a..b)?;
-        let lead = text.len() - text.trim_start().len();
-        let kept = text.trim().len();
-        (kept > 0).then_some(a + lead..a + lead + kept)
+        edits::trimmed(&self.content, a, b)
     }
 
     /// The signs of style `flag` around `part` (text bytes), if it is wholly inside a span of that style.
+    #[cfg(test)]
     pub(super) fn cut(
         &self,
         part: &Range<usize>,
         flag: u32,
     ) -> Option<(Range<usize>, Range<usize>)> {
-        let lr = self.line_range(part.start);
-        let line = &self.content[lr.clone()];
-        let flags = md::flags(line, md::classify(line, false).1);
-        let (open, close) = md::unmark(
-            line,
-            &flags,
-            part.start - lr.start..part.end - lr.start,
-            flag,
-        )?;
-        Some((
-            lr.start + open.start..lr.start + open.end,
-            lr.start + close.start..lr.start + close.end,
-        ))
+        edits::cut(&self.content, part, flag)
     }
 
     /// Puts style `flag` on the selection, or removes it when everything it holds already has it
@@ -242,87 +195,29 @@ impl Editor {
     /// several lines or cells, each gets its own signs, only where it lacks them: a style does
     /// not run from one line to the next, nor across a `|`.
     pub(super) fn mark(&mut self, flag: u32, cx: &mut Context<Self>) {
-        let Some(&(open, close)) = md::delimiters(flag).first() else {
-            return;
-        };
         self.aligned(cx, |this, cx| {
             let parts = this.mark_parts();
-            if parts.is_empty() {
+            let Some(marked) = edits::mark(&this.content, &parts, flag) else {
                 return;
-            }
-            let cuts: Vec<_> = parts.iter().map(|part| this.cut(part, flag)).collect();
-            // Everything already has it: the signs go, closing ones first so the bytes stay right.
-            if cuts.iter().all(Option::is_some) {
-                let edits: Vec<(Range<usize>, &str)> = cuts
-                    .iter()
-                    .flatten()
-                    .rev()
-                    .flat_map(|(o, c)| [(c.clone(), ""), (o.clone(), "")])
-                    .collect();
-                if this.touches_pending_any(&edits) {
-                    return this.refuse_pending(cx);
-                }
-                this.push_undo(true);
-                for (range, text) in edits {
-                    this.splice(range, text, cx);
-                }
-                return;
-            }
-            this.restyle_parts(&parts, &cuts, open, close, false, cx);
-        });
-    }
-
-    /// Puts `open` and `close` around each part that has no signs (`cuts`, see `cut`); with
-    /// `replace`, the parts that have some get these instead. The selection goes from the
-    /// first part to the last, signs outside.
-    pub(super) fn restyle_parts(
-        &mut self,
-        parts: &[Range<usize>],
-        cuts: &[Option<(Range<usize>, Range<usize>)>],
-        open: &str,
-        close: &str,
-        replace: bool,
-        cx: &mut Context<Self>,
-    ) {
-        // Every sign goes in, or none: each is checked against the note before the first is made.
-        let mut edits: Vec<(Range<usize>, &str)> = Vec::new();
-        for (part, cut) in parts.iter().zip(cuts).rev() {
-            match cut {
-                Some((o, c)) if replace => {
-                    edits.push((c.clone(), close));
-                    edits.push((o.clone(), open));
-                }
-                Some(_) => {}
-                None => {
-                    edits.push((part.end..part.end, close));
-                    edits.push((part.start..part.start, open));
-                }
-            }
-        }
-        if self.touches_pending_any(&edits) {
-            return self.refuse_pending(cx);
-        }
-        self.push_undo(true);
-        for (range, text) in edits {
-            self.splice(range, text, cx);
-        }
-        // Where the first and the last text land: each part moves by what the signs before it added.
-        let (mut shift, mut moved) = (0isize, Vec::new());
-        for cut in cuts {
-            let (o, c) = match cut {
-                Some((o, c)) if replace => (
-                    open.len() as isize - o.len() as isize,
-                    close.len() as isize - c.len() as isize,
-                ),
-                Some(_) => (0, 0),
-                None => (open.len() as isize, close.len() as isize),
             };
-            moved.push(shift + o);
-            shift += o + c;
-        }
-        let at = |i: usize, p: usize| (p as isize + moved[i]) as usize;
-        let last = parts.len() - 1;
-        self.sel = at(0, parts[0].start)..at(last, parts[last].end);
-        self.reversed = false;
+            let splices: Vec<(Range<usize>, &str)> = marked
+                .splices
+                .iter()
+                .map(|(range, text)| (range.clone(), text.as_str()))
+                .collect();
+            if this.touches_pending_any(&splices) {
+                return this.refuse_pending(cx);
+            }
+            this.push_undo(true);
+            for (range, text) in splices {
+                this.splice(range, text, cx);
+            }
+            // Signs put in: the selection goes from the first part to the last, signs outside.
+            // Signs taken off: it followed the splices.
+            if let Some(sel) = marked.sel {
+                this.sel = sel;
+                this.reversed = false;
+            }
+        });
     }
 }

@@ -19,13 +19,6 @@ extension Notification.Name {
 // - A version lives in `.inkuno/revisions/<note-rel-path>/NNNN.md`.
 // - Pending changes live in `.inkuno/pending/<note-rel-path>.json`.
 
-/// The notes a rename rewrites the links of, with their new text, and whether a link to rewrite sits in a
-/// pending change (then nothing may be renamed). See `VaultStore.relinkPlan`.
-struct RelinkPlan {
-    var rewrites: [(url: URL, text: String)] = []
-    var refused = false
-}
-
 extension VaultStore {
     // MARK: Layout
 
@@ -129,14 +122,10 @@ extension VaultStore {
     }
 
     /// The folder a trashed item shows under its title, from its origin record: the folder it came from, or
-    /// "Notes" for the vault root, as the tree labels it.
+    /// "Notes" for the vault root, as the tree labels it (core `trashOriginShown`).
     func trashOrigin(of url: URL) -> String {
-        guard let root = vaultURL else { return "Notes" }
-        let folder = Self.restoreFolder(
-            recordText: originRecordText(trashedName: url.lastPathComponent, root: root),
-            fileNumber: Self.fileNumber(of: url)
-        )
-        return folder.isEmpty ? "Notes" : folder
+        let folder = vaultURL.map { originFolder(of: url, root: $0) } ?? ""
+        return trashOriginShown(folder: folder)
     }
 
     /// The file number of the item at `url` (its inode on the device). A rename keeps it. Nil when it cannot be read.
@@ -145,20 +134,12 @@ extension VaultStore {
         return (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
     }
 
-    /// The vault-relative folder of `relativePath` (`ideas/plan.md` → `ideas`, `plan.md` → `""`): where a
-    /// trashed item goes back to.
-    static func originFolder(relativePath: String) -> String {
-        (relativePath as NSString).deletingLastPathComponent
-    }
-
-    /// The folder a trashed item goes back to, read from its origin record. The record is two lines: the folder
-    /// (`trashOriginFolder`) and the item's file number. The folder counts only when the second line is
-    /// `fileNumber`, the item's current number. Otherwise, or when the record has no second line, the vault root (`""`).
-    static func restoreFolder(recordText: String?, fileNumber: UInt64?) -> String {
-        guard let recordText, let fileNumber else { return "" }
-        let lines = recordText.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count >= 2, lines[1].trimmingCharacters(in: .whitespaces) == String(fileNumber) else { return "" }
-        return trashOriginFolder(text: String(lines[0])) ?? ""
+    /// The folder the trashed item at `url` goes back to, from its origin record and its file number now (core
+    /// `trashOriginParse`): the vault root (`""`) when the record is missing, another item's or invalid.
+    private func originFolder(of url: URL, root: URL) -> String {
+        guard let record = originRecordText(trashedName: url.lastPathComponent, root: root),
+              let number = Self.fileNumber(of: url) else { return "" }
+        return trashOriginParse(recordText: record, fileNumber: number) ?? ""
     }
 
     /// The text of a trashed item's origin record (`.inkuno/trash-origin/<name>.txt`), nil when there is none.
@@ -168,24 +149,21 @@ extension VaultStore {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Writes the origin record of a trashed item: the folder it came from, vault-relative (`""` for the root), then
-    /// the item's file number on the second line. A record already under that name is stale: a new item got this
-    /// trashed name, so it is replaced, not moved aside.
+    /// Writes the origin record of a trashed item (core `trashOriginRender`): the folder it came from, then the
+    /// item's file number. A record already under that name is stale: a new item got this trashed name, so it is
+    /// replaced, not moved aside.
     private func writeOriginRecord(_ folder: String, fileNumber: UInt64, trashedName: String, root: URL) throws {
         guard let path = trashOriginPath(trashedName: trashedName) else { return }
         let file = root.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let text = "\(folder)\n\(fileNumber)\n"
+        let text = trashOriginRender(folder: folder, fileNumber: fileNumber)
         try coordinateWrite(file) { try Data(text.utf8).write(to: $0, options: .atomic) }
     }
 
     /// The folder a trashed item goes back to: its origin folder when the record names one that is not a file
     /// (created when it is gone, nothing is destroyed), else the vault root.
     private func restoreDestination(of url: URL, root: URL) -> URL {
-        let origin = Self.restoreFolder(
-            recordText: originRecordText(trashedName: url.lastPathComponent, root: root),
-            fileNumber: Self.fileNumber(of: url)
-        )
+        let origin = originFolder(of: url, root: root)
         guard !origin.isEmpty else { return root }
         let folder = root.appendingPathComponent(origin, isDirectory: true)
         var isDirectory: ObjCBool = false
@@ -209,7 +187,7 @@ extension VaultStore {
         try FolderLayout.makeTrash(in: root)
         let free = bin.appendingPathComponent(trashName(name: url.lastPathComponent, taken: Self.names(in: bin)))
         let isFolder = Self.isFolder(url)
-        let origin = relativePath(of: url).map(Self.originFolder(relativePath:)) ?? ""
+        let origin = relativePath(of: url).map { trashOriginOfRelPath(relPath: $0) } ?? ""
         try coordinateMove(from: url, to: free)
         moveAsideHistoryAndPending(from: url, trashedName: free.lastPathComponent, root: root)
         // The folder it came from is kept beside the trash, with the item's file number, so Restore can put it
@@ -232,13 +210,8 @@ extension VaultStore {
         guard let root = vaultURL else { throw VaultError.noVault }
         try FolderLayout.migrate(root)
         let folder = restoreDestination(of: url, root: root)
-        let stem = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)"
-        let free = (1...).lazy.map { n in
-            n == 1 ? folder.appendingPathComponent("\(stem)\(ext)")
-                   : folder.appendingPathComponent("\(stem) \(n)\(ext)")
-        }.first { !FileManager.default.fileExists(atPath: $0.path) }!
         let isFolder = Self.isFolder(url)
+        let free = Self.freeURL(for: url.lastPathComponent, isDir: isFolder, in: folder)
         try coordinateMove(from: url, to: free)
         restoreHistoryAndPending(trashedName: url.lastPathComponent, to: free, root: root)
         if let path = trashOriginPath(trashedName: url.lastPathComponent) {
@@ -255,75 +228,58 @@ extension VaultStore {
 
     // MARK: Rename / move / duplicate
 
-    /// Renames a note or folder in place. Refuses when the name is taken, so nothing is
-    /// overwritten. The note's history and pending list follow the new name.
+    /// Renames a note or folder in place, under the name the core makes of `name` (`renameTargetName`: cleaned,
+    /// `.md` added to a note's name without an extension). Refuses when the name is taken or nothing is left of
+    /// it, so nothing is overwritten. The note's history and pending list follow the new name.
     @discardableResult
     func renameItem(at url: URL, to name: String) throws -> URL {
         guard vaultURL != nil else { throw VaultError.noVault }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw VaultError.nameTaken(url) }
-        var target = url.deletingLastPathComponent().appendingPathComponent(trimmed)
-        if url.hasDirectoryPath || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-            target = url.deletingLastPathComponent().appendingPathComponent(trimmed, isDirectory: true)
-        } else if target.pathExtension.isEmpty {
-            target = target.appendingPathExtension("md")
-        }
+        let isFolder = Self.isFolder(url)
+        guard let file = renameTargetName(input: name, isDir: isFolder) else { throw VaultError.nameTaken(url) }
+        let target = url.deletingLastPathComponent().appendingPathComponent(file, isDirectory: isFolder)
         guard !FileManager.default.fileExists(atPath: target.path),
               !FileManager.default.fileExists(atPath: Self.placeholderURL(for: target).path)
         else { throw VaultError.nameTaken(target) }
-        let isFolder = Self.isFolder(url)
         try coordinateMove(from: url, to: target)
         moveAlongHistoryAndPending(from: url, to: target)
         indexMoved(from: url, to: target, isFolder: isFolder)
         return target
     }
 
-    /// The links a note's rename rewrites across the vault (desktop `link_scan`): the `[[links]]` to its old name,
-    /// and the relative addresses of its file. The note was called `old` (its file at `oldURL`), is now on disk at
-    /// `current` and goes to `newURL`, all three in one folder (a title renames in place); the open note itself is
-    /// left out (its editor holds its text). Nothing is written: `refused` when a link to rewrite sits in a pending
-    /// change (core `relinkNote`), as the desktop refuses the rename then.
+    /// The links a note's rename rewrites across the vault (core `relinkPlan`, the desktop's `link_scan`): the
+    /// `[[links]]` to its old name, and the relative addresses of its file. The note was called `old` (its file at
+    /// `oldURL`), is now on disk at `current` and goes to `newURL`, all three in one folder (a title renames in
+    /// place); the open note itself is left out (its editor holds its text). Nothing is written: `refused` when a
+    /// link to rewrite sits in a pending change, as the desktop refuses the rename then. This reads the notes.
     func relinkPlan(from oldURL: URL, current: URL, to newURL: URL) -> RelinkPlan {
-        var plan = RelinkPlan()
-        guard let currentRel = relativePath(of: current), let notes = try? allNotes() else { return plan }
-        let oldRel = Self.sibling(of: currentRel, named: oldURL.lastPathComponent)
-        let newRel = Self.sibling(of: currentRel, named: newURL.lastPathComponent)
-        let old = oldURL.deletingPathExtension().lastPathComponent
-        let new = newURL.deletingPathExtension().lastPathComponent
-        guard oldRel != newRel else { return plan }
-        // As `logic::wiki::relink_set`: the `[[links]]` stay when the names match ignoring case, or when another
-        // note is still called `old` (the links may be meant for it).
+        let none = RelinkPlan(rewrites: [], refused: false)
+        guard let currentRel = relativePath(of: current), let notes = try? allNotes() else { return none }
         let paths = notes.compactMap { relativePath(of: $0.url) }
-        let kept = old.lowercased() == new.lowercased() || zip(notes, paths).contains { note, path in
-            path != currentRel && note.url.deletingPathExtension().lastPathComponent.lowercased() == old.lowercased()
+        guard sibling(of: currentRel, named: oldURL.lastPathComponent) != sibling(of: currentRel, named: newURL.lastPathComponent)
+        else { return none }
+        let candidates: [RelinkCandidate] = notes.compactMap { note in
+            guard !note.notDownloaded, let path = relativePath(of: note.url), path != currentRel,
+                  let base = try? readNote(at: note.url) else { return nil }
+            return RelinkCandidate(path: path, base: base, pending: pendingEntries(for: note.url))
         }
-        for (note, path) in zip(notes, paths) where path != currentRel && !note.notDownloaded {
-            guard let base = try? readNote(at: note.url) else { continue }
-            switch relinkNote(base: base, pending: pendingEntries(for: note.url), linker: path, old: old, new: new,
-                              wiki: !kept, movedFrom: oldRel, movedTo: newRel) {
-            case .unchanged:
-                break
-            case .refused:
-                plan.refused = true
-            case .rewritten(let text):
-                plan.rewrites.append((note.url, text))
-            }
-        }
-        return plan
+        return InkunoCore.relinkPlan(
+            currentRel: currentRel, oldFileName: oldURL.lastPathComponent, newFileName: newURL.lastPathComponent,
+            allNotePaths: paths, candidates: candidates
+        )
     }
 
     /// Writes the rewrites of a plan. Their pending lists stay as they are: a rewrite never takes a change off
     /// its place (`relinkNote` refuses one that would). A note that cannot be written keeps its links.
     func applyRelink(_ plan: RelinkPlan) {
-        for (url, text) in plan.rewrites {
-            try? writeNote(text, to: url)
+        guard let root = vaultURL else { return }
+        for rewrite in plan.rewrites {
+            try? writeNote(rewrite.text, to: root.appendingPathComponent(rewrite.path))
         }
     }
 
-    /// The vault-relative path of a file named `name` in the folder of `path`.
-    private static func sibling(of path: String, named name: String) -> String {
-        let folder = (path as NSString).deletingLastPathComponent
-        return folder.isEmpty ? name : folder + "/" + name
+    /// The vault-relative path of a file named `name` in the folder of `path` (core `siblingPath`).
+    private func sibling(of path: String, named name: String) -> String {
+        siblingPath(relPath: path, name: name)
     }
 
     /// Moves a note or folder into another folder of the vault. Refuses when taken.
@@ -341,27 +297,30 @@ extension VaultStore {
         return target
     }
 
-    /// Duplicates a note next to itself: `Plan.md`, then `Plan 2.md`, `Plan 3.md`…
-    /// (`platform/vault.rs` `free_path` numbering). Folders are not duplicated.
+    /// `name` in `folder`, numbered `name 2`, `name 3`… when taken (core `freeFileName`, the desktop's `free_path`;
+    /// a folder's name is never split at a dot, an iCloud placeholder takes its file's name).
+    private static func freeURL(for name: String, isDir: Bool, in folder: URL) -> URL {
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return folder.appendingPathComponent(freeFileName(name: name, isDir: isDir, taken: taken), isDirectory: isDir)
+    }
+
+    /// Duplicates a note next to itself: `Plan.md`, then `Plan 2.md`, `Plan 3.md`… (`freeURL`).
+    /// Folders are not duplicated.
     @discardableResult
     func duplicateItem(at url: URL) throws -> URL {
         guard url.pathExtension.lowercased() == "md" else { throw VaultError.coordination("only notes can be duplicated") }
-        let folder = url.deletingLastPathComponent()
-        let stem = url.deletingPathExtension().lastPathComponent
-        let free = (1...).lazy.map { n in
-            n == 1 ? folder.appendingPathComponent("\(stem).md")
-                   : folder.appendingPathComponent("\(stem) \(n).md")
-        }.first { !FileManager.default.fileExists(atPath: $0.path) }!
+        let free = Self.freeURL(for: url.lastPathComponent, isDir: false, in: url.deletingLastPathComponent())
         let data = try coordinateRead(url) { try Data(contentsOf: $0) }
         try coordinateWrite(free) { try data.write(to: $0, options: .withoutOverwriting) }
         indexNote(at: free, text: String(decoding: data, as: UTF8.self))
         return free
     }
 
-    /// `[Title](relative/path.md)`: a relative link, so it also works on GitHub and the desktop.
+    /// `[Title](relative/path.md)`, from the vault's root (core `markdownLink`, the desktop picker's link: names
+    /// percent-encoded, brackets of the title escaped), so it also works on GitHub and the desktop.
     func copyLink(for url: URL) -> String? {
         guard let rel = relativePath(of: url) else { return nil }
-        return "[\(url.deletingPathExtension().lastPathComponent)](\(rel))"
+        return markdownLink(title: url.deletingPathExtension().lastPathComponent, fromFolderRel: "", targetRel: rel)
     }
 
     /// Every folder of the vault, for the Move picker.
@@ -404,26 +363,20 @@ extension VaultStore {
         }
     }
 
-    /// Reads a header line by line, up to its closing `---`, without reading the text
-    /// (`platform/revisions.rs` `read_header`, 16 KiB cap).
+    /// Reads a header up to its closing `---` (core `revisionHeaderClosed`), without reading the text
+    /// (`platform/revisions.rs` `read_header`, core `revisionHeaderLimit` cap).
     func readRevisionHeader(at file: URL) throws -> RevisionHeader {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var head = Data()
-        let limit = 16 * 1024
-        while head.count <= limit {
+        let limit = Int(revisionHeaderLimit())
+        while head.count <= limit, !revisionHeaderClosed(bytes: head) {
             guard let chunk = try handle.read(upToCount: 1024), !chunk.isEmpty else { break }
             head.append(chunk)
-            if let text = String(data: head, encoding: .utf8),
-               text.components(separatedBy: "\n").dropFirst().contains(where: { $0.trimmingCharacters(in: .newlines).trimmingCharacters(in: CharacterSet(charactersIn: "\r")) == "---" }) {
-                break
-            }
         }
-        guard let text = String(data: head, encoding: .utf8) else {
-            throw VaultError.coordination("unreadable version header")
-        }
+        // The read may stop inside a character of the text after the header: the header itself is whole.
         do {
-            return try revisionParseHeader(file: text)
+            return try revisionParseHeader(file: String(decoding: head, as: UTF8.self))
         } catch {
             throw VaultError.coordination("unreadable version header")
         }
@@ -444,69 +397,50 @@ extension VaultStore {
     }
 
     /// Saves the note's text as a new Checkpoint revision (`platform/revisions.rs` `save`).
-    /// Refused (no file) when the text is the latest revision's already.
+    /// Refused (no file, nil) when the text is the latest revision's already.
     /// The author is the Settings name, cleaned; "unknown" when it is empty. Dates are UTC RFC 3339.
     @discardableResult
     func saveVersion(of note: URL, memo: String? = nil) throws -> UInt32? {
-        guard let dir = revisionDir(for: note) else { throw VaultError.noVault }
-        let text = try readNote(at: note)
-        let existing = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        let numbers = existing.compactMap { revisionNumberOf(name: $0) }.sorted()
-        if let latest = numbers.last,
-           (try? readRevisionText(number: latest, for: note)) == text {
-            return nil
-        }
-        let number = revisionNextNumber(saved: numbers)
-        let rev = revisionRender(revision: Revision(
-            number: number, parent: numbers.last,
-            author: AuthorName.resolved(), date: revisionDate(unix: Self.nowUnix()),
-            kind: .checkpoint, note: memo, text: text
-        ))
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appendingPathComponent(revisionFileName(number: number))
-        // Never overwrite: a racing save takes the next number instead.
-        guard !FileManager.default.fileExists(atPath: file.path) else {
-            return try saveVersion(of: note, memo: memo)
-        }
-        try coordinateWrite(file) { try Data(rev.utf8).write(to: $0, options: .withoutOverwriting) }
-        return number
+        try saveRevision(of: note, text: try readNote(at: note), kind: .checkpoint, memo: memo)
     }
 
     /// Restores a version: asks nothing itself (the caller confirms), saves the current text as a
-    /// version first, then writes the version's text. Mirrors the desktop restore memos
-    /// (`shell/versions.rs` `restore_version`): `before restoring version N`, `version N restored`.
+    /// version first, then writes the version's text. The memos are the core's (`revisionRestoreMemos`,
+    /// the desktop's `restore_version`): `before restoring version N`, `version N restored`.
     func restoreVersion(number: UInt32, for note: URL) throws {
         let target = try readRevisionText(number: number, for: note)
         let current = try readNote(at: note)
         guard current != target else {
             throw VaultError.coordination("The note is this version already.")
         }
-        _ = try saveVersionRaw(of: note, text: current, kind: .auto, memo: "before restoring version \(number)")
+        let memos = revisionRestoreMemos(number: number)
+        try saveRevision(of: note, text: current, kind: .auto, memo: memos.before)
         try writeNote(target, to: note)
-        _ = try saveVersionRaw(of: note, text: target, kind: .auto, memo: "version \(number) restored")
+        try saveRevision(of: note, text: target, kind: .auto, memo: memos.after)
     }
 
-    private func saveVersionRaw(of note: URL, text: String, kind: RevisionKind, memo: String?) throws {
+    /// Saves `text` as a new revision of `note` (core `revisionPrepareSave`: numbered after the latest, nil
+    /// when the latest has this text). Never overwrites: a racing save that takes the number makes this
+    /// one prepare again, after it.
+    @discardableResult
+    private func saveRevision(of note: URL, text: String, kind: RevisionKind, memo: String?) throws -> UInt32? {
         guard let dir = revisionDir(for: note) else { throw VaultError.noVault }
-        let existing = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        let numbers = existing.compactMap { revisionNumberOf(name: $0) }.sorted()
-        if let latest = numbers.last,
-           (try? readRevisionText(number: latest, for: note)) == text {
-            return
+        // As the desktop's `SAVE_TRIES`: a number taken this many times in a row is an error.
+        for _ in 0..<64 {
+            let existing = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            let numbers = existing.compactMap { revisionNumberOf(name: $0) }
+            let latest = numbers.max().flatMap { try? readRevisionText(number: $0, for: note) }
+            guard let rev = revisionPrepareSave(
+                savedNumbers: numbers, latestText: latest, author: AuthorName.resolved(),
+                unixTime: Self.nowUnix(), kind: kind, memo: memo, text: text
+            ) else { return nil }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent(rev.fileName)
+            guard !FileManager.default.fileExists(atPath: file.path) else { continue }
+            try coordinateWrite(file) { try Data(rev.rendered.utf8).write(to: $0, options: .withoutOverwriting) }
+            return rev.number
         }
-        let number = revisionNextNumber(saved: numbers)
-        let rev = revisionRender(revision: Revision(
-            number: number, parent: numbers.last,
-            author: AuthorName.resolved(), date: revisionDate(unix: Self.nowUnix()),
-            kind: kind, note: memo, text: text
-        ))
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appendingPathComponent(revisionFileName(number: number))
-        guard !FileManager.default.fileExists(atPath: file.path) else {
-            try saveVersionRaw(of: note, text: text, kind: kind, memo: memo)
-            return
-        }
-        try coordinateWrite(file) { try Data(rev.utf8).write(to: $0, options: .withoutOverwriting) }
+        throw VaultError.coordination("the revisions changed while saving, try again")
     }
 
     /// The current time in Unix seconds, for the core's date writer (`revision_date`).
@@ -540,49 +474,31 @@ extension VaultStore {
         try coordinateWrite(file) { try Data(json.utf8).write(to: $0, options: .atomic) }
     }
 
-    /// The text with one entry accepted: the entry is written over the text (core `composePending`), then
-    /// its one area is accepted (core `acceptChange`). Nil when its text is not in `text`, so the caller
-    /// keeps the entry.
-    static func textAccepting(_ entry: PendingEntry, in text: String) -> String? {
-        guard placedPending(base: text, entries: [entry]) == [true] else { return nil }
-        return acceptChange(text: composePending(base: text, entries: [entry]), index: 0)
-    }
-
-    /// Accepts one pending change into the note file. Returns false when the change's text is
-    /// gone from the note; the entry is kept then.
+    /// Accepts one pending change into the note file (core `acceptPendingEntry`). Returns false when the
+    /// change's text is gone from the note; the entry is kept then.
     @discardableResult
     func acceptPendingEntry(id: UInt32, for note: URL) throws -> Bool {
-        var entries = pendingEntries(for: note)
-        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
         let text = try readNote(at: note)
-        guard let next = Self.textAccepting(entries[index], in: text) else { return false }
-        if next != text { try writeNote(next, to: note) }
-        entries.remove(at: index)
-        try writePendingEntries(entries, for: note)
+        guard let resolved = InkunoCore.acceptPendingEntry(base: text, entries: pendingEntries(for: note), id: id)
+        else { return false }
+        if resolved.text != text { try writeNote(resolved.text, to: note) }
+        try writePendingEntries(resolved.entries, for: note)
         return true
     }
 
-    /// Rejecting drops the entry; the note file is untouched.
+    /// Rejecting drops the entry (core `rejectPendingEntry`); the note file is untouched.
     func rejectPendingEntry(id: UInt32, for note: URL) throws {
-        var entries = pendingEntries(for: note)
-        entries.removeAll { $0.id == id }
-        try writePendingEntries(entries, for: note)
+        try writePendingEntries(InkunoCore.rejectPendingEntry(entries: pendingEntries(for: note), id: id), for: note)
     }
 
-    /// Accept all / Reject all. Accept writes every change whose text is still there (core
-    /// `composePending`, then `acceptAllChanges`) and keeps the rest; reject drops them all.
+    /// Accept all / Reject all (core `resolveAllPending`). Accept writes every change whose text is still
+    /// there and keeps the rest; reject drops them all.
     func resolveAllPending(for note: URL, accept: Bool) throws {
-        if !accept {
-            try writePendingEntries([], for: note)
-            return
-        }
         let entries = pendingEntries(for: note)
-        let text = try readNote(at: note)
-        let placed = placedPending(base: text, entries: entries)
-        let accepted = acceptAllChanges(text: composePending(base: text, entries: entries))
-        if accepted != text { try writeNote(accepted, to: note) }
-        let kept = zip(entries, placed).filter { !$0.1 }.map(\.0)
-        try writePendingEntries(kept, for: note)
+        let text = accept ? try readNote(at: note) : ""
+        let resolved = InkunoCore.resolveAllPending(base: text, entries: entries, accept: accept)
+        if accept, resolved.text != text { try writeNote(resolved.text, to: note) }
+        try writePendingEntries(resolved.entries, for: note)
     }
 
     // MARK: History follows the note

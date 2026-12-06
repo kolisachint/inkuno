@@ -1,4 +1,5 @@
 import Foundation
+import InkunoCore
 
 // The provider's report of one `![alt](src)` run of a line, from the core (`lineImages`).
 struct ImageRun: Equatable {
@@ -8,69 +9,80 @@ struct ImageRun: Equatable {
     var src: String
 }
 
-/// An embedded picture of the note (`![alt](src)`). Off the live line the source hides and the
-/// picture draws fitted to the text width (never upscaled past its natural size), centred, with
-/// the alt text (or the file name) as a dimmed centred caption below; on the live line the source
-/// shows. Relative paths resolve against the note's folder; remote URLs are never fetched, and
-/// show the caption only.
+/// An embedded picture of the note (`![alt](src)`, `![[src]]`, `<img src>`), found by the core
+/// (`notePictures`). Off the live line the source hides and the picture draws fitted to the text width
+/// (never upscaled past its natural size), centred, with its caption dimmed and centred below; on the live
+/// line the source shows. Relative paths resolve against the note's folder, a leading `/` against the
+/// vault root; remote URLs are never fetched, and show the caption only.
 struct EmbeddedImage: Hashable {
     /// The 0-based line holding the markup.
     let line: Int
-    /// The whole `![alt](src)` run in the text.
+    /// The whole markup run in the text.
     let range: NSRange
-    /// The text between the brackets, as written.
+    /// The alternative text, as written.
     let alt: String
-    /// The address between the parentheses, as written.
+    /// The source: a path (percent-decoded) or a URL.
     let src: String
-
-    /// Whether `src` names a remote file: anything with a scheme (`https:`, `data:`), which is never
-    /// fetched and shows the caption only.
-    var isRemote: Bool {
-        src.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil
-    }
-
+    /// Whether `src` names a remote file (any scheme: `https:`, `data:`), never fetched.
+    let isRemote: Bool
     /// The caption under the picture: the alt text, or the file name when it is blank.
-    func caption(noteDirectory: URL, vaultRoot: URL?) -> String {
-        guard !alt.isEmpty else {
-            return resolvedURL(noteDirectory: noteDirectory, vaultRoot: vaultRoot)?.lastPathComponent ?? src
+    let caption: String
+    /// The vault-relative path of the file, resolved for the note at `notePath`; nil when remote or
+    /// above the vault root.
+    let vaultPath: String?
+    /// The vault-relative path of the note `vaultPath` was resolved for.
+    let notePath: String
+
+    /// The note's pictures, in text order. `notePath` is the note's vault-relative path.
+    static func detect(text: String, notePath: String) -> [EmbeddedImage] {
+        InkunoCore.notePictures(text: text, notePath: notePath).map { picture in
+            EmbeddedImage(
+                line: Int(picture.line),
+                range: NSRange(location: Int(picture.startUtf16), length: Int(picture.lenUtf16)),
+                alt: picture.alt, src: picture.src, isRemote: picture.remote,
+                caption: picture.caption, vaultPath: picture.vaultPath, notePath: notePath
+            )
         }
-        return alt
     }
 
-    /// The file the picture loads from: `src` percent-decoded against the note's folder, or against
-    /// the vault root for a leading `/`. Nil for a remote URL or an unresolvable path.
-    func resolvedURL(noteDirectory: URL, vaultRoot: URL?) -> URL? {
-        guard !isRemote else { return nil }
-        let path = src.removingPercentEncoding ?? src
-        guard !path.isEmpty else { return nil }
-        if path.hasPrefix("/") {
-            guard let vaultRoot else { return nil }
-            return vaultRoot.appendingPathComponent(String(path.dropFirst()))
-        }
-        return noteDirectory.appendingPathComponent(path)
-    }
-
-    /// Finds the note's embedded pictures: one `![alt](src)` run per core report, in text order.
-    /// `lineImages` reports the runs of one line of `text`. Lines in code blocks, tables and figure
-    /// blocks hold source, not pictures, and a run inside inline math belongs to the formula.
+    /// `detect(text:notePath:)` for a caller that does not know the note's path: the paths resolve as for a
+    /// note at the vault root, and `resolvedURL` resolves them again for the real note. `layouts`, `figures`
+    /// and `lineImages` are not read (the core reads the lines itself).
     static func detect(layouts: [LineLayout], text: String, figures: [FigureBlock],
                        lineImages: (String) -> [ImageRun]) -> [EmbeddedImage] {
-        let lines = text.components(separatedBy: "\n")
-        let mathRanges = figures.filter { $0.kind == .mathInline }.map(\.range)
-        var found: [EmbeddedImage] = []
-        for index in layouts.indices {
-            let line = layouts[index]
-            guard line.kind != .fence, line.kind != .code, line.kind != .table, !line.inCodeBlock else { continue }
-            guard !figures.contains(where: { $0.kind != .mathInline && $0.lines.contains(index) }) else { continue }
-            guard index < lines.count else { continue }
-            let startUTF16 = line.startUTF16
-            for run in lineImages(lines[index]) {
-                let range = NSRange(location: startUTF16 + run.startUTF16, length: run.lenUTF16)
-                guard !mathRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
-                found.append(EmbeddedImage(line: index, range: range, alt: run.alt, src: run.src))
+        detect(text: text, notePath: "")
+    }
+
+    /// The file the picture loads from, in `vaultRoot`, for the note at `notePath`. Nil for a remote URL or
+    /// a path above the vault root.
+    func resolvedURL(notePath: String, vaultRoot: URL) -> URL? {
+        let path = notePath == self.notePath
+            ? vaultPath
+            : InkunoCore.pictureVaultPath(src: src, notePath: notePath)
+        return path.map { vaultRoot.appendingPathComponent($0) }
+    }
+
+    /// The file the picture loads from, for a note in `noteDirectory`. Outside a vault, the note's folder
+    /// stands for the vault root.
+    func resolvedURL(noteDirectory: URL, vaultRoot: URL?) -> URL? {
+        let located = Self.notePath(noteDirectory: noteDirectory, vaultRoot: vaultRoot)
+        return resolvedURL(notePath: located.notePath, vaultRoot: located.root)
+    }
+
+    /// The vault-relative path of a note in `noteDirectory` (its file name does not matter), and the root it
+    /// is relative to: `vaultRoot` when the folder is in it, else the folder itself.
+    static func notePath(noteDirectory: URL, vaultRoot: URL?) -> (notePath: String, root: URL) {
+        let folder = noteDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        if let vaultRoot {
+            let root = vaultRoot.resolvingSymlinksInPath().standardizedFileURL.path
+            if folder == root {
+                return ("note.md", vaultRoot)
+            }
+            if folder.hasPrefix(root + "/") {
+                return (String(folder.dropFirst(root.count + 1)) + "/note.md", vaultRoot)
             }
         }
-        return found.sorted { $0.range.location < $1.range.location }
+        return ("note.md", noteDirectory)
     }
 }
 
@@ -92,7 +104,7 @@ struct PlacedImage: Equatable {
 
     /// The caption under the picture: the alt text, or the file name when it is blank.
     var caption: String {
-        image.caption(noteDirectory: noteDirectory, vaultRoot: vaultRoot)
+        image.caption
     }
 
     /// Whether the picture draws: ready with a size, and off the live line.
@@ -125,10 +137,11 @@ struct ImageLayout: Equatable {
                       lookup: (ImageCache.Request) -> ImageCache.Entry) -> ImageLayout {
         var placed: [PlacedImage] = []
         var spacing: [Int: CGFloat] = [:]
+        let located = EmbeddedImage.notePath(noteDirectory: noteDirectory, vaultRoot: vaultRoot)
         for image in images {
             let live = image.line == liveLine
             // A remote picture is never fetched: the caption draws alone.
-            let url = image.resolvedURL(noteDirectory: noteDirectory, vaultRoot: vaultRoot)
+            let url = image.resolvedURL(notePath: located.notePath, vaultRoot: located.root)
             let entry = url.map { lookup(ImageCache.Request(url: $0)) } ?? .broken
             var size = CGSize.zero
             if case .ready(_, let pixels) = entry, pixels.width > 0, pixels.height > 0 {

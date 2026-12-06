@@ -202,6 +202,12 @@ final class CoreProviderTests: XCTestCase {
         XCTAssertFalse(runs.contains { $0.bits & StyleBit.date != 0 && $0.startUTF16 > 20 }, "an unknown word is not a date")
     }
 
+    func testOnlyAWholeWordNamesADay() {
+        XCTAssertNotNil(CoreMarkdownProvider.day(named: "tomorrow"))
+        XCTAssertNotNil(CoreMarkdownProvider.day(named: "2026-11-24"))
+        XCTAssertNil(CoreMarkdownProvider.day(named: "tom"))
+    }
+
     func testTheQuietAddressIsAStyleRun() {
         let line = "[site](https://x.y)"
         XCTAssertNotEqual(bits(of: "https", in: line) & StyleBit.quiet, 0)

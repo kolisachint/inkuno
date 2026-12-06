@@ -91,23 +91,16 @@ struct HomeView: View {
     private static let notWrittenYet = "Not written yet"
 
     /// The date a recall card shows, as the prototype does: day and month, no weekday ("21 October"). `days`
-    /// counts back from `now`, to the note's date.
+    /// counts back from `now`'s local day, to the note's date (core `day_month`).
     static func recallDate(days: Int64, now: Date = .now) -> String {
-        let date = Calendar.current.date(byAdding: .day, value: -Int(days), to: now) ?? now
-        return recallDay.string(from: date)
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let today = Ymd(year: Int32(parts.year ?? 1970), month: UInt32(parts.month ?? 1), day: UInt32(parts.day ?? 1))
+        return dayMonth(today: today, daysBack: days)
     }
 
-    /// English month names whatever the device language, as the app's interface is English for now.
-    private static let recallDay: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "d MMMM"
-        return formatter
-    }()
-
-    /// The Notes tile's subtitle: "N notes" (prototype :639).
+    /// The Notes tile's subtitle: "N notes", "1 note" (prototype :639).
     static func notesSubtitle(count: Int) -> String {
-        "\(count) notes"
+        countLabel(n: UInt64(clamping: count), one: "note", many: "notes")
     }
 
     private var writeCard: some View {

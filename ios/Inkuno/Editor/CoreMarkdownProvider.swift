@@ -38,27 +38,15 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         (coreBits.italic, StyleBit.italic),
     ]
 
-    /// `@2026-11-24`, or a day word after `@`. Not after a word character or a dot, so an address is left alone.
-    /// ponytail: the core has no date bit yet. This scan finds the `@` words and the core's date
-    /// suggestions accept or refuse them, so the desktop's day rules apply.
-    private static let dateWord = try? NSRegularExpression(pattern: "(?<![\\w.\\\\])@[A-Za-z0-9-]+")
-
     func documentLayout(_ text: String) -> [LineLayout] {
         let lines = InkunoCore.documentLayout(text: text).lines
-        let sourceLines = text.components(separatedBy: "\n")
-        // The language of the open code block, from its opening fence ("```rust" is "rust").
-        var openLang: String?
+        func range(_ span: LineSpan?) -> ClosedRange<Int>? {
+            span.map { Int($0.first)...Int($0.last) }
+        }
         return lines.enumerated().map { index, line in
             let kind = LineKind(line.kind)
-            // A fence inside a block closes it; the core marks both fences as in the block.
-            if kind == .fence, line.inCodeBlock, index < sourceLines.count {
-                if openLang == nil {
-                    let info = sourceLines[index].drop { $0 == " " || $0 == "`" || $0 == "~" }
-                    openLang = info.split(separator: " ").first.map(String.init) ?? ""
-                } else {
-                    openLang = nil
-                }
-            }
+            let markerStart = Int(line.calloutMarkerStartUtf16)
+            let hiddenStart = Int(line.hiddenMarkerStartUtf16)
             return LineLayout(
                 startUTF16: Int(line.startUtf16),
                 // The core's length leaves out the line break; the editor's counts it, except on the last line.
@@ -67,7 +55,13 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
                 headingLevel: Int(line.headingLevel),
                 markerLenUTF16: Int(line.markerLenUtf16),
                 inCodeBlock: line.inCodeBlock,
-                codeLang: kind == .code ? (openLang ?? "") : ""
+                codeLang: kind == .code ? line.codeLang : "",
+                codeBlock: range(line.codeBlock),
+                tableBlock: range(line.tableBlock),
+                callout: line.callout,
+                calloutMarker: line.calloutMarkerLenUtf16 > 0
+                    ? markerStart..<markerStart + Int(line.calloutMarkerLenUtf16) : nil,
+                hiddenMarker: hiddenStart..<hiddenStart + Int(line.hiddenMarkerLenUtf16)
             )
         }
     }
@@ -129,23 +123,19 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         return StyleRun(startUTF16: Int(start), lenUTF16: Int(length), bits: editor)
     }
 
-    /// The runs of the `@` words of `line` that the core reads as a day (`dateSuggestions`).
+    /// The runs of the `@` words of `line` that name a day (`lineDateRuns`): `@2026-11-24`, `@tomorrow`.
+    /// ponytail: the core has no date bit in its style runs yet, so the date runs come apart.
     private static func dateRuns(in line: String) -> [StyleRun] {
-        guard line.contains("@"), let dateWord else { return [] }
-        let text = line as NSString
-        return dateWord.matches(in: line, range: NSRange(location: 0, length: text.length)).compactMap { match in
-            let word = text.substring(with: NSRange(location: match.range.location + 1, length: match.range.length - 1))
-            guard Self.day(named: word) != nil else { return nil }
-            return StyleRun(startUTF16: match.range.location, lenUTF16: match.range.length, bits: StyleBit.date)
+        guard line.contains("@") else { return [] }
+        return InkunoCore.lineDateRuns(line: line, today: CoreDates.ymd(.now)).map { run in
+            StyleRun(startUTF16: Int(run.startUtf16), lenUTF16: Int(run.lenUtf16), bits: StyleBit.date)
         }
     }
 
-    /// The day a `@` word names: a whole day name or an ISO date, the words the styler reads as a date. Nil otherwise.
-    /// The core completes prefixes ("mo" for Monday); only a whole word is a day.
+    /// The day a `@` word names: a whole day name or a written date, the words the styler reads as a date.
+    /// Nil otherwise: the core completes prefixes ("mo" for Monday), but only a whole word is a day.
     static func day(named word: String) -> InkunoCore.DateSuggestion? {
-        InkunoCore.dateSuggestions(query: word, today: CoreDates.ymd(.now)).first { day in
-            day.iso == word || day.label.split(separator: ",").first?.lowercased() == word.lowercased()
-        }
+        InkunoCore.dayNamed(word: word, today: CoreDates.ymd(.now))
     }
 
     /// The editor's bits for the core bits of `bits`, through `map`.

@@ -254,9 +254,112 @@ pub fn revision_compare(version: String, now: String) -> Result<String, Revision
     })
 }
 
+/// The most bytes a revision header is read to: a file with no closing `---` line within this many
+/// bytes (and one more) is not read further, and its header is unreadable. The desktop's limit.
+#[uniffi::export]
+pub fn revision_header_limit() -> u64 {
+    rev::HEADER_LIMIT as u64
+}
+
+/// Whether the first bytes of a revision file, read so far, hold its closing `---` line (see
+/// `inkuno_logic::revision::header_closed`): reading can stop there. The bytes may stop inside a
+/// character or a line.
+#[uniffi::export]
+pub fn revision_header_closed(bytes: Vec<u8>) -> bool {
+    rev::header_closed(&bytes)
+}
+
+/// A revision a save is to write: its number, its file name and its file text.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct PreparedRevision {
+    pub number: u32,
+    pub file_name: String,
+    pub rendered: String,
+}
+
+/// The revision a save writes (see `inkuno_logic::revision::prepare`): numbered after
+/// `saved_numbers`, its parent the latest of them, dated `unix_time`. `None` when `latest_text` (the
+/// latest revision's text, `None` when it cannot be read) is `text` already: no file then. The Swift
+/// side writes it without overwriting, and prepares again when the number is taken.
+#[uniffi::export]
+pub fn revision_prepare_save(
+    saved_numbers: Vec<u32>,
+    latest_text: Option<String>,
+    author: String,
+    unix_time: i64,
+    kind: RevisionKind,
+    memo: Option<String>,
+    text: String,
+) -> Option<PreparedRevision> {
+    let made = rev::prepare(
+        &saved_numbers,
+        latest_text.as_deref(),
+        &author,
+        unix_time,
+        kind.into(),
+        memo.as_deref(),
+        &text,
+    )?;
+    Some(PreparedRevision {
+        number: made.number,
+        file_name: rev::file_name(made.number),
+        rendered: rev::render(&made),
+    })
+}
+
+/// The notes of the two automatic revisions a restore of a version saves: the text before it, and
+/// the restored text, as written over the note.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct RestoreMemos {
+    pub before: String,
+    pub after: String,
+}
+
+/// The notes of the revisions around a restore of version `number`: `before restoring version N`,
+/// `version N restored` (the desktop's words, see `inkuno_logic::revision::restore_memos`).
+#[uniffi::export]
+pub fn revision_restore_memos(number: u32) -> RestoreMemos {
+    let (before, after) = rev::restore_memos(number, false);
+    RestoreMemos { before, after }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_is_prepared_once_per_new_text() {
+        let made = revision_prepare_save(
+            vec![1, 2],
+            Some("old\n".into()),
+            "ana".into(),
+            0,
+            RevisionKind::Auto,
+            Some("before restoring version 1".into()),
+            "new\n".into(),
+        )
+        .unwrap();
+        assert_eq!((made.number, made.file_name.as_str()), (3, "0003.md"));
+        let back = revision_parse(made.rendered).unwrap();
+        assert_eq!(back.parent, Some(2));
+        assert_eq!(back.note.as_deref(), Some("before restoring version 1"));
+        assert_eq!(back.text, "new\n");
+        assert_eq!(
+            revision_prepare_save(
+                vec![1],
+                Some("same".into()),
+                "a".into(),
+                0,
+                RevisionKind::Checkpoint,
+                None,
+                "same".into()
+            ),
+            None
+        );
+        assert_eq!(revision_restore_memos(3).after, "version 3 restored");
+        assert_eq!(revision_header_limit(), 16 * 1024);
+        assert!(revision_header_closed(b"---\nrevision: 1\n---\n".to_vec()));
+    }
 
     fn sample() -> Revision {
         Revision {

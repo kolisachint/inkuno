@@ -2,10 +2,14 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoCore
 
 final class TokensTests: XCTestCase {
     private let light = UITraitCollection(userInterfaceStyle: .light)
     private let dark = UITraitCollection(userInterfaceStyle: .dark)
+    /// The core's colours for each appearance (crates/inkuno-logic/src/palette.rs).
+    private let lightPalette = quietPalette(dark: false)
+    private let darkPalette = quietPalette(dark: true)
 
     /// Resolves a token to sRGB components for a trait collection.
     private func components(_ color: Color, _ traits: UITraitCollection) -> (r: Double, g: Double, b: Double, a: Double) {
@@ -25,36 +29,58 @@ final class TokensTests: XCTestCase {
     }
 
     func testSurfacesResolvePerAppearance() {
-        assertHex(InkColor.page, light, 0xe4e5e7)
-        assertHex(InkColor.page, dark, 0x0b0b0c)
-        assertHex(InkColor.ground, light, 0xeff0f1)
-        assertHex(InkColor.ground, dark, 0x141517)
-        assertHex(InkColor.sheet, light, 0xffffff)
-        assertHex(InkColor.sheet, dark, 0x1c1c1e)
+        assertHex(InkColor.page, light, lightPalette.page)
+        assertHex(InkColor.page, dark, darkPalette.page)
+        assertHex(InkColor.ground, light, lightPalette.ground)
+        assertHex(InkColor.ground, dark, darkPalette.ground)
+        assertHex(InkColor.sheet, light, lightPalette.sheet)
+        assertHex(InkColor.sheet, dark, darkPalette.sheet)
     }
 
     func testInkAndAccentResolvePerAppearance() {
-        assertHex(InkColor.ink, light, 0x1f2225)
-        assertHex(InkColor.ink, dark, 0xe6e6e6)
-        assertHex(InkColor.accent, light, 0x3a85f7)
-        assertHex(InkColor.accent, dark, 0x4b8ff8)
-        assertHex(InkColor.link, dark, 0x8ab4f8)
+        assertHex(InkColor.ink, light, lightPalette.ink)
+        assertHex(InkColor.ink, dark, darkPalette.ink)
+        assertHex(InkColor.accent, light, lightPalette.accent)
+        assertHex(InkColor.accent, dark, darkPalette.accent)
+        assertHex(InkColor.link, dark, darkPalette.link)
     }
 
     func testTranslucentWashesKeepTheirAlpha() {
-        assertHex(InkColor.line, light, 0x000000, alpha: 0.08)
-        assertHex(InkColor.line, dark, 0xffffff, alpha: 0.08)
-        assertHex(InkColor.selection, light, 0x3a85f7, alpha: 0.24)
-        assertHex(InkColor.selection, dark, 0x4b8ff8, alpha: 0.32)
-        assertHex(InkColor.scrim, dark, 0x000000, alpha: 0.45)
-        assertHex(InkColor.addWash, light, 0x2ea05a, alpha: 0.15)
-        assertHex(InkColor.deleteInk, dark, 0xff9d96)
+        assertHex(InkColor.hover, light, lightPalette.ink, alpha: lightPalette.hoverAlpha)
+        assertHex(InkColor.hover, dark, darkPalette.ink, alpha: darkPalette.hoverAlpha)
+        assertHex(InkColor.selected, dark, darkPalette.ink, alpha: darkPalette.pillAlpha)
+        assertHex(InkColor.pressed, light, lightPalette.ink, alpha: lightPalette.pressedAlpha)
+        assertHex(InkColor.selection, light, lightPalette.selection, alpha: lightPalette.selectionAlpha)
+        assertHex(InkColor.selection, dark, darkPalette.selection, alpha: darkPalette.selectionAlpha)
+        assertHex(InkColor.scrim, dark, darkPalette.scrim, alpha: darkPalette.scrimAlpha)
+        assertHex(InkColor.addWash, light, lightPalette.addWash)
+        assertHex(InkColor.deleteInk, dark, darkPalette.deleteInk)
     }
 
-    func testSoftenedDarkValuesFromSpec() {
-        assertHex(InkColor.codeLine, dark, 0x36373a)
-        assertHex(InkColor.gutterNumber, dark, 0x868686)
-        assertHex(InkColor.quote, dark, 0x676767)
+    func testDesktopValuesAreTheSourceOfTruth() {
+        // Values the iPhone used to hold itself; the core now gives the desktop's.
+        assertHex(InkColor.codeLine, dark, darkPalette.codeLine)
+        assertHex(InkColor.gutterNumber, dark, darkPalette.gutterNumber)
+        assertHex(InkColor.quote, dark, darkPalette.quote)
+        assertHex(InkColor.faint, dark, darkPalette.faint)
+        assertHex(InkColor.codeBackground, dark, darkPalette.codeBackground)
+        assertHex(InkColor.chipLine, dark, darkPalette.chipLine)
+        assertHex(InkColor.tableLine, dark, darkPalette.tableLine, alpha: darkPalette.tableLineAlpha)
+        assertHex(InkColor.syntaxComment, light, lightPalette.syntaxComment)
+    }
+
+    func testEveryTokenFollowsTheCoreForBothAppearances() {
+        assertHex(InkColor.commentWash, light, lightPalette.commentWash, alpha: lightPalette.commentWashAlpha)
+        assertHex(InkColor.commentWash, dark, darkPalette.commentWash, alpha: darkPalette.commentWashAlpha)
+        assertHex(InkColor.commentDot, dark, darkPalette.commentDot)
+        assertHex(InkColor.red, light, lightPalette.red)
+        assertHex(InkColor.alertCaution, dark, darkPalette.alertCaution)
+        assertHex(InkColor.syntaxFunction, light, lightPalette.syntaxFunction)
+        assertHex(InkColor.toast, dark, darkPalette.toast)
+        assertHex(InkColor.toastInk, light, lightPalette.toastInk)
+        assertHex(InkColor.field, light, lightPalette.field)
+        assertHex(InkColor.segmentOn, dark, darkPalette.segmentOn)
+        assertHex(InkColor.sideInk, dark, darkPalette.ink, alpha: darkPalette.sideInkAlpha)
     }
 
     func testThemePreferenceMapsToColorScheme() {

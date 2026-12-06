@@ -170,7 +170,7 @@ impl Editor {
     }
 
     pub(super) fn is_table_line(&self, line: &Range<usize>) -> bool {
-        self.content[line.clone()].trim_start().starts_with('|') && !self.in_code(line.start)
+        edits::is_table_line(&self.content, line)
     }
 
     /// Table line before the one starting at `start`, or after it.
@@ -184,21 +184,7 @@ impl Editor {
 
     /// The line is a table's dash line: the second one, when it has only dashes.
     pub(super) fn is_dash_row(&self, line: &Range<usize>) -> bool {
-        let first = self
-            .next_line(line, false)
-            .filter(|l| self.is_table_line(l));
-        let none_before = first.as_ref().is_some_and(|f| {
-            self.next_line(f, false)
-                .is_none_or(|l| !self.is_table_line(&l))
-        });
-        let text = &self.content[line.clone()];
-        none_before
-            && md::is_dashes(
-                &md::cells(text)
-                    .into_iter()
-                    .map(|r| text[r].to_string())
-                    .collect::<Vec<_>>(),
-            )
+        edits::is_dash_row(&self.content, line)
     }
 
     /// Cells (text bytes) of the table line containing `c`, and the one
@@ -265,16 +251,7 @@ impl Editor {
 
     /// The text of each cell of table `line` that `sel` touches, cut to the selection.
     pub(super) fn line_cells(&self, line: &Range<usize>, sel: &Range<usize>) -> Vec<Range<usize>> {
-        md::cells(&self.content[line.clone()])
-            .into_iter()
-            .filter_map(|cell| {
-                let (from, to) = (
-                    (line.start + cell.start).max(sel.start),
-                    (line.start + cell.end).min(sel.end),
-                );
-                (from < to).then(|| self.off_escape(from, false)..self.off_escape(to, true))
-            })
-            .collect()
+        edits::line_cells(&self.content, line, sel)
     }
 
     /// Runs a gesture that edits cells, then realigns the tables it touched: the selection
@@ -365,13 +342,7 @@ impl Editor {
 
     /// A byte that does not split a `\|`: the grid shows it as a single sign.
     pub(super) fn off_escape(&self, t: usize, forward: bool) -> usize {
-        let b = self.content.as_bytes();
-        let backslashes = b[..t].iter().rev().take_while(|&&x| x == b'\\').count();
-        if t < b.len() && b[t] == b'|' && backslashes % 2 == 1 {
-            if forward { t + 1 } else { t - 1 }
-        } else {
-            t
-        }
+        edits::off_escape(&self.content, t, forward)
     }
 
     /// Horizontal move in a table line: skips the `|` and spaces

@@ -7,7 +7,7 @@ import InkunoCore
 /// changed the same lines, so a clean merge is impossible. The tree shows that copy with a warning
 /// dot; this sheet compares the two versions and keeps one or both.
 ///
-/// The sheet appears only when `merge_onto` (`InkunoCore.mergeOnto`) returns nil for the two texts.
+/// The sheet appears only when `merge_texts` (`InkunoCore.mergeTexts`) returns nil for the two texts.
 /// Otherwise the caller applies the clean merge silently and never shows this sheet.
 struct ConflictSheet: View {
     @Environment(VaultStore.self) private var vault
@@ -127,8 +127,8 @@ struct ConflictSheet: View {
             ours = try missingNoteTolerating { try vault.readNote(at: target) }
             theirs = try vault.readNote(at: conflictURL)
             if let base = try? cleanMergeBase(for: target),
-               let edits = InkunoCore.mergeOnto(base: base, ours: ours, theirs: theirs) {
-                applyCleanMerge(edits: edits, target: target, priorText: ours)
+               let merged = InkunoCore.mergeTexts(base: base, ours: ours, theirs: theirs) {
+                applyCleanMerge(merged, target: target, priorText: ours)
                 return
             }
             loaded = true
@@ -144,9 +144,8 @@ struct ConflictSheet: View {
         return try vault.readRevisionText(number: latest, for: target)
     }
 
-    private func applyCleanMerge(edits: [MergeEdit], target: URL, priorText: String) {
+    private func applyCleanMerge(_ merged: String, target: URL, priorText: String) {
         do {
-            let merged = ConflictMerge.apply(edits: edits, to: ours)
             try vault.saveVersion(of: target)
             try vault.writeNote(merged, to: target)
             let trashed = try vault.trashItem(at: conflictURL)
@@ -169,7 +168,7 @@ struct ConflictSheet: View {
     private func apply() {
         guard let target = targetURL else { return }
         let priorText = ours
-        let result = ConflictMerge.result(ours: ours, theirs: theirs, choice: choice)
+        let result = InkunoCore.conflictResult(ours: ours, theirs: theirs, choice: choice.core)
         do {
             try vault.saveVersion(of: target)
             let targetExists = FileManager.default.fileExists(atPath: target.path)
@@ -213,6 +212,15 @@ enum ConflictChoice: CaseIterable, Identifiable {
 
     var actionTitle: String { title }
 
+    /// The core's choice: the iPhone's text is ours, the Mac's (the copy) theirs.
+    var core: InkunoCore.MergeChoice {
+        switch self {
+        case .both: return .both
+        case .iphone: return .ours
+        case .mac: return .theirs
+        }
+    }
+
     var explanation: String {
         switch self {
         case .both: return "Lines both sides changed appear twice, Mac first. Delete the one you do not want in the note."
@@ -230,20 +238,20 @@ enum ConflictChoice: CaseIterable, Identifiable {
     }
 }
 
-/// One side of the conflict: every line, with the lines the other side changed differently marked.
+/// One side of the conflict: every line, with the lines the other side changed marked (core
+/// `conflict_lines`).
 private struct ConflictLines: View {
     let text: String
     let other: String
 
     var body: some View {
-        let mine = text.components(separatedBy: "\n")
-        let theirs = other.components(separatedBy: "\n")
-        ForEach(Array(mine.enumerated()), id: \.offset) { index, line in
-            Text(line.isEmpty ? " " : line)
+        let lines = InkunoCore.conflictLines(text: text, other: other)
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            Text(line.text.isEmpty ? " " : line.text)
                 .font(InkType.mono)
                 .foregroundStyle(InkColor.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .listRowBackground(index < theirs.count && theirs[index] != line ? InkColor.selection : Color.clear)
+                .listRowBackground(line.changed ? InkColor.selection : Color.clear)
         }
     }
 }
@@ -255,7 +263,7 @@ private struct ConflictResultPreview: View {
     let choice: ConflictChoice
 
     var body: some View {
-        let lines = ConflictMerge.result(ours: ours, theirs: theirs, choice: choice).components(separatedBy: "\n")
+        let lines = InkunoCore.conflictResult(ours: ours, theirs: theirs, choice: choice.core).components(separatedBy: "\n")
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
             Text(line.isEmpty ? " " : line)
                 .font(InkType.mono)
@@ -283,51 +291,5 @@ enum ConflictMerge {
     /// Whether `url` names a conflict copy (`Name (conflict DATE).ext`).
     static func isConflictCopy(_ url: URL) -> Bool {
         target(ofConflictCopy: url) != nil
-    }
-
-    /// What `choice` writes to the note. Merge both keeps both variants of each clashing line, Mac
-    /// (theirs) first, then iPhone (ours); unchanged lines appear once. Lines are compared by index,
-    /// as the prototype does; a longer side's extra lines are kept.
-    static func result(ours: String, theirs: String, choice: ConflictChoice) -> String {
-        switch choice {
-        case .iphone: return ours
-        case .mac: return theirs
-        case .both: return mergeBoth(ours: ours, theirs: theirs)
-        }
-    }
-
-    /// Both variants of each clashing line, Mac first. Line `i` clashes when both sides have it and
-    /// differ; the Mac line then the iPhone line are kept. Anything else is kept once.
-    static func mergeBoth(ours: String, theirs: String) -> String {
-        let mine = ours.components(separatedBy: "\n")
-        let mac = theirs.components(separatedBy: "\n")
-        var out: [String] = []
-        for index in 0..<max(mine.count, mac.count) {
-            switch (index < mac.count, index < mine.count) {
-            case (true, true) where mac[index] != mine[index]:
-                out.append(mac[index])
-                out.append(mine[index])
-            case (true, true):
-                out.append(mine[index])
-            case (true, false):
-                out.append(mac[index])
-            case (false, true):
-                out.append(mine[index])
-            case (false, false):
-                break
-            }
-        }
-        return out.joined(separator: "\n")
-    }
-
-    /// Applies the core's merge edits (UTF-16 ranges in `ours` as it was) from the last to the first,
-    /// as the editor does.
-    static func apply(edits: [MergeEdit], to ours: String) -> String {
-        var units = Array(ours.utf16)
-        for edit in edits.reversed() {
-            let replacement = Array(edit.replacement.utf16)
-            units.replaceSubrange(Int(edit.startUtf16)..<Int(edit.endUtf16), with: replacement)
-        }
-        return String(decoding: units, as: UTF16.self)
     }
 }

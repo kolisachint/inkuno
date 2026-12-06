@@ -118,13 +118,4 @@ final class ImageFileTests: XCTestCase {
             return XCTFail("expected broken")
         }
     }
-
-    // MARK: Rename keeps the extension
-
-    func testRenameTargetKeepsTheExtension() {
-        XCTAssertEqual(ImageFileView.renameTarget(name: "dog", originalExtension: "png"), "dog.png")
-        XCTAssertEqual(ImageFileView.renameTarget(name: "  dog  ", originalExtension: "png"), "dog.png")
-        XCTAssertEqual(ImageFileView.renameTarget(name: "dog.jpg", originalExtension: "png"), "dog.jpg")
-        XCTAssertEqual(ImageFileView.renameTarget(name: "dog", originalExtension: ""), "dog")
-    }
 }

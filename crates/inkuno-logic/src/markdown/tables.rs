@@ -469,7 +469,7 @@ pub fn transpose(rows: &[Vec<String>]) -> Vec<Vec<String>> {
 }
 
 /// Width of a line written in text columns: ideographs and emojis take two.
-pub(super) fn columns(text: &str) -> usize {
+pub fn columns(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 

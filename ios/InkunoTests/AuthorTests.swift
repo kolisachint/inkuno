@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import Inkuno
 
-/// The author name in Settings › Editor: cleaned like the desktop's `clean_author`
-/// (`crates/inkuno-logic/src/revision.rs`), and used for revisions and comment bylines.
+/// The author name in Settings › Editor: cleaned by the core's `author_or_unknown` (its cases are
+/// tested in `crates/inkuno-logic/src/revision.rs`), and used for revisions and comment bylines.
 final class AuthorTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suiteName = ""
@@ -20,24 +20,6 @@ final class AuthorTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: Cleaning
-
-    func testCleanTrimsAndCollapsesWhitespace() {
-        XCTAssertEqual(AuthorName.clean("  Ana   Kim  "), "Ana Kim")
-        XCTAssertEqual(AuthorName.clean(""), "")
-        XCTAssertEqual(AuthorName.clean("   "), "")
-    }
-
-    func testCleanStripsNewlinesAndTabs() {
-        XCTAssertEqual(AuthorName.clean("bo\nb"), "bo b")
-        XCTAssertEqual(AuthorName.clean("a\tb"), "a b")
-        XCTAssertEqual(AuthorName.clean("a\r\nb"), "a b")
-    }
-
-    func testCleanKeepsANormalName() {
-        XCTAssertEqual(AuthorName.clean("Sachin Kolisetty"), "Sachin Kolisetty")
-    }
-
     // MARK: Resolution
 
     func testResolvedFallsBackToUnknownWhenEmpty() {
@@ -50,6 +32,8 @@ final class AuthorTests: XCTestCase {
 
     func testResolvedCleansTheStoredName() {
         defaults.set("  Ana Kim  ", forKey: AppearanceKey.authorName)
+        XCTAssertEqual(AuthorName.resolved(in: defaults), "Ana Kim")
+        defaults.set("Ana\n  Kim", forKey: AppearanceKey.authorName)
         XCTAssertEqual(AuthorName.resolved(in: defaults), "Ana Kim")
     }
 

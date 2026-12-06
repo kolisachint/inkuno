@@ -1,3 +1,4 @@
+import InkunoCore
 import SwiftUI
 import UIKit
 import WebKit
@@ -261,7 +262,7 @@ struct ImageFileView: View {
     /// otherwise add `.md`). Refuses nothing itself: a taken name throws and shows its message.
     private func rename() {
         renaming = false
-        let target = Self.renameTarget(name: renameText, originalExtension: currentURL.pathExtension)
+        let target = renameKeepingExt(typed: renameText, ext: currentURL.pathExtension)
         guard !target.isEmpty else { return }
         do {
             let renamed = try vault.renameItem(at: currentURL, to: target)
@@ -272,14 +273,6 @@ struct ImageFileView: View {
         }
     }
 
-    /// The name a rename writes: the typed name, keeping the original extension when none is typed.
-    static func renameTarget(name: String, originalExtension ext: String) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if URL(fileURLWithPath: trimmed).pathExtension.isEmpty, !ext.isEmpty {
-            return trimmed + "." + ext
-        }
-        return trimmed
-    }
 
     /// Moves the image to the vault's trash and closes. Undo restores it to the folder it came from.
     private func moveToTrash() {

@@ -11,8 +11,11 @@
 //! (`history`), the paths and trash names (`files`), the links (`wiki`), the comments (`comments`), the note's name from its text (`titles`),
 //! the merge of an outside change (`merging`), and the vault index with its search (`index`).
 
+mod blocks;
 mod changes;
+mod commands;
 mod comments;
+mod conflicts;
 mod editing;
 mod figures;
 mod files;
@@ -21,13 +24,21 @@ mod index;
 mod lines;
 mod merging;
 mod notes;
+mod pages;
+mod palette;
+mod palette_cmds;
 mod search;
+mod tables;
 mod text;
 mod titles;
+mod vault;
 mod wiki;
 
+pub use blocks::{DateRun, FigureInfo, FigureInfoKind, PictureInfo};
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
+pub use commands::{BlockTurn, EditSpan, InlineStyle, SlashBlock, TaskBox};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};
+pub use conflicts::{ConflictLine, MergeChoice};
 pub use editing::{EnterOutcome, TextEdit};
 pub use figures::{FigureError, FigureImage, FigureInk};
 pub use history::{
@@ -35,13 +46,18 @@ pub use history::{
 };
 pub use index::{NoteInput, NoteRef, RecalledNote, SearchHit, SearchKind, VaultIndex};
 pub use lines::{
-    CalloutInfo, DocumentLayout, HeadingInfo, LineInfo, LineKind, LineLayout, LinkInfo, LinkKind,
-    NoteIndex, StyleBits, StyleRun,
+    CalloutInfo, DocumentLayout, HeadingInfo, LineInfo, LineKind, LineLayout, LineSpan, LinkInfo,
+    LinkKind, NoteIndex, StyleBits, StyleRun,
 };
 pub use merging::MergeEdit;
 pub use notes::{DateSuggestion, Hms, Ymd};
+pub use pages::PageRoute;
+pub use palette::Palette;
+pub use palette_cmds::PaletteCommandInfo;
 pub use search::SnippetLine;
-pub use titles::{h1_of, title_of};
+pub use tables::{GridPipe, GridRow, GridSpan, TableGrid};
+pub use titles::{follows_title, follows_title_at_load, h1_of, title_of};
+pub use vault::{ClassifiedEntry, EntryKind, RawDirItem};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 
 uniffi::setup_scaffolding!();

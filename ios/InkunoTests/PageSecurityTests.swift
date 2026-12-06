@@ -33,36 +33,5 @@ final class PageSecurityTests: XCTestCase {
         XCTAssertEqual(PageContentRules.identifier, "inkuno.block-network")
     }
 
-    // MARK: Navigation policy (see `PageNavigation`)
-
-    func testInFolderFilesLoad() {
-        let root = URL(fileURLWithPath: "/vault/page")
-        let figure = URL(fileURLWithPath: "/vault/page/fig.png")
-        XCTAssertEqual(PageNavigation.route(url: figure, root: root, isUserLink: true), .allow)
-        XCTAssertEqual(PageNavigation.route(url: figure, root: root, isUserLink: false), .allow)
-    }
-
-    func testSameFolderNoteOpensAsItsNote() {
-        let root = URL(fileURLWithPath: "/vault/page")
-        let note = URL(fileURLWithPath: "/vault/page/Note.md")
-        XCTAssertEqual(PageNavigation.route(url: note, root: root, isUserLink: true), .vaultFile(note))
-        XCTAssertEqual(PageNavigation.route(url: note, root: root, isUserLink: false), .vaultFile(note))
-    }
-
-    func testOutsideAsksOnlyForATappedMainFrameLink() {
-        let root = URL(fileURLWithPath: "/vault/page")
-        let climbed = URL(fileURLWithPath: "/vault/secret.md")
-        XCTAssertEqual(PageNavigation.route(url: climbed, root: root, isUserLink: true), .ask(climbed))
-        XCTAssertEqual(PageNavigation.route(url: climbed, root: root, isUserLink: false), .cancel)
-        let web = URL(string: "https://example.com")!
-        XCTAssertEqual(PageNavigation.route(url: web, root: root, isUserLink: true), .ask(web))
-        XCTAssertEqual(PageNavigation.route(url: web, root: root, isUserLink: false), .cancel)
-    }
-
-    func testAboutLoads() {
-        let root = URL(fileURLWithPath: "/vault/page")
-        let blank = URL(string: "about:blank")!
-        XCTAssertEqual(PageNavigation.route(url: blank, root: root, isUserLink: true), .allow)
-        XCTAssertEqual(PageNavigation.route(url: blank, root: root, isUserLink: false), .allow)
-    }
+    // The navigation policy is the core's (`routes::route`, `page_route`), tested in Rust.
 }

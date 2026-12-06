@@ -176,9 +176,211 @@ pub fn relink_note(
     }
 }
 
+/// The vault-relative path of a file named `name` in the folder of `rel_path` (`ideas/a.md` and
+/// `b.md` give `ideas/b.md`; `a.md` gives `b.md`).
+#[uniffi::export]
+pub fn sibling_path(rel_path: String, name: String) -> String {
+    match rel_path.trim_end_matches('/').rsplit_once('/') {
+        Some((folder, _)) => format!("{folder}/{name}"),
+        None => name,
+    }
+}
+
+/// A note that a rename may relink: its vault-relative path, its file's text and the pending changes
+/// beside it.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct RelinkCandidate {
+    pub path: String,
+    pub base: String,
+    pub pending: Vec<PendingEntry>,
+}
+
+/// One note a rename rewrites: its vault-relative path and its new text.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct RelinkRewrite {
+    pub path: String,
+    pub text: String,
+}
+
+/// The notes a rename rewrites the links of, with their new text, and whether a link to rewrite sits
+/// in a pending change: then nothing may be renamed (`refused`), as the desktop refuses.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct RelinkPlan {
+    pub rewrites: Vec<RelinkRewrite>,
+    pub refused: bool,
+}
+
+/// The file name without its extension: `Draft.md` is `Draft`.
+fn stem(file_name: &str) -> &str {
+    Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(file_name)
+}
+
+/// The links a note's rename rewrites across the vault (the desktop's `link_scan`): the `[[links]]` to
+/// its old name, unless they stay (`inkuno_logic::wiki::relink_set`: the names match ignoring case, or
+/// another of `all_note_paths` is still called the old name), and the relative addresses of its file.
+/// The note is at `current_rel` and is renamed from `old_file_name` to `new_file_name`, both in the
+/// folder of `current_rel`; it is left out of the rewrites (its editor holds its text). Each
+/// candidate is checked against its pending changes (`relink_note`). Nothing is written.
+#[uniffi::export]
+pub fn relink_plan(
+    current_rel: String,
+    old_file_name: String,
+    new_file_name: String,
+    all_note_paths: Vec<String>,
+    candidates: Vec<RelinkCandidate>,
+) -> RelinkPlan {
+    let mut plan = RelinkPlan {
+        rewrites: Vec::new(),
+        refused: false,
+    };
+    let old_rel = sibling_path(current_rel.clone(), old_file_name.clone());
+    let new_rel = sibling_path(current_rel.clone(), new_file_name.clone());
+    if old_rel == new_rel {
+        return plan;
+    }
+    let (old, new) = (stem(&old_file_name), stem(&new_file_name));
+    let others = all_note_paths
+        .iter()
+        .filter(|path| **path != current_rel)
+        .map(|path| stem(path.rsplit('/').next().unwrap_or(path)));
+    let rewrite_wiki = !wiki::links_kept(others, old, new);
+    for note in candidates.into_iter().filter(|n| n.path != current_rel) {
+        match relink_note(
+            note.base,
+            note.pending,
+            note.path.clone(),
+            old.to_string(),
+            new.to_string(),
+            rewrite_wiki,
+            Some(old_rel.clone()),
+            Some(new_rel.clone()),
+        ) {
+            NoteRelink::Unchanged => {}
+            NoteRelink::Refused => plan.refused = true,
+            NoteRelink::Rewritten { base } => plan.rewrites.push(RelinkRewrite {
+                path: note.path,
+                text: base,
+            }),
+        }
+    }
+    plan
+}
+
+/// The Markdown link `[title](address)` to the note `target_rel`, written in a note of the folder
+/// `from_folder_rel` (`""` for the root), as the desktop's picker writes it
+/// (`inkuno_logic::wiki::link_to`): relative, names percent-encoded, brackets of the title escaped.
+#[uniffi::export]
+pub fn markdown_link(title: String, from_folder_rel: String, target_rel: String) -> String {
+    wiki::link_to(
+        &title,
+        Path::new(""),
+        Path::new(&from_folder_rel),
+        Path::new(&target_rel),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(path: &str, base: &str, pending: Vec<PendingEntry>) -> RelinkCandidate {
+        RelinkCandidate {
+            path: path.into(),
+            base: base.into(),
+            pending,
+        }
+    }
+
+    #[test]
+    fn a_sibling_shares_the_folder() {
+        assert_eq!(
+            sibling_path("ideas/a.md".into(), "b.md".into()),
+            "ideas/b.md"
+        );
+        assert_eq!(sibling_path("a.md".into(), "b.md".into()), "b.md");
+    }
+
+    #[test]
+    fn a_rename_plans_the_rewrites_across_the_vault() {
+        let paths: Vec<String> = ["Final.md", "Journal.md", "Other.md"]
+            .map(String::from)
+            .to_vec();
+        let plan = relink_plan(
+            "Final.md".into(),
+            "Draft.md".into(),
+            "Final.md".into(),
+            paths.clone(),
+            vec![
+                candidate("Final.md", "# Final\nsee [[Draft]]\n", vec![]),
+                candidate(
+                    "Journal.md",
+                    "See [[Draft]], [[draft|it]] and [the draft](Draft.md).\n",
+                    vec![],
+                ),
+                candidate("Other.md", "[[Elsewhere]]\n", vec![]),
+            ],
+        );
+        assert_eq!(
+            plan,
+            RelinkPlan {
+                rewrites: vec![RelinkRewrite {
+                    path: "Journal.md".into(),
+                    text: "See [[Final]], [[Final|it]] and [the draft](Final.md).\n".into()
+                }],
+                refused: false,
+            }
+        );
+        // Another note still called `Draft`: the `[[links]]` stay, the address follows the file.
+        let mut with_twin = paths.clone();
+        with_twin.push("ideas/Draft.md".into());
+        let plan = relink_plan(
+            "Final.md".into(),
+            "Draft.md".into(),
+            "Final.md".into(),
+            with_twin,
+            vec![candidate("Journal.md", "[[Draft]] [d](Draft.md)\n", vec![])],
+        );
+        assert_eq!(plan.rewrites[0].text, "[[Draft]] [d](Final.md)\n");
+        // Same name: nothing to do.
+        let same = relink_plan(
+            "Draft.md".into(),
+            "Draft.md".into(),
+            "Draft.md".into(),
+            paths,
+            vec![candidate("Journal.md", "[[Draft]]\n", vec![])],
+        );
+        assert!(same.rewrites.is_empty() && !same.refused);
+    }
+
+    #[test]
+    fn a_link_in_a_pending_change_refuses_the_rename() {
+        let mut pending = entry("", "see [[Draft]]\n", "a\n", "b\n");
+        pending.at = 2;
+        let plan = relink_plan(
+            "Draft.md".into(),
+            "Draft.md".into(),
+            "Final.md".into(),
+            vec!["Draft.md".into(), "Journal.md".into()],
+            vec![candidate("Journal.md", "a\nb\n", vec![pending])],
+        );
+        assert!(plan.refused);
+        assert!(plan.rewrites.is_empty());
+    }
+
+    #[test]
+    fn a_copied_link_is_relative_and_encoded() {
+        assert_eq!(
+            markdown_link("Plan".into(), String::new(), "ideas/Plan.md".into()),
+            "[Plan](ideas/Plan.md)"
+        );
+        assert_eq!(
+            markdown_link("My [x]".into(), "ideas".into(), "other/My x.md".into()),
+            "[My \\[x\\]](../other/My%20x.md)"
+        );
+    }
 
     fn entry(old: &str, new: &str, before: &str, after: &str) -> PendingEntry {
         PendingEntry {

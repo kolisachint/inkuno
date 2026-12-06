@@ -358,7 +358,8 @@ impl Shell {
                 // link points at it.
                 let scratch = platform::scratch::holds(path);
                 self.pane_mut().scratch = scratch;
-                self.pane_mut().synced = !scratch && vault::stem(path) == vault::title_of(&text);
+                self.pane_mut().synced = !scratch
+                    && inkuno_logic::title::follows_at_load(&vault::stem(path), &text, false);
                 self.pane_mut().fresh = false;
                 self.pane_mut().h1 = vault::h1_of(&text);
                 self.pane_mut().origin = (!scratch).then(|| vault::stem(path));
@@ -939,9 +940,9 @@ impl Shell {
             None => (shown.clone(), Vec::new()),
         };
         // A `#` title added or changed at the top: the file now bears its name.
-        if vault::h1_of(&content).is_some_and(|h1| self.pane().h1.as_ref() != Some(&h1)) {
-            self.pane_mut().synced = true;
-        }
+        let synced =
+            inkuno_logic::title::follows(self.pane().synced, self.pane().h1.as_deref(), &content);
+        self.pane_mut().synced = synced;
         // A title that renames the file (as `vault::save` decides it) is refused, with nothing
         // written, when the links to the old name would change a pending change.
         if let Some(current) = self.pane().path.clone()
@@ -1275,35 +1276,14 @@ impl Shell {
     }
 }
 
-/// Where to write the other side's version of a conflicting note: next to it, as Dropbox
-/// and Syncthing do (plain-folder sync keeps both versions, no markers in the note).
-fn conflict_path(path: &Path, date: &str) -> PathBuf {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let name = match path.extension() {
-        Some(extension) => format!("{stem} (conflict {date}).{}", extension.to_string_lossy()),
-        None => format!("{stem} (conflict {date})"),
-    };
-    path.with_file_name(name)
-}
-
-/// `conflict_path`, numbered when that name is taken: nothing is overwritten.
+/// Where to write the other side's version of a conflicting note: next to it, as Dropbox and
+/// Syncthing do (`inkuno_logic::names::conflict_name`), numbered when that name is taken: nothing is
+/// overwritten.
 fn free_conflict_path(path: &Path, date: &str) -> PathBuf {
-    let named = conflict_path(path, date);
-    let mut other = named.clone();
-    let mut n = 1;
-    while other.exists() {
-        n += 1;
-        let stem = named
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-        other = named.with_file_name(match named.extension() {
-            Some(extension) => format!("{stem} {n}.{}", extension.to_string_lossy()),
-            None => format!("{stem} {n}"),
-        });
-    }
-    other
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(inkuno_logic::names::free_conflict_name(&name, date, |n| {
+        path.with_file_name(n).exists()
+    }))
 }
 
 /// The folder an HTML page is served from, its own folder, when the page can be served from there.

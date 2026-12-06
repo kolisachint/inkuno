@@ -1,9 +1,14 @@
+import InkunoCore
 import SwiftUI
 import UIKit
 
 // Design tokens from docs/design/prototypes/v3-ios.html (summarised in /tmp/inkuno-ios/spec.md).
 // Every colour is a dynamic UIColor-backed Color, so it follows the trait collection, which
 // `.preferredColorScheme` sets from the Theme setting.
+//
+// The colour values are not here. They are the core's `Palette` (crates/inkuno-logic/src/palette.rs),
+// the desktop's Dark and Light looks, one record per appearance. This file only wires them to
+// the trait collection.
 
 /// Builds an sRGB UIColor from 0xRRGGBB and an alpha.
 private func rgb(_ hex: UInt32, _ alpha: Double = 1) -> UIColor {
@@ -22,81 +27,93 @@ private func dyn(_ light: UIColor, _ dark: UIColor) -> Color {
     })
 }
 
+private let lightPalette = quietPalette(dark: false)
+private let darkPalette = quietPalette(dark: true)
+
+/// A Color whose colour is `hex` of the core's palette, in each appearance, at the alpha `alpha`
+/// (1 when there is none).
+private func token(_ hex: KeyPath<Palette, UInt32>, alpha: KeyPath<Palette, Double>? = nil) -> Color {
+    dyn(
+        rgb(lightPalette[keyPath: hex], alpha.map { lightPalette[keyPath: $0] } ?? 1),
+        rgb(darkPalette[keyPath: hex], alpha.map { darkPalette[keyPath: $0] } ?? 1)
+    )
+}
+
 enum InkColor {
     // Surfaces
-    static let page = dyn(rgb(0xe4e5e7), rgb(0x0b0b0c))
-    static let ground = dyn(rgb(0xeff0f1), rgb(0x141517))
-    static let sheet = dyn(rgb(0xffffff), rgb(0x1c1c1e))
+    static let page = token(\.page)
+    static let ground = token(\.ground)
+    static let sheet = token(\.sheet)
 
     // Ink
-    static let ink = dyn(rgb(0x1f2225), rgb(0xe6e6e6))
-    static let sideInk = dyn(rgb(0x1f2225, 0.85), rgb(0xe6e6e6, 0.82))
-    static let soft = dyn(rgb(0x5d6064), rgb(0xa3a5a8))
-    static let faint = dyn(rgb(0x9c9fa0), rgb(0x6f7174))
-    static let icon = dyn(rgb(0x3f4143), rgb(0xc9cacb))
+    static let ink = token(\.ink)
+    static let sideInk = token(\.ink, alpha: \.sideInkAlpha)
+    static let soft = token(\.soft)
+    static let faint = token(\.faint)
+    static let icon = token(\.icon)
 
-    // Interaction washes
-    static let line = dyn(rgb(0x000000, 0.08), rgb(0xffffff, 0.08))
-    static let hover = dyn(rgb(0x000000, 0.045), rgb(0xffffff, 0.055))
-    static let selected = dyn(rgb(0x000000, 0.072), rgb(0xffffff, 0.085))
-    static let pressed = dyn(rgb(0x000000, 0.09), rgb(0xffffff, 0.11))
+    // Interaction washes: hover, selected (the pill) and pressed are the ink at their alpha
+    static let line = token(\.line)
+    static let hover = token(\.ink, alpha: \.hoverAlpha)
+    static let selected = token(\.ink, alpha: \.pillAlpha)
+    static let pressed = token(\.ink, alpha: \.pressedAlpha)
 
     // Accent and links
-    static let accent = dyn(rgb(0x3a85f7), rgb(0x4b8ff8))
-    static let selection = dyn(rgb(0x3a85f7, 0.24), rgb(0x4b8ff8, 0.32))
-    static let link = dyn(rgb(0x105592), rgb(0x8ab4f8))
-    static let tint = dyn(rgb(0x3a85f7), rgb(0x3a85f7))
+    static let accent = token(\.accent)
+    static let selection = token(\.selection, alpha: \.selectionAlpha)
+    static let link = token(\.link)
+    static let tint = token(\.tint)
+    static let highlight = token(\.highlight, alpha: \.highlightAlpha)
 
     // Code, tables, quotes
-    static let codeBackground = dyn(rgb(0xfbfbfb), rgb(0x212123))
-    static let codeLine = dyn(rgb(0xeaebeb), rgb(0x36373a))
-    static let gutter = dyn(rgb(0xf8f8f8), rgb(0x1f1f21))
-    static let gutterNumber = dyn(rgb(0xb9babc), rgb(0x868686))
-    static let tableHeader = dyn(rgb(0xf8f8f8), rgb(0x232325))
-    static let tableLine = dyn(rgb(0x000000, 0.09), rgb(0xffffff, 0.09))
-    static let chip = dyn(rgb(0xf6f6f7), rgb(0x262628))
-    static let chipLine = dyn(rgb(0xe2e3e3), rgb(0x353638))
-    static let popover = dyn(rgb(0xfafafa), rgb(0x2a2a2c))
-    static let quote = dyn(rgb(0xc9cacb), rgb(0x676767))
+    static let codeBackground = token(\.codeBackground)
+    static let codeLine = token(\.codeLine)
+    static let gutter = token(\.gutter)
+    static let gutterNumber = token(\.gutterNumber)
+    static let tableHeader = token(\.tableHeader)
+    static let tableLine = token(\.tableLine, alpha: \.tableLineAlpha)
+    static let chip = token(\.chip)
+    static let chipLine = token(\.chipLine)
+    static let popover = token(\.popover)
+    static let quote = token(\.quote)
 
     // Controls
-    static let segment = dyn(rgb(0xebeced), rgb(0x202022))
-    static let segmentOn = dyn(rgb(0xffffff), rgb(0x3a3a3c))
-    static let field = dyn(rgb(0x8a8d91), rgb(0x6f7174))
+    static let segment = token(\.segment)
+    static let segmentOn = token(\.segmentOn)
+    static let field = token(\.field)
 
     // Syntax highlighting
-    static let syntaxComment = dyn(rgb(0x8a8d93), rgb(0x8d9096))
-    static let syntaxKeyword = dyn(rgb(0xb2565c), rgb(0xe06c75))
-    static let syntaxString = dyn(rgb(0x89713a), rgb(0xd8b25c))
-    static let syntaxNumber = dyn(rgb(0x9759b3), rgb(0xc58af9))
-    static let syntaxType = dyn(rgb(0x3878b1), rgb(0x6cb6ff))
-    static let syntaxFunction = dyn(rgb(0x5f7e43), rgb(0x98c379))
+    static let syntaxComment = token(\.syntaxComment)
+    static let syntaxKeyword = token(\.syntaxKeyword)
+    static let syntaxString = token(\.syntaxString)
+    static let syntaxNumber = token(\.syntaxNumber)
+    static let syntaxType = token(\.syntaxType)
+    static let syntaxFunction = token(\.syntaxFunction)
 
     // Callout alerts
-    static let alertNote = dyn(rgb(0x2f6fd6), rgb(0x6ea6ff))
-    static let alertTip = dyn(rgb(0x2f8a57), rgb(0x58c48a))
-    static let alertImportant = dyn(rgb(0x7c4dd6), rgb(0xa98bff))
-    static let alertWarning = dyn(rgb(0xa8650a), rgb(0xe0a23c))
-    static let alertCaution = dyn(rgb(0xc93a3a), rgb(0xff7b72))
+    static let alertNote = token(\.alertNote)
+    static let alertTip = token(\.alertTip)
+    static let alertImportant = token(\.alertImportant)
+    static let alertWarning = token(\.alertWarning)
+    static let alertCaution = token(\.alertCaution)
 
     // Toast
-    static let toast = dyn(rgb(0x1f2225), rgb(0xe6e6e6))
-    static let toastInk = dyn(rgb(0xffffff), rgb(0x1c1c1e))
+    static let toast = token(\.toast)
+    static let toastInk = token(\.toastInk)
 
     // Diff and pending changes
-    static let addWash = dyn(rgb(0x2ea05a, 0.15), rgb(0x58c48a, 0.16))
-    static let addInk = dyn(rgb(0x1f7a43), rgb(0x7fe0a6))
-    static let deleteWash = dyn(rgb(0xc93a3a, 0.11), rgb(0xff7b72, 0.15))
-    static let deleteInk = dyn(rgb(0xb3322f), rgb(0xff9d96))
+    static let addWash = token(\.addWash)
+    static let addInk = token(\.addInk)
+    static let deleteWash = token(\.deleteWash)
+    static let deleteInk = token(\.deleteInk)
 
     // Comments
-    static let commentWash = dyn(rgb(0xe8b01e, 0.26), rgb(0xe8b01e, 0.22))
-    static let commentDot = dyn(rgb(0xc98a00), rgb(0xf0c040))
+    static let commentWash = token(\.commentWash, alpha: \.commentWashAlpha)
+    static let commentDot = token(\.commentDot)
 
     // Highlight, scrim, destructive
-    static let highlight = dyn(rgb(0x3a85f7, 0.16), rgb(0x4b8ff8, 0.24))
-    static let scrim = dyn(rgb(0x000000, 0.12), rgb(0x000000, 0.45))
-    static let red = dyn(rgb(0xc93a3a), rgb(0xff7b72))
+    static let scrim = token(\.scrim, alpha: \.scrimAlpha)
+    static let red = token(\.red)
 }
 
 enum InkType {

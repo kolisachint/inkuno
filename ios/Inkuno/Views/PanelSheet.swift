@@ -81,7 +81,7 @@ struct PanelSheet: View {
                 Text("The current text is saved as a version first, so nothing is lost.")
             }
             .confirmationDialog(
-                "Delete \(clearCount) saved \(clearCount == 1 ? "version" : "versions") of this note for good?",
+                "Delete \(countLabel(n: UInt64(clamping: clearCount), one: "saved version", many: "saved versions")) of this note for good?",
                 isPresented: $confirmClear,
                 titleVisibility: .visible
             ) {
@@ -271,13 +271,10 @@ struct PanelSheet: View {
 
     // MARK: Backlinks
 
-    /// The version's name: its memo ("Before restoring version 1"), or "Saved version" / "Automatic version" when
-    /// it has none. The row title and the restore question both show it.
+    /// The version's name (core `revision_title`): its memo ("Before restoring version 1"), or "Saved version" /
+    /// "Automatic version" when it has none. The row title and the restore question both show it.
     private func versionName(_ header: RevisionHeader) -> String {
-        if let note = header.note, !note.isEmpty {
-            return note
-        }
-        return header.kind == .auto ? "Automatic version" : "Saved version"
+        revisionTitle(header: header)
     }
 
     /// The local time of the version, or nil when it is not known.
@@ -351,7 +348,7 @@ struct PanelSheet: View {
         do {
             let count = try vault.clearHistory(of: noteURL)
             clearCount = 0
-            notice = "Deleted \(count) \(count == 1 ? "version" : "versions")"
+            notice = "Deleted \(countLabel(n: UInt64(clamping: count), one: "version", many: "versions"))"
             reload()
         } catch {
             self.error = error.localizedDescription

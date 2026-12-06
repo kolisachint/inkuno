@@ -10,14 +10,10 @@ import InkunoCore
 ///     <folder>/.inkuno/layout              the marker of the new layout, holding "2\n"
 ///
 /// `migrate` moves what an older version left (`.trash`, a revision bin at `.inkuno/trash`, a scratch
-/// `.revisions`) into place. `emptyTrash`, `purgeRevisions` and `versionCount` are the only deletions of the app's
-/// files; their callers confirm first, naming the count.
+/// `.revisions`) into place. `emptyTrash` and `purgeRevisions` are the only deletions of the app's files;
+/// their callers confirm first, naming the count (`versionCount`). What moves and what goes is the core's
+/// (`migrationPlan`, `emptyTrashTargets`, `purgeRevisionsPlan`, the desktop's rules): this runs it on the disk.
 enum FolderLayout {
-    /// The set-aside name of an older revision bin while it moves (kept if the move is interrupted, finished next time).
-    private static let moving = ".inkuno/trash-moving"
-    /// The version the layout marker holds: `<folder>/.inkuno/layout` contains exactly this (same rule as the desktop).
-    static let layoutVersion = "2\n"
-
     static func trash(in root: URL) -> URL {
         root.appendingPathComponent(vaultTrashFolder(), isDirectory: true)
     }
@@ -27,97 +23,74 @@ enum FolderLayout {
     }
 
     static func revisions(in root: URL) -> URL {
-        root.appendingPathComponent(".inkuno/revisions", isDirectory: true)
+        root.appendingPathComponent(revisionsFolder(), isDirectory: true)
     }
 
-    /// The marker of the new layout: `<folder>/.inkuno/layout`.
+    /// The marker of the new layout (core `layoutMarkerName`).
     static func layoutMarker(in root: URL) -> URL {
-        root.appendingPathComponent(".inkuno/layout")
+        root.appendingPathComponent(layoutMarkerName())
     }
 
-    /// Whether the folder already has the new layout: the marker is present with its version.
-    /// Marked folders never migrate.
-    static func isMarked(_ root: URL) -> Bool {
-        (try? Data(contentsOf: layoutMarker(in: root))) == Data(layoutVersion.utf8)
-    }
-
-    /// Writes the layout marker, so later opens never migrate again. Written whenever the new
-    /// layout is created (`makeTrash`) or migrated to.
+    /// Writes the layout marker (core `layoutMarkerText`), so later opens never migrate again. Written
+    /// whenever the new layout is created (`makeTrash`) or migrated to.
     static func writeMarker(in root: URL) throws {
         let marker = layoutMarker(in: root)
         try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(layoutVersion.utf8).write(to: marker, options: .atomic)
+        try Data(layoutMarkerText().utf8).write(to: marker, options: .atomic)
     }
 
-    /// Whether `.inkuno/trash` is the revision bin of an older version: it exists, holds no `.revisions`
-    /// bin of its own, and every entry is a directory holding nothing but revision files (`0001.md`).
-    /// A `.md` file of its own is a trashed note of the new layout — then this is the trash, not a
-    /// legacy bin, and nothing moves into the bin. Never true for an empty folder.
-    static func isLegacyRevisionBin(_ bin: URL) -> Bool {
-        guard isDirectory(bin),
-              !isDirectory(bin.appendingPathComponent(".revisions")) else { return false }
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: bin.path),
-              !entries.isEmpty else { return false }
-        return entries.allSatisfy { name in
-            let url = bin.appendingPathComponent(name)
-            guard isDirectory(url),
-                  let files = try? FileManager.default.contentsOfDirectory(atPath: url.path),
-                  !files.isEmpty else { return false }
-            return files.allSatisfy { revisionNumberOf(name: $0) != nil }
-        }
-    }
-
-    /// Brings the folder's layout up to date, once: nothing is overwritten (a taken name gets a number).
-    /// A marked folder never migrates; otherwise an older revision bin at `.inkuno/trash` moves into the
-    /// trash's own bin, an older `.trash` moves its notes into the trash, and the marker is written, so a
-    /// second call finds nothing to move. `scratch` also moves the older scratch `.revisions` (its histories,
-    /// and its `.trash` into the bin). Loose `.md` files never move into the bin: they are trashed notes.
     /// Brings the folder's layout up to date, once (see `migrateInside`), through file coordination,
     /// like the trash and rename writes: a Files-app change mid-move cannot interleave.
     static func migrate(_ root: URL, scratch: Bool = false) throws {
         try coordinate(root) { try migrateInside($0, scratch: scratch) }
     }
 
+    /// Runs the core's migration (`migrationPlan`, the desktop's `migrate_folder`) on what the disk
+    /// holds: nothing is overwritten (a taken name gets a number), a marked folder never migrates, and
+    /// the marker is written last, so a second call finds nothing to move.
     private static func migrateInside(_ root: URL, scratch: Bool = false) throws {
-        guard !isMarked(root) else { return }
         let fm = FileManager.default
-        let trash = Self.trash(in: root), bin = revisionBin(in: root)
-        let aside = root.appendingPathComponent(moving, isDirectory: true)
-        if isDirectory(aside), isLegacyRevisionBin(aside) {
-            // An interrupted move of a real revision bin finishes: the trash is made, the bin moves into it.
-            try fm.createDirectory(at: trash, withIntermediateDirectories: true)
-            try fm.moveItem(at: aside, to: bin)
-        } else if isLegacyRevisionBin(trash) {
-            // A set-aside folder only survives an interrupted move; an empty one goes, anything
-            // else stops the migration loudly instead of risking its contents.
-            if isDirectory(aside) {
-                guard (try? fm.contentsOfDirectory(atPath: aside.path))?.isEmpty == true else {
-                    throw VaultError.coordination("the earlier move was interrupted")
+        let url = { (rel: String) in root.appendingPathComponent(rel) }
+        for step in migrationPlan(snapshot: snapshot(of: root, scratch: scratch)) {
+            switch step {
+            case .createDir(let path):
+                try fm.createDirectory(at: url(path), withIntermediateDirectories: true)
+            case .move(let from, let to):
+                try fm.moveItem(at: url(from), to: url(to))
+            case .moveEntries(let from, let to, let skip):
+                try moveEntries(of: url(from), into: url(to), skipping: skip)
+            case .removeEmptyDir(let path):
+                // `removeItem` would take the contents too: only an empty folder goes.
+                if (try? fm.contentsOfDirectory(atPath: url(path).path))?.isEmpty == true {
+                    try? fm.removeItem(at: url(path))
                 }
-                try fm.removeItem(at: aside)
-            }
-            try fm.moveItem(at: trash, to: aside)
-            try fm.createDirectory(at: trash, withIntermediateDirectories: true)
-            try fm.moveItem(at: aside, to: bin)
-        }
-        if scratch {
-            let legacy = root.appendingPathComponent(legacyScratchRevisionFolder(), isDirectory: true)
-            if isDirectory(legacy) {
-                let legacyBin = legacy.appendingPathComponent(legacyTrashFolder(), isDirectory: true)
-                if isDirectory(legacyBin) {
-                    try moveEntries(of: legacyBin, into: bin)
-                    try? fm.removeItem(at: legacyBin)
-                }
-                try moveEntries(of: legacy, into: revisions(in: root), skipping: legacyTrashFolder())
-                try? fm.removeItem(at: legacy)
+            case .writeMarker:
+                try writeMarker(in: root)
             }
         }
-        let notes = root.appendingPathComponent(legacyTrashFolder(), isDirectory: true)
-        if isDirectory(notes) {
-            try moveEntries(of: notes, into: trash)
-            try? fm.removeItem(at: notes)
-        }
-        try writeMarker(in: root)
+    }
+
+    /// What the core's migration needs to know of the folder (core `LayoutSnapshot`). Names are matched
+    /// exactly, case included.
+    private static func snapshot(of root: URL, scratch: Bool) -> LayoutSnapshot {
+        let fm = FileManager.default
+        let trash = Self.trash(in: root)
+        let legacy = root.appendingPathComponent(legacyScratchRevisionFolder(), isDirectory: true)
+        let entries: [TrashEntry]? = isDirectory(trash) ? names(in: trash).map { name in
+            let children = isRealDirectory(trash.appendingPathComponent(name))
+                ? try? fm.contentsOfDirectory(atPath: trash.appendingPathComponent(name).path) : nil
+            return TrashEntry(name: name, dir: children != nil, children: children ?? [])
+        } : nil
+        return LayoutSnapshot(
+            marked: exists(layoutMarker(in: root)),
+            moving: isDirectory(root.appendingPathComponent(trashMovingFolder(), isDirectory: true)),
+            bin: exists(revisionBin(in: root)),
+            trash: entries,
+            scratch: scratch,
+            legacyRevisions: isDirectory(legacy),
+            legacyRevisionsTrash: names(in: legacy).contains(legacyTrashFolder()),
+            legacyTrash: names(in: root).contains(legacyTrashFolder())
+        )
     }
 
     /// The trash is made with its revision bin, so the layout stays whole. A made trash is the new
@@ -127,16 +100,16 @@ enum FolderLayout {
         try writeMarker(in: root)
     }
 
-    /// The items of the trash (not its revision bin).
+    /// The items of the trash (not its revision bin), by name (core `emptyTrashTargets`).
     static func trashItems(in root: URL) -> [URL] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: trash(in: root).path)) ?? []
-        return names.filter { $0 != ".revisions" }.sorted().map { trash(in: root).appendingPathComponent($0) }
+        emptyTrashTargets(trashNames: names(in: trash(in: root)), confirmed: nil)
+            .map { trash(in: root).appendingPathComponent($0) }
     }
 
     /// Empty Trash: deletes the trashed items for good, with their histories, pending lists and origin
     /// records. Returns how many items went. The trash and its revision bin stay.
     /// Only `confirmed` goes: `nil` deletes everything, otherwise only the items the confirmation named
-    /// (matched by name), so anything trashed after the confirmation opened stays.
+    /// (matched by name, core `emptyTrashTargets`), so anything trashed after the confirmation opened stays.
     /// Empties the trash (see `emptyTrashInside`), through file coordination.
     @discardableResult
     static func emptyTrash(in root: URL, confirmed: [URL]? = nil) throws -> Int {
@@ -145,16 +118,11 @@ enum FolderLayout {
 
     private static func emptyTrashInside(in root: URL, confirmed: [URL]? = nil) throws -> Int {
         try migrateInside(root)
-        let items: [URL]
-        if let confirmed {
-            let names = Set(confirmed.map(\.lastPathComponent))
-            items = trashItems(in: root).filter { names.contains($0.lastPathComponent) }
-        } else {
-            items = trashItems(in: root)
-        }
-        for item in items {
-            let name = item.lastPathComponent
-            try removeOne(item)
+        let targets = emptyTrashTargets(
+            trashNames: names(in: trash(in: root)), confirmed: confirmed?.map(\.lastPathComponent)
+        )
+        for name in targets {
+            try removeOne(trash(in: root).appendingPathComponent(name))
             try removeOne(revisionBin(in: root).appendingPathComponent(name))
             if let slot = trashedSidecarPath(trashedName: name) {
                 try removeOne(root.appendingPathComponent(slot))
@@ -163,17 +131,19 @@ enum FolderLayout {
                 try removeOne(root.appendingPathComponent(record))
             }
         }
-        return items.count
+        return targets.count
     }
 
-    /// How many saved versions the folder has, in its notes' histories and in the bin of the trashed ones.
+    /// How many saved versions the folder has, in its notes' histories and in the bin of the trashed ones:
+    /// what Purge Revisions deletes (core `purgeRevisionsPlan`).
     static func versionCount(in root: URL) -> Int {
-        count(revisions(in: root)) + count(revisionBin(in: root))
+        Int(purgePlan(in: root).versionCount)
     }
 
     /// Purge Revisions: deletes every saved version of the folder and the histories of its trashed notes.
-    /// Returns how many versions went. Only folders holding revision files go: stray files stay, the notes
-    /// and the trash are untouched, and the bin's and revisions folders stay.
+    /// Returns how many versions went. What goes is the core's (`purgeRevisionsPlan`, the desktop's
+    /// `purge`): what holds revision files, then the revisions folder when nothing else is in it; stray
+    /// files stay, the notes and the trash are untouched, and the bin's folder stays.
     /// Purges the revisions (see `purgeRevisionsInside`), through file coordination.
     @discardableResult
     static func purgeRevisions(in root: URL) throws -> Int {
@@ -181,20 +151,29 @@ enum FolderLayout {
     }
 
     private static func purgeRevisionsInside(in root: URL) throws -> Int {
-        let total = versionCount(in: root)
-        try removeRevisionFolders(under: revisions(in: root))
-        try removeRevisionFolders(under: revisionBin(in: root))
-        return total
+        let plan = purgePlan(in: root)
+        for rel in plan.deleteRelPaths {
+            try removeOne(root.appendingPathComponent(rel))
+        }
+        return Int(plan.versionCount)
     }
 
-    /// Deletes every folder directly under `folder` that holds revision files, at any depth. Files and
-    /// folders without revision files stay.
-    static func removeRevisionFolders(under folder: URL) throws {
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-            let url = folder.appendingPathComponent(name)
-            if isDirectory(url), count(url) > 0 {
-                try removeOne(url)
-            }
+    /// The core's purge of the folder, from every entry under its revisions folder and its revision bin.
+    private static func purgePlan(in root: URL) -> PurgePlan {
+        var entries: [RevisionTreeEntry] = []
+        for rel in [revisionsFolder(), vaultRevisionBin()] {
+            listTree(root: root, rel: rel, into: &entries)
+        }
+        return purgeRevisionsPlan(entries: entries)
+    }
+
+    /// Every entry under `root/rel`, at any depth, vault-relative. A link is not followed.
+    private static func listTree(root: URL, rel: String, into entries: inout [RevisionTreeEntry]) {
+        for name in names(in: root.appendingPathComponent(rel)) {
+            let path = rel + "/" + name
+            let dir = isRealDirectory(root.appendingPathComponent(path))
+            entries.append(RevisionTreeEntry(relPath: path, dir: dir))
+            if dir { listTree(root: root, rel: path, into: &entries) }
         }
     }
 
@@ -240,6 +219,17 @@ enum FolderLayout {
 
     private static func isLink(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+    }
+
+    /// Whether `url` is a folder itself, not a link to one.
+    private static func isRealDirectory(_ url: URL) -> Bool {
+        let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        return type == .typeDirectory
+    }
+
+    /// The names of the entries of a folder (none when it cannot be read).
+    private static func names(in folder: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
     }
 
     private static func isDirectory(_ url: URL) -> Bool {

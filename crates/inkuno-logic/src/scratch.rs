@@ -76,6 +76,18 @@ pub fn newest_first(stems: &mut [String]) {
     });
 }
 
+/// The scratch notes among the file names of the scratch folder, newest first: its `.md` files that
+/// are not hidden (`.inkuno` and a hidden note are no scratch notes).
+pub fn note_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut stems: Vec<String> = names
+        .into_iter()
+        .filter(|name| !name.starts_with('.'))
+        .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
+        .collect();
+    newest_first(&mut stems);
+    stems.into_iter().map(|stem| format!("{stem}.md")).collect()
+}
+
 /// What closing a scratch note with text offers, the default first. Keeping it in the vault
 /// needs a vault to keep it in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -163,6 +175,27 @@ mod tests {
                 "2026-11-14-103159",
                 "2026-11-14-093000",
                 "2026-11-13-235959",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_notes_of_the_folder_are_its_visible_md_files_newest_first() {
+        let names = [
+            "2026-11-14-093000.md",
+            ".2026-11-14-110000.md",
+            "Projet.md",
+            "2026-11-14-103200 2.md",
+            "image.png",
+            ".inkuno",
+        ]
+        .map(String::from);
+        assert_eq!(
+            note_names(names),
+            [
+                "2026-11-14-103200 2.md",
+                "2026-11-14-093000.md",
+                "Projet.md"
             ]
         );
     }

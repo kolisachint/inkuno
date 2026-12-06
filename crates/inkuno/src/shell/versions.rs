@@ -423,7 +423,7 @@ impl Shell {
         let home = history::home_of(&note, self.vault.as_deref());
         let author = self.revision_author();
         if let Some(home) = &home {
-            let memo = format!("before restoring version {number}");
+            let (memo, _) = revision::restore_memos(number, true);
             if let Err(why) = super::assistant::auto_revision(home, &note, &author, &memo, &current)
             {
                 let what = tr(
@@ -436,7 +436,7 @@ impl Shell {
         self.absorb_marked(active, &current, &marked, cx);
         // As for a proposal, a failed save of the restored version is a warning: the changes stay pending.
         if let Some(home) = &home {
-            let memo = format!("version {number} restored, pending");
+            let (_, memo) = revision::restore_memos(number, true);
             let accepted = pending::accept_all(&marked);
             if let Err(why) =
                 super::assistant::auto_revision(home, &note, &author, &memo, &accepted)

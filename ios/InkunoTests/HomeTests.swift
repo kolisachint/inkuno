@@ -10,6 +10,7 @@ final class HomeTests: XCTestCase {
 
     func testNotesShowsTheCount() {
         XCTAssertEqual(HomeView.notesSubtitle(count: 0), "0 notes")
+        XCTAssertEqual(HomeView.notesSubtitle(count: 1), "1 note")
         XCTAssertEqual(HomeView.notesSubtitle(count: 7), "7 notes")
     }
 
