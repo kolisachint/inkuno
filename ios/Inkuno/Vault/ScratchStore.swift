@@ -31,23 +31,16 @@ enum ScratchStore {
             today: CoreDates.ymd(now, calendar: calendar),
             now: CoreDates.hms(now, calendar: calendar)
         )
-        var url = folder.appendingPathComponent(stem).appendingPathExtension("md")
-        var number = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(stem) \(number)").appendingPathExtension("md")
-            number += 1
-        }
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let url = folder.appendingPathComponent(freeFileName(name: stem + ".md", isDir: false, taken: taken))
         try Data().write(to: url, options: .withoutOverwriting)
         return url
     }
 
-    /// The scratch notes of `folder`, newest first.
+    /// The scratch notes of `folder`, newest first: its visible `.md` files (core `scratchNoteNames`).
     static func list(in folder: URL = directory) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names
-            .filter { $0.hasSuffix(".md") && !$0.hasPrefix(".") }
-            .map { folder.appendingPathComponent($0) }
-            .sorted { newer($0.deletingPathExtension().lastPathComponent, $1.deletingPathExtension().lastPathComponent) }
+        return scratchNoteNames(names: names).map { folder.appendingPathComponent($0) }
     }
 
     /// The title of a scratch note: its first non-blank line (`scratchTitle`), or "New note" when blank or
@@ -61,9 +54,9 @@ enum ScratchStore {
     /// is kept: only a blank file goes.
     @discardableResult
     static func discardIfBlank(_ url: URL) -> Bool {
-        guard let text = try? String(contentsOf: url, encoding: .utf8),
-              text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return false }
+        guard let text = try? String(contentsOf: url, encoding: .utf8), scratchIsBlank(text: text) else {
+            return false
+        }
         return (try? FileManager.default.removeItem(at: url)) != nil
     }
 
@@ -85,36 +78,5 @@ enum ScratchStore {
         let free = bin.appendingPathComponent(trashName(name: url.lastPathComponent, taken: taken))
         try FileManager.default.moveItem(at: url, to: free)
         return free
-    }
-
-    /// Newest first: by moment, then by collision number (`scratch::newest_first`). Names that are not scratch
-    /// names sort last, by name.
-    static func newer(_ a: String, _ b: String) -> Bool {
-        let (keyA, numberA) = parts(a)
-        let (keyB, numberB) = parts(b)
-        if keyA != keyB { return keyA > keyB }
-        if numberA != numberB { return numberA > numberB }
-        return a > b
-    }
-
-    /// Splits a scratch name into its moment and its collision number: `2026-11-14-103200 2` gives
-    /// (`2026-11-14-103200`, 2). A name that is not a scratch name gives ("", 0).
-    private static func parts(_ stem: String) -> (String, Int) {
-        let base: String
-        let number: Int
-        if let space = stem.firstIndex(of: " ") {
-            base = String(stem[..<space])
-            guard let parsed = Int(stem[stem.index(after: space)...]) else { return ("", 0) }
-            number = parsed
-        } else {
-            base = stem
-            number = 1
-        }
-        let fields = base.split(separator: "-", omittingEmptySubsequences: false)
-        let digits = [4, 2, 2, 6]
-        guard fields.count == 4, zip(fields, digits).allSatisfy({ field, length in
-            field.count == length && field.allSatisfy(\.isASCII) && field.allSatisfy(\.isNumber)
-        }) else { return ("", 0) }
-        return (base, number)
     }
 }
