@@ -358,7 +358,8 @@ impl Shell {
                 // link points at it.
                 let scratch = platform::scratch::holds(path);
                 self.pane_mut().scratch = scratch;
-                self.pane_mut().synced = !scratch && vault::stem(path) == vault::title_of(&text);
+                self.pane_mut().synced = !scratch
+                    && inkuno_logic::title::follows_at_load(&vault::stem(path), &text, false);
                 self.pane_mut().fresh = false;
                 self.pane_mut().h1 = vault::h1_of(&text);
                 self.pane_mut().origin = (!scratch).then(|| vault::stem(path));
@@ -939,9 +940,9 @@ impl Shell {
             None => (shown.clone(), Vec::new()),
         };
         // A `#` title added or changed at the top: the file now bears its name.
-        if vault::h1_of(&content).is_some_and(|h1| self.pane().h1.as_ref() != Some(&h1)) {
-            self.pane_mut().synced = true;
-        }
+        let synced =
+            inkuno_logic::title::follows(self.pane().synced, self.pane().h1.as_deref(), &content);
+        self.pane_mut().synced = synced;
         // A title that renames the file (as `vault::save` decides it) is refused, with nothing
         // written, when the links to the old name would change a pending change.
         if let Some(current) = self.pane().path.clone()

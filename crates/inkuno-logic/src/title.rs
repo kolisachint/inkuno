@@ -46,9 +46,38 @@ pub fn h1_of(content: &str) -> Option<String> {
     clean_name(without_comments(first.trim_start()).strip_prefix("# ")?)
 }
 
+/// Whether a note loaded from `content` follows its title (its file is renamed after it on save):
+/// a new note always does, and so does one whose file name `stem` already is its title. A scratch
+/// note never does; the caller checks that.
+pub fn follows_at_load(stem: &str, content: &str, created: bool) -> bool {
+    created || stem == title_of(content)
+}
+
+/// Whether the note follows its title from this save on: once it does, it does; and it starts to
+/// when its `#` title is new or changed since it loaded (`loaded_h1`, see `h1_of`).
+pub fn follows(followed: bool, loaded_h1: Option<&str>, content: &str) -> bool {
+    followed || h1_of(content).is_some_and(|h1| Some(h1.as_str()) != loaded_h1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_note_and_one_named_after_its_title_follow_it() {
+        assert!(follows_at_load("Untitled", "", true));
+        assert!(follows_at_load("Plan", "# Plan\nx", false));
+        assert!(!follows_at_load("2026-11-24", "# Plan\nx", false));
+    }
+
+    #[test]
+    fn a_new_or_changed_h1_makes_the_file_follow() {
+        assert!(!follows(false, Some("Plan"), "# Plan\nx"));
+        assert!(follows(false, Some("Plan"), "# Plan B\nx"));
+        assert!(follows(false, None, "# Plan\nx"));
+        assert!(!follows(false, None, "## Plan\nx"));
+        assert!(follows(true, None, "plain"));
+    }
 
     #[test]
     fn derives_titles() {

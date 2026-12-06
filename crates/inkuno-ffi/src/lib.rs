@@ -12,6 +12,7 @@
 //! the merge of an outside change (`merging`), and the vault index with its search (`index`).
 
 mod changes;
+mod commands;
 mod comments;
 mod conflicts;
 mod editing;
@@ -31,6 +32,7 @@ mod titles;
 mod wiki;
 
 pub use changes::{PendingArea, PendingEntry, PendingSplit, ProposeError};
+pub use commands::{BlockTurn, EditSpan, InlineStyle, SlashBlock, TaskBox};
 pub use comments::{CommentError, CommentInfo, ReplyInfo};
 pub use conflicts::{ConflictLine, MergeChoice};
 pub use editing::{EnterOutcome, TextEdit};
@@ -49,7 +51,7 @@ pub use palette::Palette;
 pub use pages::PageRoute;
 pub use search::SnippetLine;
 pub use tables::{GridPipe, GridRow, GridSpan, TableGrid};
-pub use titles::{h1_of, title_of};
+pub use titles::{follows_title, follows_title_at_load, h1_of, title_of};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
 
 uniffi::setup_scaffolding!();
