@@ -3,7 +3,7 @@
 
 use gpui::{BoxShadow, Hsla, Pixels, WindowAppearance, hsla, point, px, rgb};
 
-use inkuno_logic::{lang::tr, prefs::Prefs};
+use inkuno_logic::{lang::tr, palette, prefs::Prefs};
 
 /// Height of the top band of the window (`app-ui.md` §20.1): the top row of the left sidebar (its
 /// buttons), of the right one (its tool switcher) and of the editor (its tab bar, or its strip). The
@@ -154,18 +154,8 @@ pub struct Theme {
 /// The first two are Dark and Light, which follow the system; the first is also the default
 /// base of a custom theme. Inkuno's two come next, then the others.
 pub const THEMES: &[(&str, [u32; 7])] = &[
-    (
-        "Dark",
-        [
-            0x1c1c1e, 0xe6e6e6, 0x737477, 0x3a85f7, 0x232325, 0x2c2c2e, 0x38393b,
-        ],
-    ),
-    (
-        "Light",
-        [
-            0xffffff, 0x1f2225, 0x9c9fa0, 0x3a85f7, 0xfbfbfb, 0xffffff, 0xeaebeb,
-        ],
-    ),
+    ("Dark", palette::DARK_SEEDS.seeds),
+    ("Light", palette::LIGHT_SEEDS.seeds),
     (
         "Inkuno Dark",
         [
@@ -571,55 +561,34 @@ struct Extras {
     caution: u32,
 }
 
-/// Alerts of Dark and Light: NOTE, TIP, IMPORTANT, WARNING, CAUTION.
-const DARK_ALERTS: [u32; 5] = [0x6ea6ff, 0x58c48a, 0xa98bff, 0xe0a23c, 0xff7b72];
-const LIGHT_ALERTS: [u32; 5] = [0x2f6fd6, 0x2f8a57, 0x7c4dd6, 0xa8650a, 0xc93a3a];
-
-/// The Quiet extras of the built-in theme `name`, when it is Dark or Light.
+/// The Quiet extras of the built-in theme `name`, when it is Dark or Light: the raw values of
+/// `inkuno_logic::palette`.
 fn fixed_extras(name: &str) -> Option<Extras> {
-    match name {
-        "Light" => Some(Extras {
-            link: 0x105592,
-            ground: 0xeff0f1,
-            syntax: [0x8d9096, 0xb2565c, 0x89713a, 0x9759b3, 0x3878b1, 0x5f7e43],
-            todo_box: 0.40,
-            dots: 0.45,
-            quote_bar: 0xc9cacb,
-            chip: 0xf6f6f7,
-            chip_line: 0xe2e3e3,
-            code_line: 0xeaebeb,
-            gutter: 0xf8f8f8,
-            gutter_num: 0xb9babc,
-            th: 0xf8f8f8,
-            ink: 0x000000,
-            table_alpha: 0.09,
-            ring_alpha: 0.08,
-            alerts: LIGHT_ALERTS,
-            popover: 0xfafafa,
-            caution: 0xc93a3a,
-        }),
-        "Dark" => Some(Extras {
-            link: 0x8ab4f8,
-            ground: 0x141517,
-            syntax: [0x8d9096, 0xe06c75, 0xd8b25c, 0xc58af9, 0x6cb6ff, 0x98c379],
-            todo_box: 0.40,
-            dots: 0.40,
-            quote_bar: 0x676767,
-            chip: 0x262628,
-            chip_line: 0x3a3b3e,
-            code_line: 0x36373a,
-            gutter: 0x1f1f21,
-            gutter_num: 0x868686,
-            th: 0x232325,
-            ink: 0xffffff,
-            table_alpha: 0.12,
-            ring_alpha: 0.12,
-            alerts: DARK_ALERTS,
-            popover: 0x2a2a2c,
-            caution: 0xff7b72,
-        }),
-        _ => None,
-    }
+    let seeds = match name {
+        "Light" => &palette::LIGHT_SEEDS,
+        "Dark" => &palette::DARK_SEEDS,
+        _ => return None,
+    };
+    Some(Extras {
+        link: seeds.link,
+        ground: seeds.ground,
+        syntax: seeds.syntax,
+        todo_box: seeds.todo_box,
+        dots: seeds.dots,
+        quote_bar: seeds.quote_bar,
+        chip: seeds.chip,
+        chip_line: seeds.chip_line,
+        code_line: seeds.code_line,
+        gutter: seeds.gutter,
+        gutter_num: seeds.gutter_num,
+        th: seeds.th,
+        ink: seeds.grid,
+        table_alpha: seeds.table_alpha,
+        ring_alpha: seeds.ring_alpha,
+        alerts: seeds.alerts,
+        popover: seeds.popover,
+        caution: seeds.caution,
+    })
 }
 
 /// The custom theme `name`, if `themes.json` holds it.
@@ -655,7 +624,11 @@ fn derived_extras(seeds: [u32; 7], dark: bool) -> Extras {
         )
     };
     let syntax = [soft, accent, code(0.33), code(0.6), text, text];
-    let alerts = if dark { DARK_ALERTS } else { LIGHT_ALERTS };
+    let alerts = if dark {
+        palette::DARK_SEEDS.alerts
+    } else {
+        palette::LIGHT_SEEDS.alerts
+    };
     let gutter = hex(blend(text, code_bg, 0.02));
     Extras {
         link: hex(accent),
@@ -798,7 +771,7 @@ impl Theme {
         // The comment tokens of v2 (`--cmw`, `--cmd`) by theme lightness. The wash is v2's share, lowered
         // until the text and the accent read on it at 4.5:1 (a light text on a dark theme is lifted by it).
         let dark = bg.l < 0.5;
-        let yellow = Hsla::from(rgb(0xe8b01e));
+        let yellow = Hsla::from(rgb(palette::quiet(dark).comment_wash));
         let wash = (0..=12)
             .map(|i| if dark { 0.22 } else { 0.26 } - i as f32 * 0.01)
             .find(|&a| {
@@ -833,13 +806,13 @@ impl Theme {
             syntax,
             line: reach(reach(dim, bg, 3.), code_bg, 3.),
             selection: accent.opacity(share),
-            hover: text.opacity(0.07),
-            pressed: text.opacity(0.13),
-            pill: text.opacity(0.072),
+            hover: text.opacity(palette::HOVER_ALPHA),
+            pressed: text.opacity(palette::PRESSED_ALPHA),
+            pill: text.opacity(palette::PILL_ALPHA),
             added: pending_wash(GREEN, bg, [text, soft]),
             removed: pending_wash(RED, bg, [text, soft]),
             comment_wash: yellow.opacity(wash),
-            comment_gold: Hsla::from(rgb(if dark { 0xf0c040 } else { 0xc98a00 })),
+            comment_gold: Hsla::from(rgb(palette::quiet(dark).comment_dot)),
             code_bg,
             panel,
             border,
@@ -1541,6 +1514,80 @@ mod tests {
 
     /// Every theme has the Quiet look: the block marks, chip, gutter, table, ring and alerts are set,
     /// whatever its colours. The derived themes keep the todo box at the spec's 40 % of the text.
+    /// The painted colours of Dark and Light are the ones `inkuno_logic::palette` records for the
+    /// iPhone app: the seeds, and the colours the contrast rules give them. A change to either side
+    /// fails here, so the two apps keep one look.
+    #[test]
+    fn quiet_themes_paint_the_palette() {
+        fn same(c: Hsla, (hex, alpha): (u32, f64), what: &str) {
+            let r = c.to_rgb();
+            let ch = |x: f32| (x * 255.).round() as u32;
+            let painted = (ch(r.r) << 16) | (ch(r.g) << 8) | ch(r.b);
+            assert_eq!(painted, hex, "{what}");
+            assert!(
+                (c.a as f64 - alpha).abs() < 1e-4,
+                "{what}: alpha {} vs {alpha}",
+                c.a
+            );
+        }
+        for (name, dark) in [("Dark", true), ("Light", false)] {
+            let p = palette::quiet(dark);
+            let t = Theme::of(
+                &Prefs::parse(&format!("theme={name}\n")),
+                WindowAppearance::Light,
+            );
+            let opaque = |hex: u32| (hex, 1.0);
+            same(t.bg, opaque(p.sheet), name);
+            same(t.ground, opaque(p.ground), name);
+            same(t.text, opaque(p.ink), name);
+            same(t.soft, opaque(p.soft), name);
+            same(t.dim, opaque(p.faint), name);
+            same(t.accent, opaque(p.accent), name);
+            same(t.link, opaque(p.link), name);
+            same(t.selection, (p.selection, p.selection_alpha), name);
+            same(t.hover, (p.ink, p.hover_alpha), name);
+            same(t.pressed, (p.ink, p.pressed_alpha), name);
+            same(t.pill, (p.ink, p.pill_alpha), name);
+            same(t.line, opaque(p.line), name);
+            same(t.code_bg, opaque(p.code_background), name);
+            same(t.code_line, opaque(p.code_line), name);
+            same(t.gutter, opaque(p.gutter), name);
+            same(t.gutter_num, opaque(p.gutter_number), name);
+            same(t.th, opaque(p.table_header), name);
+            same(t.table_line, (p.table_line, p.table_line_alpha), name);
+            same(t.chip.unwrap(), opaque(p.chip), name);
+            same(t.chip_line, opaque(p.chip_line), name);
+            same(t.popover, opaque(p.popover), name);
+            same(t.quote_bar, opaque(p.quote), name);
+            same(t.added, opaque(p.add_wash), name);
+            same(t.removed, opaque(p.delete_wash), name);
+            same(t.comment_wash, (p.comment_wash, p.comment_wash_alpha), name);
+            same(t.comment_gold, opaque(p.comment_dot), name);
+            same(t.caution, opaque(p.red), name);
+            let syntax = [
+                p.syntax_comment,
+                p.syntax_keyword,
+                p.syntax_string,
+                p.syntax_number,
+                p.syntax_type,
+                p.syntax_function,
+            ];
+            for (i, hex) in syntax.into_iter().enumerate() {
+                same(t.syntax[i], opaque(hex), name);
+            }
+            let alerts = [
+                p.alert_note,
+                p.alert_tip,
+                p.alert_important,
+                p.alert_warning,
+                p.alert_caution,
+            ];
+            for (i, hex) in alerts.into_iter().enumerate() {
+                same(t.alerts.unwrap()[i], opaque(hex), name);
+            }
+        }
+    }
+
     #[test]
     fn every_theme_has_the_quiet_look() {
         for (name, _) in THEMES {
