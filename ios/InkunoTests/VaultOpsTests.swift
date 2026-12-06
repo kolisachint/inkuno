@@ -131,7 +131,7 @@ final class VaultOpsTests: XCTestCase {
         let other = try touch("Other.md", "[[Elsewhere]]\n")
         let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
         XCTAssertFalse(plan.refused)
-        XCTAssertEqual(plan.rewrites.map(\.url.lastPathComponent), ["Journal.md"])
+        XCTAssertEqual(plan.rewrites.map(\.path), ["Journal.md"])
         store.applyRelink(plan)
         XCTAssertEqual(try store.readNote(at: linking), "See [[Final]], [[Final|it]] and [the draft](Final.md).\n")
         XCTAssertEqual(try store.readNote(at: other), "[[Elsewhere]]\n")

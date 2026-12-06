@@ -51,32 +51,12 @@ final class PendingTests: XCTestCase {
         XCTAssertNil(sidecarPath(notePath: "../x.md"))
     }
 
-    @MainActor
-    func testAcceptReplacesOldWithNew() {
-        let entry = PendingEntry(id: 1, author: "a", at: 2, old: "old\n", new: "new\n",
-                                 before: "a\n", after: "b\n", orphanSince: nil)
-
-        XCTAssertEqual(VaultStore.textAccepting(entry, in: "a\nold\nb\n"), "a\nnew\nb\n")
-        // Context gone: the core does not place it (`pending.rs` `place`), so the entry is kept as an orphan.
-        XCTAssertNil(VaultStore.textAccepting(entry, in: "x\nold\ny\n"))
-        // Gone entirely: nil, so the caller keeps the entry.
-        XCTAssertNil(VaultStore.textAccepting(entry, in: "nothing here\n"))
-    }
-
     func testRejectNeverTouchesTheText() {
         let entry = PendingEntry(id: 1, author: "a", at: 0, old: "old\n", new: "new\n",
                                  before: "", after: "", orphanSince: nil)
         let shown = composePending(base: "a\nold\nb\n", entries: [entry])
 
         XCTAssertEqual(rejectChange(text: shown, index: 0), "a\nold\nb\n")
-    }
-
-    @MainActor
-    func testAcceptInsertsAPureInsertion() {
-        let entry = PendingEntry(id: 1, author: "a", at: 2, old: "", new: "x\n",
-                                 before: "a\n", after: "b\n", orphanSince: nil)
-
-        XCTAssertEqual(VaultStore.textAccepting(entry, in: "a\nb\n"), "a\nx\nb\n")
     }
 
     @MainActor

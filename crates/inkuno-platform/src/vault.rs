@@ -949,42 +949,41 @@ pub fn migrate_folder(root: &Path, scratch: bool) -> io::Result<()> {
     if root.join(trash::LAYOUT).exists() {
         return Ok(());
     }
+    // The decisions are `trash::migration_plan`'s, shared with the iPhone app: this reads the disk
+    // and runs its steps. The revision bin of an older layout sat at `.inkuno/trash`, where the
+    // notes' trash is now: only a trash holding nothing but revision histories moves, and an `.md`
+    // file is never filed as a revision history.
     let trash_dir = trash::dir(root);
-    let bin = trash::revision_bin(root);
-    // The revision bin of an older layout sat at `.inkuno/trash`, where the notes' trash is now: it is
-    // set aside, then made the `.revisions` folder of the new trash (the set-aside name is kept if the
-    // move is interrupted, and the next run finishes it). Only a trash holding nothing but revision
-    // histories moves: a trash of notes whose `.revisions` folder was lost (or never written) keeps
-    // them, and an `.md` file is never filed as a revision history.
-    let aside = root.join(MOVING);
-    if aside.is_dir() {
-        fs::create_dir_all(&trash_dir)?;
-        fs::rename(&aside, &bin)?;
-    } else if !bin.exists() && trash_dir.is_dir() && is_revision_bin(&trash_dir)? {
-        fs::rename(&trash_dir, &aside)?;
-        fs::create_dir_all(&trash_dir)?;
-        fs::rename(&aside, &bin)?;
-    }
-    if scratch {
-        let legacy = root.join(revision::LEGACY_SCRATCH_DIR);
-        if legacy.is_dir() {
-            let legacy_bin = legacy.join(trash::LEGACY_DIR);
-            if has_entry(&legacy, trash::LEGACY_DIR) {
-                move_entries(&legacy_bin, &bin, None)?;
-                let _ = fs::remove_dir(&legacy_bin);
+    let legacy = root.join(revision::LEGACY_SCRATCH_DIR);
+    let snapshot = trash::LayoutSnapshot {
+        marked: false,
+        moving: root.join(trash::MOVING).is_dir(),
+        bin: trash::revision_bin(root).exists(),
+        trash: match trash_dir.is_dir() {
+            true => Some(trash_entries(&trash_dir)?),
+            false => None,
+        },
+        scratch,
+        legacy_revisions: legacy.is_dir(),
+        legacy_revisions_trash: has_entry(&legacy, trash::LEGACY_DIR),
+        // The legacy trash is matched by exact name (`has_entry`): on a case-insensitive disk, the
+        // home folder's own `~/.Trash` is not a vault's `.trash`.
+        legacy_trash: has_entry(root, trash::LEGACY_DIR),
+    };
+    for step in trash::migration_plan(&snapshot) {
+        match step {
+            trash::MigrationStep::CreateDir(dir) => fs::create_dir_all(root.join(dir))?,
+            trash::MigrationStep::Move { from, to } => fs::rename(root.join(from), root.join(to))?,
+            trash::MigrationStep::MoveEntries { from, to, skip } => {
+                move_entries(&root.join(from), &root.join(to), skip.as_deref())?
             }
-            move_entries(&legacy, &root.join(revision::DIR), Some(trash::LEGACY_DIR))?;
-            let _ = fs::remove_dir(&legacy);
+            trash::MigrationStep::RemoveEmptyDir(dir) => {
+                let _ = fs::remove_dir(root.join(dir));
+            }
+            trash::MigrationStep::WriteMarker => stamp_layout(root)?,
         }
     }
-    // The legacy trash is matched by exact name (`has_entry`): on a case-insensitive disk, the home
-    // folder's own `~/.Trash` is not a vault's `.trash`.
-    let notes = root.join(trash::LEGACY_DIR);
-    if has_entry(root, trash::LEGACY_DIR) {
-        move_entries(&notes, &trash_dir, None)?;
-        let _ = fs::remove_dir(&notes);
-    }
-    stamp_layout(root)
+    Ok(())
 }
 
 /// Whether `dir` holds an entry exactly named `name`: case-sensitive even where the disk is not.
@@ -996,31 +995,29 @@ fn has_entry(dir: &Path, name: &str) -> bool {
     })
 }
 
-/// Whether the trash at `trash_dir` holds the revision bin of an older layout: every entry a folder
-/// of revision files only (see `trash::is_legacy_revision_bin`). An entry that cannot be read is
-/// not a revision history: the trash keeps everything.
-fn is_revision_bin(trash_dir: &Path) -> io::Result<bool> {
+/// The entries of the trash at `trash_dir`, for `trash::migration_plan`. A folder that cannot be read
+/// is given as a file: it is not a revision history, so the trash keeps everything.
+fn trash_entries(trash_dir: &Path) -> io::Result<Vec<trash::TrashEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(trash_dir)? {
         let entry = entry?;
-        let dir = entry.file_type()?.is_dir();
-        let children = match dir {
-            false => Vec::new(),
-            true => match fs::read_dir(entry.path()) {
-                Ok(children) => children
+        let is_dir = entry.file_type()?.is_dir();
+        let children = match is_dir {
+            false => None,
+            true => fs::read_dir(entry.path()).ok().map(|children| {
+                children
                     .flatten()
                     .map(|child| child.file_name().to_string_lossy().into_owned())
-                    .collect(),
-                Err(_) => return Ok(false),
-            },
+                    .collect()
+            }),
         };
         entries.push(trash::TrashEntry {
             name: entry.file_name().to_string_lossy().into_owned(),
-            dir,
-            children,
+            dir: children.is_some(),
+            children: children.unwrap_or_default(),
         });
     }
-    Ok(trash::is_legacy_revision_bin(&entries))
+    Ok(entries)
 }
 
 /// Writes the layout marker of `root` (`.inkuno/layout` holding `2\n`), atomically: a crash never
@@ -1032,9 +1029,6 @@ fn stamp_layout(root: &Path) -> io::Result<()> {
     }
     write(&marker, trash::LAYOUT_TEXT)
 }
-
-/// The set-aside name of the older revision bin while `migrate_folder` moves it.
-const MOVING: &str = ".inkuno/trash-moving";
 
 /// Moves every entry of `from` into `to`, each under its name, numbered when taken. `skip` names one
 /// entry that stays where it is.

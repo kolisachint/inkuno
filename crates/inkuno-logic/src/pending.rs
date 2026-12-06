@@ -748,6 +748,43 @@ pub fn reject_all(text: &str) -> String {
     resolve_all(text, removed_of)
 }
 
+/// The note's text with the entry `id` of `entries` accepted, and the entries left: the entry is
+/// written over `base` (`compose`), then its one area accepted. `None` when there is no such entry,
+/// or when its text is not placed in `base` (then it is kept, as an orphan).
+pub fn accept_entry(base: &str, entries: &[Entry], id: u32) -> Option<(String, Vec<Entry>)> {
+    let index = entries.iter().position(|e| e.id == id)?;
+    let entry = std::slice::from_ref(&entries[index]);
+    if placed(base, entry) != [true] {
+        return None;
+    }
+    let text = accept(&compose(base, entry), 0);
+    let mut rest = entries.to_vec();
+    rest.remove(index);
+    Some((text, rest))
+}
+
+/// The entries with the entry `id` rejected: it goes, the note's text stays as it is.
+pub fn reject_entry(entries: &[Entry], id: u32) -> Vec<Entry> {
+    entries.iter().filter(|e| e.id != id).cloned().collect()
+}
+
+/// Accept all, or reject all (`accept` false), of the entries beside `base`: the note's text and the
+/// entries left. Accept writes every change placed in `base` and keeps the others (orphans); reject
+/// drops them all and leaves the text.
+pub fn resolve_entries(base: &str, entries: &[Entry], accept: bool) -> (String, Vec<Entry>) {
+    if !accept {
+        return (base.to_string(), Vec::new());
+    }
+    let text = accept_all(&compose(base, entries));
+    let kept = entries
+        .iter()
+        .zip(placed(base, entries))
+        .filter(|(_, placed)| !placed)
+        .map(|(entry, _)| entry.clone())
+        .collect();
+    (text, kept)
+}
+
 /// Adds a line break when the text so far ends without one, so that a mark starts its own line.
 fn start_line(out: &mut String, eol: &str) {
     if !out.is_empty() && !out.ends_with('\n') {
@@ -1617,6 +1654,53 @@ mod tests {
                 orphan_since: None,
                 created: None,
             }]
+        );
+    }
+
+    fn change(id: u32, old: &str, new: &str, before: &str, after: &str) -> Entry {
+        Entry {
+            id,
+            author: "a".into(),
+            at: 2,
+            old: old.into(),
+            new: new.into(),
+            before: before.into(),
+            after: after.into(),
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn accepting_one_entry_writes_it_and_drops_it_from_the_list() {
+        let entry = change(1, "old\n", "new\n", "a\n", "b\n");
+        let other = change(2, "", "x\n", "zz\n", "");
+        let both = [entry.clone(), other.clone()];
+        assert_eq!(
+            accept_entry("a\nold\nb\n", &both, 1),
+            Some(("a\nnew\nb\n".into(), vec![other.clone()]))
+        );
+        // Its context gone, or the text gone: kept.
+        assert_eq!(accept_entry("x\nold\ny\n", &both, 1), None);
+        assert_eq!(accept_entry("nothing here\n", &both, 1), None);
+        assert_eq!(accept_entry("a\nold\nb\n", &both, 9), None);
+        // A pure insertion.
+        let insert = change(1, "", "x\n", "a\n", "b\n");
+        assert_eq!(accept_entry("a\nb\n", &[insert], 1).unwrap().0, "a\nx\nb\n");
+        assert_eq!(reject_entry(&both, 1), [other]);
+    }
+
+    #[test]
+    fn resolving_all_keeps_the_orphans() {
+        let placed_one = change(1, "old\n", "new\n", "a\n", "b\n");
+        let orphan = change(2, "gone\n", "x\n", "", "");
+        let entries = [placed_one, orphan.clone()];
+        assert_eq!(
+            resolve_entries("a\nold\nb\n", &entries, true),
+            ("a\nnew\nb\n".into(), vec![orphan])
+        );
+        assert_eq!(
+            resolve_entries("a\nold\nb\n", &entries, false),
+            ("a\nold\nb\n".into(), vec![])
         );
     }
 

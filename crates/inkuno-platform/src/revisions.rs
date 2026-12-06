@@ -144,9 +144,10 @@ fn save_with(home: &Home, note: &Path, entry: &Entry, use_links: bool) -> io::Re
     for attempt in 0..SAVE_TRIES {
         let numbers = numbers(&folder)?;
         let latest = numbers.iter().copied().max();
+        let mut latest_text = None;
         if let Some(latest) = latest {
-            let last = match read(&folder.join(revision::file_name(latest))) {
-                Ok(last) => last,
+            match read(&folder.join(revision::file_name(latest))) {
+                Ok(last) => latest_text = Some(last.text),
                 // The copy route shows its file before its bytes are all written: a racing save
                 // reads it again, after a moment. A file that stays unreadable is an error.
                 Err(e) if e.kind() == io::ErrorKind::InvalidData && attempt + 1 < SAVE_TRIES => {
@@ -154,22 +155,27 @@ fn save_with(home: &Home, note: &Path, entry: &Entry, use_links: bool) -> io::Re
                     continue;
                 }
                 Err(e) => return Err(e),
-            };
-            if last.text == entry.text {
-                return Ok(Saved::Unchanged { latest });
             }
         }
-        let number = revision::next_number(numbers);
-        let file = folder.join(revision::file_name(number));
-        let rev = Revision {
-            number,
-            parent: latest,
-            author: entry.author.to_string(),
-            date: revision::rfc3339(entry.unix),
-            kind: entry.kind,
-            note: entry.memo.map(str::to_string),
-            text: entry.text.to_string(),
+        // The number, the parent and the unchanged text are `revision::prepare`'s, shared with the
+        // iPhone app.
+        let prepared = revision::prepare(
+            &numbers,
+            latest_text.as_deref(),
+            entry.author,
+            entry.unix,
+            entry.kind,
+            entry.memo,
+            entry.text,
+        );
+        // `None` only when there is a latest revision, of the same text.
+        let Some(rev) = prepared else {
+            return Ok(Saved::Unchanged {
+                latest: latest.unwrap_or_default(),
+            });
         };
+        let number = rev.number;
+        let file = folder.join(revision::file_name(number));
         fs::create_dir_all(&folder)?;
         match publish_with(&file, &revision::render(&rev), use_links) {
             Ok(()) => return Ok(Saved::Made { number, file }),
@@ -289,10 +295,6 @@ pub fn all(home: &Home, note: &Path) -> io::Result<Vec<Revision>> {
 /// revision, or the number of a revision file that cannot be read, with why.
 pub type Listed = Result<Header, (u32, io::Error)>;
 
-/// The most a header may take on disk: a revision's front matter is a few lines, so a file that has
-/// no closing line within this many bytes is not read further.
-const HEADER_LIMIT: usize = 16 * 1024;
-
 /// Every revision file of `note`, oldest first, each one's header only (`get` reads a text). Each
 /// file is read on its own: one that cannot be read is listed with its number, the others are still
 /// there. An error only when the history folder itself cannot be listed.
@@ -315,7 +317,7 @@ pub fn headers(home: &Home, note: &Path) -> io::Result<Vec<Listed>> {
 pub fn read_header(file: &Path) -> io::Result<Header> {
     // At most the limit and one byte more are read: a line that runs past the limit is cut there,
     // and the cut head has no closing line, so it is an unreadable header.
-    let capped = io::Read::take(fs::File::open(file)?, HEADER_LIMIT as u64 + 1);
+    let capped = io::Read::take(fs::File::open(file)?, revision::HEADER_LIMIT as u64 + 1);
     let mut reader = io::BufReader::new(capped);
     let mut head = String::new();
     let mut line = String::new();
@@ -327,7 +329,7 @@ pub fn read_header(file: &Path) -> io::Result<Header> {
         head += &line;
         // The first line opens the header; a later `---` line closes it.
         let closes = head.len() > line.len() && line.trim_end_matches(['\r', '\n']) == "---";
-        if closes || head.len() > HEADER_LIMIT {
+        if closes || head.len() > revision::HEADER_LIMIT {
             break;
         }
     }
@@ -510,42 +512,41 @@ pub fn clear(home: &Home, note: &Path) -> io::Result<usize> {
 /// anything else stays. The notes and the trash itself are untouched. The caller asks first, naming
 /// the count.
 pub fn purge(root: &Path) -> io::Result<usize> {
-    let folder = root.join(revision::DIR);
-    let bin = trash::revision_bin(root);
-    let count = purge_contents(&folder)? + purge_contents(&bin)?;
-    // The revision folder itself goes, unless something without versions stays in it. The bin's
-    // folder stays in any case: it is what marks the trash as made by this layout.
-    if read_entries(&folder)?.is_empty() {
-        super::vault::remove_entry(&folder)?;
+    // What goes is `revision::purge_plan`'s, shared with the iPhone app: this lists the two folders.
+    let mut entries = Vec::new();
+    for dir in [
+        revision::DIR.to_string(),
+        format!("{}/{}", trash::DIR, trash::REVISIONS),
+    ] {
+        list_tree(root, &dir, &mut entries)?;
+    }
+    let (delete, count) = revision::purge_plan(&entries);
+    for rel in delete {
+        super::vault::remove_entry(&root.join(rel))?;
     }
     Ok(count)
 }
 
-/// Deletes every entry of `dir` that holds revision files (a folder holding at least one, or a
-/// revision file itself), and returns how many versions went. Anything else stays. A link is not
-/// followed.
-fn purge_contents(dir: &Path) -> io::Result<usize> {
-    let mut count = 0;
-    for entry in read_entries(dir)? {
+/// Every entry under `root/rel`, at any depth, as `revision::PurgeEntry` (paths relative to `root`,
+/// `/` separated). A link is not followed; a folder that does not exist has none.
+fn list_tree(root: &Path, rel: &str, out: &mut Vec<revision::PurgeEntry>) -> io::Result<()> {
+    for entry in read_entries(&root.join(rel))? {
+        let name = entry.file_name().unwrap_or_default().to_string_lossy();
+        let path = format!("{rel}/{name}");
         let dir = match fs::symlink_metadata(&entry) {
             Ok(meta) => meta.is_dir(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
         };
-        let versions = match dir {
-            true => count_versions(&entry)?,
-            false => usize::from(
-                entry
-                    .file_name()
-                    .is_some_and(|name| revision::number_of(&name.to_string_lossy()).is_some()),
-            ),
-        };
-        if versions > 0 {
-            count += versions;
-            super::vault::remove_entry(&entry)?;
+        out.push(revision::PurgeEntry {
+            path: path.clone(),
+            dir,
+        });
+        if dir {
+            list_tree(root, &path, out)?;
         }
     }
-    Ok(count)
+    Ok(())
 }
 
 /// The paths in `dir` (none when it does not exist).
@@ -739,7 +740,7 @@ mod tests {
         save(&home, &note, "ana", None, "one\n", 0).unwrap();
         let folder = root.join(".inkuno/revisions/plan.md");
         // A first line with no line break, longer than the limit: the header is cut and never closes.
-        let long = "x".repeat(HEADER_LIMIT * 2);
+        let long = "x".repeat(revision::HEADER_LIMIT * 2);
         fs::write(folder.join("0002.md"), format!("---\n{long}")).unwrap();
 
         let listed = headers(&home, &note).unwrap();
