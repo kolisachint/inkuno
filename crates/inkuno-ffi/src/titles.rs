@@ -17,6 +17,21 @@ pub fn h1_of(content: String) -> Option<String> {
     title::h1_of(&content)
 }
 
+/// Whether a note loaded from `content` follows its title (its file is renamed after it on save):
+/// a new note (`created`) always does, and so does one whose file name `stem` already is its
+/// title. A scratch note never does; the caller checks that.
+#[uniffi::export]
+pub fn follows_title_at_load(stem: String, content: String, created: bool) -> bool {
+    title::follows_at_load(&stem, &content, created)
+}
+
+/// Whether the note follows its title from this save on: once it does, it does; and it starts to
+/// when its `#` title is new or changed since it loaded (`loaded_h1`, its `h1_of` then).
+#[uniffi::export]
+pub fn follows_title(followed: bool, loaded_h1: Option<String>, content: String) -> bool {
+    title::follows(followed, loaded_h1.as_deref(), &content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,5 +47,33 @@ mod tests {
         );
         assert_eq!(h1_of("Plain first line".into()), None);
         assert_eq!(h1_of("## Sous-titre".into()), None);
+    }
+
+    #[test]
+    fn the_note_follows_its_title_as_on_the_desktop() {
+        assert!(follows_title_at_load("Untitled".into(), "".into(), true));
+        assert!(follows_title_at_load(
+            "Plan".into(),
+            "# Plan\nx".into(),
+            false
+        ));
+        assert!(!follows_title_at_load(
+            "2026-11-24".into(),
+            "# Plan\nx".into(),
+            false
+        ));
+        assert!(!follows_title(
+            false,
+            Some("Plan".into()),
+            "# Plan\nx".into()
+        ));
+        assert!(follows_title(
+            false,
+            Some("Plan".into()),
+            "# Plan B\nx".into()
+        ));
+        assert!(follows_title(false, None, "# Plan\nx".into()));
+        assert!(!follows_title(false, None, "## Plan\nx".into()));
+        assert!(follows_title(true, None, "plain".into()));
     }
 }

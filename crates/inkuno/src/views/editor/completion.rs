@@ -3,77 +3,7 @@
 use super::*;
 use gpui::{Div, FontWeight};
 
-pub(super) type Command = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-);
-
-/// What `/` offers, in the order of its menu: the Basic blocks (`BASIC`), then the More list. Only what
-/// GitHub renders as Markdown. The `before` of a trigger (`[[`, `![[`, `@`) opens its picker, which
-/// writes a link. The alerts and the front matter are typed only (`TYPED`).
-pub(super) const COMMANDS: &[Command] = &[
-    ("h1", "Heading 1", "Titre 1", "# ", ""),
-    ("h2", "Heading 2", "Titre 2", "## ", ""),
-    ("h3", "Heading 3", "Titre 3", "### ", ""),
-    ("list", "Bullet list", "Liste à puces", "- ", ""),
-    ("num", "Numbered list", "Liste numérotée", "1. ", ""),
-    ("todo", "Task", "Tâche à cocher", "- [ ] ", ""),
-    ("quote", "Quote", "Citation", "> ", ""),
-    ("code", "Code block", "Bloc de code", "```", "\n\n```"),
-    ("table", "Table", "Tableau", "", ""),
-    ("note", "Panel: note", "Panneau : note", "> [!NOTE]\n> ", ""),
-    (
-        "warning",
-        "Panel: warning",
-        "Panneau : attention",
-        "> [!WARNING]\n> ",
-        "",
-    ),
-    ("rule", "Divider", "Séparateur", "---\n", ""),
-    ("link", "Link", "Lien", "[", "](https://)"),
-    ("image", "Picture", "Image", "![[", ""),
-    ("math", "Formula", "Formule", "$$\n", "\n$$"),
-    (
-        "mermaid",
-        "Mermaid diagram",
-        "Diagramme Mermaid",
-        "```mermaid\n",
-        "\n```",
-    ),
-    ("linknote", "Link to note", "Lien vers une note", "[[", ""),
-    ("linkdate", "Link to date", "Lien vers une date", "@", ""),
-    ("tip", "Panel: tip", "Panneau : astuce", "> [!TIP]\n> ", ""),
-    (
-        "important",
-        "Panel: important",
-        "Panneau : important",
-        "> [!IMPORTANT]\n> ",
-        "",
-    ),
-    (
-        "caution",
-        "Panel: danger",
-        "Panneau : danger",
-        "> [!CAUTION]\n> ",
-        "",
-    ),
-    (
-        "meta",
-        "Front matter: tags, aliases",
-        "En-tête : tags, alias",
-        "",
-        "",
-    ),
-];
-
-/// The Basic blocks of the slash menu's icon grid, in order.
-pub(super) const BASIC: [&str; 8] = ["h1", "h2", "h3", "list", "num", "todo", "quote", "code"];
-
-/// Typed only: not in the menu's list when nothing is typed after `/`. Front matter (`/tags`) is YAML, not Markdown.
-pub(super) const TYPED: [&str; 4] = ["tip", "important", "caution", "meta"];
+pub(super) use crate::logic::slash::{BASIC, COMMANDS, Command, TYPED};
 
 /// The icon of a slash command in the menu: a file of `ui::assets`, or none for the heading
 /// commands, drawn as their letters.
