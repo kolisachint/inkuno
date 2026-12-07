@@ -273,7 +273,9 @@ slot (3-app limit).
   days. It waits for approval in the `ios-device` environment before it signs.
   It can still be run by hand with `gh workflow run release-ios.yml --ref main
   -f tag=vX.Y.Z`. The tag must match `crates/inkuno/Cargo.toml`. An ad-hoc IPA
-  installs only on the devices listed in its profile.
+  installs only on the devices listed in its profile. Without the `IOS_*`
+  secrets and `APPLE_TEAM_ID`, a release skips the iOS build with a warning
+  (the `signing` job, on Linux) and stays green; a by-hand run fails instead.
 - **Release leg and gating.** The desktop publish does not need iOS, so an iOS
   failure or an unapproved build cannot block or cancel the desktop release. If
   iOS fails, the desktop release is still published. The IPA is never attached
