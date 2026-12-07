@@ -109,7 +109,7 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "square.and.pencil")
-                    .font(.system(size: 20))
+                    .font(InkType.scaled(20))
                     .foregroundStyle(InkColor.soft)
                 Text("Write here…")
                     .font(InkType.rowTitle)
@@ -143,7 +143,7 @@ struct HomeView: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 20, weight: .medium))
+                    .font(InkType.scaled(20, weight: .medium))
                     .foregroundStyle(InkColor.accent)
                 Spacer(minLength: 0)
                 Text(title)

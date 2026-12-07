@@ -33,14 +33,28 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Inkuno
-      # The figure faces (FigureFonts.swift), read from the desktop's copies: one file each in the repo.
+      # The bundled faces, read from the desktop's copies in the repo (not copied). The app's prose and code
+      # faces (Tokens.swift, InkFontResolver) and the figure engine's (FigureFonts.swift) are these files.
+      # Each is listed under UIAppFonts below.
       - path: ../crates/inkuno-ui/assets/fonts/Inter-Regular.otf
         buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-Medium.otf
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-SemiBold.otf
+        buildPhase: resources
       - path: ../crates/inkuno-ui/assets/fonts/Inter-Bold.otf
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-Italic.otf
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-BoldItalic.otf
         buildPhase: resources
       - path: "../crates/inkuno-ui/assets/fonts/JetBrainsMono[wght].ttf"
         buildPhase: resources
       - path: ../crates/inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf
+        buildPhase: resources
+      - path: "../crates/inkuno-ui/assets/fonts/JetBrainsMono-Italic[wght].ttf"
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/JetBrainsMono-BoldItalic.ttf
         buildPhase: resources
     info:
       path: Config/Info.plist
@@ -50,6 +64,17 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
+        UIAppFonts:
+          - Inter-Regular.otf
+          - Inter-Medium.otf
+          - Inter-SemiBold.otf
+          - Inter-Bold.otf
+          - Inter-Italic.otf
+          - Inter-BoldItalic.otf
+          - JetBrainsMono[wght].ttf
+          - JetBrainsMono-Bold.ttf
+          - JetBrainsMono-Italic[wght].ttf
+          - JetBrainsMono-BoldItalic.ttf
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:

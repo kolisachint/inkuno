@@ -189,7 +189,7 @@ struct PanelSheet: View {
             saveVersion()
         } label: {
             Text("Save version")
-                .font(.system(size: 17, weight: .semibold))
+                .font(InkType.scaled(17, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(InkColor.accent, in: RoundedRectangle(cornerRadius: InkRadius.cta, style: .continuous))
@@ -200,7 +200,7 @@ struct PanelSheet: View {
 
         if !versions.isEmpty {
             Button("Clear history…", role: .destructive) { clearTapped() }
-                .font(.system(size: 15))
+                .font(InkType.scaled(15))
                 .padding(.horizontal, InkMetrics.cardMarginH + 4)
                 .accessibilityIdentifier("version-clear")
         }
@@ -240,7 +240,7 @@ struct PanelSheet: View {
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(InkType.scaled(13, weight: .semibold))
                                     .foregroundStyle(InkColor.faint)
                             }
                             .frame(minHeight: InkMetrics.rowMinHeight)
@@ -306,7 +306,7 @@ struct PanelSheet: View {
                                 .lineLimit(1)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(InkType.scaled(13, weight: .semibold))
                                 .foregroundStyle(InkColor.faint)
                         }
                         .frame(minHeight: InkMetrics.rowMinHeight)

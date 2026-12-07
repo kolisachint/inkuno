@@ -44,7 +44,7 @@ struct TrashView: View {
                             }
                             Spacer(minLength: 8)
                             Button("Restore") { restore(entry) }
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(InkType.scaled(15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 36)
