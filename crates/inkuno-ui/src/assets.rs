@@ -14,16 +14,29 @@ use inkuno_logic::prefs::Prefs;
 /// Installed fonts, collected at startup.
 pub static FAMILIES: OnceLock<Vec<&'static str>> = OnceLock::new();
 
+/// The bundled faces, registered by `init_fonts` before any choice is made: each chain ends on one.
+const BUNDLED_TEXT: &str = "Inter";
+const BUNDLED_CODE: &str = "JetBrains Mono";
+
+/// The text face's chain, first installed wins: Hiragino Sans (macOS, proprietary, so never
+/// bundled), then the bundled Inter, then the system UI font. Inter is always registered, so
+/// `.SystemUIFont` is in practice never reached; it stays in the chain as the stated order.
+const TEXT_CHAIN: [&str; 3] = ["Hiragino Sans", BUNDLED_TEXT, ".SystemUIFont"];
+
+/// The code face's chain, first installed wins: PlemolJP Console NF (large, so never bundled),
+/// then the bundled JetBrains Mono. gpui has no name for the system monospace face to ask for,
+/// so the bundled face is the last resort, as before.
+const CODE_CHAIN: [&str; 2] = ["PlemolJP Console NF", BUNDLED_CODE];
+
 /// Fonts (text, code) in use: the chosen ones, otherwise the defaults.
-static FONTS: RwLock<(&str, &str)> = RwLock::new(("Inter", "JetBrains Mono"));
+static FONTS: RwLock<(&str, &str)> = RwLock::new((BUNDLED_TEXT, BUNDLED_CODE));
 
 /// Inter (text) and JetBrains Mono (code), SIL OFL (`assets/fonts/`, `LICENSE-Inter.txt`
 /// and `LICENSE-JetBrains-Mono.txt`), in the binary: the app has its fonts without installing
 /// anything. gpui 0.2 cannot pick a weight from a variable font, so Inter ships as eight static
 /// cuts (regular, medium, semibold and bold, each with its italic); JetBrains Mono pairs its
 /// staged variable regulars with static bolds (one family either way, so bold and semibold keep
-/// working). Plex Sans and Plex Mono are no longer bundled; they stay last in the `apply_fonts`
-/// chain below for whoever has them installed.
+/// working). Plex Sans and Plex Mono are no longer bundled nor in the font chains below.
 pub const FONT_FILES: [&[u8]; 14] = [
     include_bytes!("../assets/fonts/Inter-Regular.otf"),
     include_bytes!("../assets/fonts/Inter-Italic.otf"),
@@ -49,8 +62,16 @@ pub fn mono() -> &'static str {
     FONTS.read().unwrap().1
 }
 
-/// The app's fonts have no CJK glyphs, and gpui draws a box for them in an italic or monospace run (the
-/// regular and bold sans find a system font): such characters take the upright sans.
+/// The bundled fonts have no CJK glyphs, and gpui draws a box for them in an italic or monospace run (the
+/// regular and bold sans find a system font): such characters take the upright sans. An installed
+/// Hiragino Sans or PlemolJP does have them; the check does not look at the face in use, and
+/// the upright sans draws them with either.
+/// Whether the code face in use draws CJK itself (PlemolJP is a Japanese monospace): then code keeps
+/// its face for such characters, so their columns stay aligned, instead of taking the upright sans.
+pub fn mono_draws_cjk() -> bool {
+    mono() == CODE_CHAIN[0]
+}
+
 pub fn needs_system_font(c: char) -> bool {
     matches!(c, '\u{2E80}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
 }
@@ -72,21 +93,28 @@ pub fn init_fonts(cx: &mut App) {
     });
 }
 
-/// Puts the settings' fonts in use (any installed font); failing that,
-/// the preferred family when installed, otherwise the app's bundled one.
-/// Inter is the interface face and JetBrains Mono the code face, both bundled;
-/// IBM Plex Sans and Plex Mono stay last in line for whoever has them installed.
+/// The face a font setting resolves to: the chosen family when `installed` has it, else the first
+/// family of `chain` that is installed, else `bundled`. Pure, so the order is tested without a
+/// text system.
+pub fn pick_font(
+    chosen: &str,
+    installed: &[&'static str],
+    chain: &[&'static str],
+    bundled: &'static str,
+) -> &'static str {
+    let known = |name: &str| installed.iter().copied().find(|i| *i == name);
+    known(chosen)
+        .or_else(|| chain.iter().find_map(|w| known(w)))
+        .unwrap_or(bundled)
+}
+
+/// Puts the settings' fonts in use: the chosen one when installed, else the first installed face
+/// of `TEXT_CHAIN` or `CODE_CHAIN`, else the bundled one (`BUNDLED_TEXT`, `BUNDLED_CODE`).
 pub fn apply_fonts(prefs: &Prefs) {
     let installed = FAMILIES.get().map_or(&[][..], Vec::as_slice);
-    let pick = |chosen: &str, wanted: &[&'static str]| {
-        let known = |name: &str| installed.iter().copied().find(|i| *i == name);
-        known(chosen)
-            .or_else(|| wanted.iter().find_map(|w| known(w)))
-            .unwrap_or(wanted[0])
-    };
     *FONTS.write().unwrap() = (
-        pick(&prefs.font, &["Inter", "IBM Plex Sans"]),
-        pick(&prefs.mono, &["JetBrains Mono", "IBM Plex Mono"]),
+        pick_font(&prefs.font, installed, &TEXT_CHAIN, BUNDLED_TEXT),
+        pick_font(&prefs.mono, installed, &CODE_CHAIN, BUNDLED_CODE),
     );
 }
 
@@ -559,10 +587,46 @@ pub fn logo(t: Theme) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{FONT_FILES, logo_nib_color};
+    use super::{
+        BUNDLED_CODE, BUNDLED_TEXT, CODE_CHAIN, FONT_FILES, TEXT_CHAIN, logo_nib_color, pick_font,
+    };
     use crate::theme::Theme;
     use gpui::{Hsla, WindowAppearance, rgb};
     use inkuno_logic::prefs::Prefs;
+
+    /// The pick order of the default chains: the chosen face when installed, then the chain in
+    /// its order, then the bundled face (which is what a machine with none of the chain gets).
+    #[test]
+    fn font_pick_order() {
+        let text = |chosen: &str, installed: &[&'static str]| {
+            pick_font(chosen, installed, &TEXT_CHAIN, BUNDLED_TEXT)
+        };
+        let code = |chosen: &str, installed: &[&'static str]| {
+            pick_font(chosen, installed, &CODE_CHAIN, BUNDLED_CODE)
+        };
+        // Nothing from the chains installed: the bundled faces, never the first name of a chain.
+        assert_eq!(text("", &[]), "Inter");
+        assert_eq!(text("", &["Arial"]), "Inter");
+        assert_eq!(code("", &["Arial"]), "JetBrains Mono");
+        // Hiragino Sans and PlemolJP first when installed, Inter and JetBrains Mono behind them.
+        assert_eq!(text("", &["Inter", "Hiragino Sans"]), "Hiragino Sans");
+        assert_eq!(
+            code("", &["JetBrains Mono", "PlemolJP Console NF"]),
+            "PlemolJP Console NF"
+        );
+        assert_eq!(code("", &["JetBrains Mono"]), "JetBrains Mono");
+        // The system UI font comes after Inter: it is picked only when Inter is missing.
+        assert_eq!(text("", &[".SystemUIFont"]), ".SystemUIFont");
+        assert_eq!(text("", &[".SystemUIFont", "Inter"]), "Inter");
+        // An explicit choice wins when installed, and falls back to the chain when not.
+        assert_eq!(text("Arial", &["Arial", "Hiragino Sans", "Inter"]), "Arial");
+        assert_eq!(
+            text("Georgia", &["Hiragino Sans", "Inter"]),
+            "Hiragino Sans"
+        );
+        assert_eq!(code("Menlo", &["Menlo", "PlemolJP Console NF"]), "Menlo");
+        assert_eq!(code(".SystemUIFont", &["JetBrains Mono"]), "JetBrains Mono");
+    }
 
     /// The nib keeps its charcoal on a light theme and turns to the text colour on a dark one,
     /// where the charcoal would vanish into the ground.
