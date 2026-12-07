@@ -220,6 +220,10 @@ impl Shell {
         (self.layout, self.zoomed) = (Node::default(), None);
         self.closed.clear();
         self.vault = Some(root.clone());
+        // The scratch folder is the vault's from now on: the Scratch panel and the next note follow.
+        platform::scratch::set_vault(Some(root.clone()));
+        platform::scratch::clean_blank();
+        self.scratch_rev += 1;
         self.assistant_reset(cx);
         self.lost = None;
         self.icons = vault::load_icons(&root);

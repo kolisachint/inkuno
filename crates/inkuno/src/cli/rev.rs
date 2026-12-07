@@ -101,8 +101,20 @@ pub fn locate(note: &str) -> Result<(Home, PathBuf), String> {
     if path.starts_with(&scratch_dir) {
         return Ok((Home::Scratch(scratch_dir), path));
     }
+    // A vault's own scratch folder (`<vault>/.inkuno/scratch`): its history is the folder's, not the vault's.
+    if let Some(folder) = vault_scratch(&path) {
+        return Ok((Home::Scratch(folder), path));
+    }
     let folder = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     Ok((Home::Vault(vault_root(&folder)), path))
+}
+
+/// The scratch folder of a vault that holds `path` directly (`<vault>/.inkuno/scratch/<note>`), if any.
+fn vault_scratch(path: &Path) -> Option<PathBuf> {
+    let folder = path.parent()?;
+    let inkuno = folder.parent()?;
+    (folder.file_name()? == "scratch" && inkuno.file_name()? == ".inkuno")
+        .then(|| folder.to_path_buf())
 }
 
 /// A path as the disk spells it, or the path itself when it does not exist.
@@ -318,4 +330,23 @@ fn header_json(rev: &Revision) -> Value {
         "kind": rev.kind.word(),
         "note": rev.note,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::vault_scratch;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_note_of_a_vaults_scratch_folder_has_that_folder_as_home() {
+        assert_eq!(
+            vault_scratch(Path::new("/v/.inkuno/scratch/a.md")),
+            Some(PathBuf::from("/v/.inkuno/scratch"))
+        );
+        assert_eq!(vault_scratch(Path::new("/v/scratch/a.md")), None);
+        assert_eq!(
+            vault_scratch(Path::new("/v/.inkuno/scratch/sub/a.md")),
+            None
+        );
+    }
 }

@@ -1,8 +1,9 @@
-//! Scratch notes on disk: plain Markdown files in the scratch folder, by default in the app's own config
-//! folder, next to the layout and the keys (the Files settings can name another one, read at the start).
-//! They are never in a vault: the vault's scan, search and links do not see them, and a scratch note
-//! moves into a vault only when the person keeps it there. The folder has the vault's layout: its trash
-//! is `.inkuno/trash` and its revisions `.inkuno/revisions` (`inkuno_logic::trash`, `revision`).
+//! Scratch notes on disk: plain Markdown files in the scratch folder. While a vault is open the folder is
+//! the vault's own hidden `.inkuno/scratch`; with no vault open it is the Files setting's folder, else the
+//! app's config folder, next to the layout and the keys. They are never notes of the vault: its scan,
+//! search and links skip the hidden `.inkuno` folder, and a scratch note moves into a vault only when the
+//! person keeps it there. The folder has the vault's layout: its trash is `.inkuno/trash` and its
+//! revisions `.inkuno/revisions` (`inkuno_logic::trash`, `revision`).
 
 use std::{
     fs, io,
@@ -10,19 +11,30 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+/// The root of the vault open in the window, `None` with no vault. Set by `set_vault`.
+static VAULT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
 use super::{clock, vault};
 use inkuno_logic::{lang::tr, prefs::Prefs, scratch, trash};
 
-/// The folder of the scratch notes: the one the Files settings chose, else `inkuno/scratch` under the
-/// config folder of the platform. The first call of the process settles the folder's layout
-/// (`vault::migrate_folder`): the notes of an older layout are moved into place, once.
+/// The vault open in the window now: the scratch folder is its `.inkuno/scratch`. Called wherever a
+/// vault is opened or switched (`Shell::set_vault`), before the notes of the new vault are used.
+pub fn set_vault(root: Option<PathBuf>) {
+    *VAULT.lock().unwrap_or_else(|e| e.into_inner()) = root;
+}
+
+/// The folder of the scratch notes: the open vault's `.inkuno/scratch`; with no vault open, the one the
+/// Files settings chose, else `inkuno/scratch` under the config folder of the platform. The first call
+/// for a folder settles its layout (`vault::migrate_folder`): the notes of an older layout are moved
+/// into place, once per folder.
 pub fn dir() -> PathBuf {
     let dir = folder();
     settle(&dir);
     dir
 }
 
-/// The folder the app uses, before its layout is settled. Tests pin it with `isolate`.
+/// The folder the app uses, before its layout is settled. Tests pin it with `isolate`, which wins over
+/// the vault too.
 fn folder() -> PathBuf {
     #[cfg(any(test, feature = "test-support"))]
     {
@@ -30,7 +42,15 @@ fn folder() -> PathBuf {
             return dir;
         }
     }
-    chosen().unwrap_or_else(|| vault::config_dir().join("inkuno").join("scratch"))
+    let open = VAULT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // ponytail: scratch notes written before a vault was opened stay in the no-vault folder. They are
+    // listed and opened only while no vault is open, and nothing moves them: the person files them.
+    // ponytail: the folder is process-wide, so two windows on two vaults share the last one switched
+    // to. A per-window folder would need every scratch path to carry its window.
+    match open {
+        Some(root) => root.join(".inkuno").join("scratch"),
+        None => chosen().unwrap_or_else(|| vault::config_dir().join("inkuno").join("scratch")),
+    }
 }
 
 /// The folder the Files settings chose, read from the settings file once per process. Tests never read
@@ -79,10 +99,17 @@ thread_local! {
 
 /// Tests: this thread's scratch folder, whatever the config folder becomes meanwhile. The app
 /// still writes at teardown, after the test has released its config folder (another test may hold
-/// it by then), so the folder is pinned per test thread.
+/// it by then), so the folder is pinned per test thread. It wins over the open vault too.
 #[cfg(any(test, feature = "test-support"))]
 pub fn isolate(dir: PathBuf) {
     TEST_DIR.with(|cell| *cell.borrow_mut() = Some(dir));
+}
+
+/// Tests: lifts `isolate` on this thread, so that the scratch folder follows the open vault again (the
+/// no-vault folder then sits in the test's own config folder, `XDG_CONFIG_HOME` pointed there).
+#[cfg(any(test, feature = "test-support"))]
+pub fn follow_vault() {
+    TEST_DIR.with(|cell| *cell.borrow_mut() = None);
 }
 
 /// Whether `path` is a scratch note (a file of the scratch folder).
@@ -183,6 +210,27 @@ mod tests {
         ));
         assert!(!refused(Path::new("/home/a/scratch"), Some(home), &[vault]));
         assert!(!refused(Path::new("/tmp/scratch"), None, &[]));
+    }
+
+    #[test]
+    fn the_folder_follows_the_open_vault_and_falls_back_without_one() {
+        let root =
+            std::env::temp_dir().join(format!("inkuno-scratch-follows-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let fallback = vault::config_dir().join("inkuno").join("scratch");
+        set_vault(Some(root.clone()));
+        assert_eq!(dir(), root.join(".inkuno").join("scratch"));
+        // The folder is hidden in the vault: the scan skips `.inkuno`.
+        assert!(holds(&root.join(".inkuno").join("scratch").join("A.md")));
+        assert!(!holds(&root.join("A.md")));
+        // Isolation still wins over the open vault.
+        let pinned = root.join("pinned");
+        isolate(pinned.clone());
+        assert_eq!(dir(), pinned);
+        follow_vault();
+        set_vault(None);
+        assert_eq!(folder(), fallback);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
