@@ -70,8 +70,48 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "MARKETING_VERSION will be $version"
-  build:
+  # Cheap check on Linux before a macOS runner is taken. A release without the paid signing
+  # setup skips the iOS build with a warning, so the release run stays green; running this
+  # workflow by itself still fails, since asking for a signed build without secrets is an error.
+  # (`github.workflow` is the caller's name when called from release-native.yml.)
+  signing:
     needs: validate
+    runs-on: ubuntu-latest
+    environment: ios-device
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check the signing inputs are present
+        id: check
+        env:
+          CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          WORKFLOW: ${{ github.workflow }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in CERT_P12_BASE64 CERT_PASSWORD PROFILE_BASE64 APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          msg="iOS signing not set up (missing: ${missing[*]}); see docs/releasing.md. No IPA for this release."
+          if [ "$WORKFLOW" = "iOS release" ]; then
+            echo "::error::$msg"
+            exit 1
+          fi
+          echo "::warning::$msg"
+  build:
+    needs: [validate, signing]
+    if: needs.signing.outputs.ready == 'true'
     runs-on: macos-26
     # Reads the environment secrets. Add required reviewers to the environment
     # in the repository settings to approve each signed build.
