@@ -26,7 +26,14 @@ Page titles follow your text font too, Inter by default.
 
 Inkuno carries Inter (text and titles) and JetBrains Mono (code), under the SIL Open Font License (`crates/inkuno-ui/assets/fonts/`). So it looks the same everywhere, with nothing to install.
 
-- Type `font` in the palette to choose another font, for the app or for the code, among those installed on your system. Type in the list to filter it.
+Without a choice, Inkuno uses the first of these that is installed on your system:
+
+- for the text: **Hiragino Sans** (on a Mac), then **Inter**;
+- for the code: **PlemolJP Console NF**, then **JetBrains Mono**.
+
+Hiragino Sans and PlemolJP are not bundled: they are used only when installed. Inter and JetBrains Mono are always there, so on a machine without them the bundled faces are used.
+
+- Type `font` in the palette to choose another font, for the app or for the code, among those installed on your system. Type in the list to filter it. Your choice wins over these defaults; the list's `Default` goes back to them.
 - Ideograms and emoji, which the bundled fonts do not draw, come from a font of your system.
 - A variable font cannot be emboldened. See [Troubleshooting](troubleshooting.md#bold-text-is-not-bold).
 

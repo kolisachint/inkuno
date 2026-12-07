@@ -3,7 +3,7 @@
 use super::listing::{self, Nesting};
 use super::*;
 use crate::logic::prefs::Prefs;
-use crate::ui::assets::needs_system_font;
+use crate::ui::assets::{mono_draws_cjk, needs_system_font};
 
 /// Space kept after the last character of a code line that scrolls sideways.
 const CODE_EDGE: f32 = 14.;
@@ -890,7 +890,7 @@ pub fn text_runs(
                 ),
             }
         };
-        if (code || slanted)
+        if ((code && !mono_draws_cjk()) || slanted)
             && text
                 .get(i..j)
                 .is_some_and(|s| s.chars().any(needs_system_font))
