@@ -434,3 +434,53 @@ fn without_a_vault_closing_a_scratch_note_offers_two_choices(cx: &mut TestAppCon
     assert!(shell.read_with(cx, |s, _| s.palette.is_none() && s.pane().scratch));
     let _ = fs::remove_dir_all(root);
 }
+
+#[gpui::test]
+fn switching_vaults_moves_the_scratch_folder_and_the_panel(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "scratch-switch");
+    // Isolation pins the scratch folder; this test lifts it so the folder follows the open vault.
+    platform::scratch::follow_vault();
+    assert_eq!(
+        platform::scratch::dir(),
+        root.join(".inkuno").join("scratch")
+    );
+    cx.simulate_keystrokes("secondary-n");
+    cx.simulate_input("# Ici\n\nle premier");
+    settle(cx);
+    let first = platform::scratch::list();
+    assert_eq!(first.len(), 1);
+    assert!(first[0].starts_with(root.join(".inkuno").join("scratch")));
+
+    let other = std::env::temp_dir().join(format!("inkuno-scratch-other-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&other);
+    fs::create_dir_all(&other).unwrap();
+    let before = shell.read_with(cx, |s, _| s.scratch_rev);
+    shell.update_in(cx, |s, window, cx| s.set_vault(other.clone(), window, cx));
+    cx.run_until_parked();
+    // The panel refreshes and lists the new vault's scratch notes: none yet, not the first vault's.
+    assert!(shell.read_with(cx, |s, _| s.scratch_rev > before));
+    assert_eq!(
+        platform::scratch::dir(),
+        other.join(".inkuno").join("scratch")
+    );
+    assert!(shell.read_with(cx, |s, _| s.scratch_rows().is_empty()));
+
+    cx.simulate_keystrokes("secondary-n");
+    cx.simulate_input("# Là-bas");
+    settle(cx);
+    let names: Vec<String> = shell.read_with(cx, |s, _| {
+        s.scratch_rows().into_iter().map(|r| r.name).collect()
+    });
+    assert_eq!(names, ["Là-bas"]);
+    // The first vault's note stays where it was, and the new vault's scratch notes are no notes of it.
+    assert_eq!(
+        fs::read_to_string(&first[0]).unwrap(),
+        "# Ici\n\nle premier"
+    );
+    assert!(shell.read_with(cx, |s, _| {
+        s.notes.iter().all(|n| !platform::scratch::holds(&n.path))
+    }));
+    assert_eq!(vault_notes(&other), Vec::<String>::new());
+    let _ = fs::remove_dir_all(other);
+    let _ = fs::remove_dir_all(root);
+}

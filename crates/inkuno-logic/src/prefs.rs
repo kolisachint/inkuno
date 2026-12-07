@@ -34,8 +34,9 @@ pub struct Prefs {
     pub launch: String,
     /// What a folder chosen in a window does: `here` (empty) replaces the window's folder, `new` opens a window.
     pub open_folder: String,
-    /// The folder of the scratch notes, an absolute path; empty: `inkuno/scratch` in the config folder.
-    /// Read when Inkuno starts, so a change takes effect at the next start.
+    /// The folder of the scratch notes while no vault is open, an absolute path; empty: `inkuno/scratch`
+    /// in the config folder. Read when Inkuno starts, so a change takes effect at the next start. While a
+    /// vault is open the scratch notes are in its `.inkuno/scratch` and this setting is not used.
     pub scratch: String,
 }
 

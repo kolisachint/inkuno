@@ -21,7 +21,8 @@ struct MarkdownStyler {
     static let tablePadding: CGFloat = 10
 
     let provider: MarkdownLayoutProvider
-    /// Note text size in points (14, 15, 16 or 18).
+    /// Note text size in points: the Settings size (14, 15, 16 or 18) scaled for Dynamic Type by the editor
+    /// (`InkType.scaledSize`). Headings, code, tables, line spacing and the callout label all derive from it.
     let textSize: CGFloat
     /// The Settings toggle "Show Markdown on the live line".
     let showMarkersOnCaretLine: Bool
@@ -129,7 +130,7 @@ struct MarkdownStyler {
             return CalloutLine(mark: CalloutMark(kind: kind), marker: nil, label: nil)
         }
         let label = NSAttributedString(string: kind.capitalized, attributes: [
-            .font: UIFont.systemFont(ofSize: textSize * 0.95, weight: .semibold),
+            .font: InkFont.ui(.text, size: textSize * 0.95, weight: .semibold),
             .foregroundColor: color(CalloutMark.color(for: kind)),
         ])
         return CalloutLine(mark: CalloutMark(kind: kind), marker: marker, label: label)
@@ -267,16 +268,7 @@ struct MarkdownStyler {
         var italic = false
 
         func font() -> UIFont {
-            var font = mono
-                ? UIFont.monospacedSystemFont(ofSize: size, weight: weight)
-                : UIFont.systemFont(ofSize: size, weight: weight)
-            if italic {
-                let traits = font.fontDescriptor.symbolicTraits.union(.traitItalic)
-                if let descriptor = font.fontDescriptor.withSymbolicTraits(traits) {
-                    font = UIFont(descriptor: descriptor, size: size)
-                }
-            }
-            return font
+            InkFont.ui(mono ? .code : .text, size: size, weight: weight, italic: italic)
         }
     }
 
@@ -481,7 +473,7 @@ struct MarkdownStyler {
                     if let font = value as? UIFont, font.pointSize >= 0.1 { runs.append((range, font)) }
                 }
                 for (range, font) in runs {
-                    storage.addAttribute(.font, value: UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .semibold), range: range)
+                    storage.addAttribute(.font, value: InkFont.ui(.code, size: font.pointSize, weight: .semibold), range: range)
                 }
             }
             // The leading pipe with its spaces, the spaces before the trailing pipe, and the inline syntax take no room.

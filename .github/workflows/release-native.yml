@@ -1,5 +1,9 @@
-# A draft stays private if any platform fails. Explicit dispatch works for drafts
+# A draft stays private if any desktop platform fails. Explicit dispatch works for drafts
 # and does not depend on release events recursively triggered by GITHUB_TOKEN.
+# The iOS leg (release-ios.yml) never gates publish: a failed or unapproved iOS build
+# leaves the desktop release published. The IPA stays a workflow artifact
+# (inkuno-ios-ipa), never a release asset: this repo is public and an ad-hoc IPA
+# embeds its provisioning profile (device UDIDs, team ID).
 name: Native release
 on:
   workflow_dispatch:
@@ -72,3 +76,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: python3 scripts/publish-release.py "$TAG" dist
+  ios:
+    # Separate from publish on purpose: publish does not need it, so an iOS failure
+    # cannot block or cancel the desktop release. The ios-device environment approval
+    # gates the signed build inside release-ios.yml.
+    needs: validate
+    uses: ./.github/workflows/release-ios.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: read

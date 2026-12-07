@@ -74,6 +74,8 @@ class ReleaseTest(unittest.TestCase):
         (self.repo / "crates/inkuno").mkdir(parents=True)
         (self.repo / "crates/inkuno/Cargo.toml").write_text(f'[package]\nname = "{APP}"\nversion = "0.1.0"\n')
         (self.repo / "Cargo.lock").write_text("original lock\n")
+        (self.repo / "ios").mkdir()
+        (self.repo / "ios/project.yml").write_text('settings:\n  base:\n    MARKETING_VERSION: 0.1.0          # = version\n')
         (self.repo / "CHANGELOG.md").write_text("# Changelog\n\n## [0.2.0]\n\n- User-facing change.\n")
         self.git("add", ".")
         self.git("commit", "-qm", "feat: initial feature")
@@ -133,6 +135,9 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.git("tag"), "v0.2.0")
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual((self.state / "release").read_text(), "true")
+        self.assertEqual((self.repo / "ios/project.yml").read_text(),
+                         'settings:\n  base:\n    MARKETING_VERSION: 0.2.0          # = version\n')
+        self.assertIn("ios/project.yml", self.git("show", "--name-only", "--format=", "HEAD").split("\n"))
         self.assertIn("User-facing change", (self.state / "notes").read_text())
         self.assertEqual(sum(call[1:3] == ["release", "create"] for call in self.calls()), 1)
         self.assertEqual(sum(call[1:3] == ["workflow", "run"] for call in self.calls()), 1)

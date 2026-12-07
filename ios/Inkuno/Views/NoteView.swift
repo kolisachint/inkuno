@@ -101,7 +101,7 @@ struct NoteView: View {
 
     /// A scratch note lives outside the vault (`ScratchStore`): no versions, pending list or vault trash.
     private var isScratch: Bool {
-        ScratchStore.holds(file)
+        ScratchStore.holds(file, in: ScratchStore.folder(forVault: vault.vaultURL))
     }
 
     var body: some View {
@@ -553,7 +553,7 @@ struct NoteView: View {
         let title = file.deletingPathExtension().lastPathComponent
         do {
             if isScratch {
-                try ScratchStore.trash(file)
+                try ScratchStore.trash(file, in: ScratchStore.folder(forVault: vault.vaultURL))
                 notice = InkNotice("Moved “\(title)” to Trash", duration: 4)
             } else {
                 let trashedURL = try vault.trashItem(at: file)

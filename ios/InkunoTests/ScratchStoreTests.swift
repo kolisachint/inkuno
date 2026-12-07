@@ -150,4 +150,28 @@ final class ScratchStoreTests: XCTestCase {
         XCTAssertTrue(ScratchStore.holds(inside, in: folder))
         XCTAssertFalse(ScratchStore.holds(folder.deletingLastPathComponent().appendingPathComponent("Other.md"), in: folder))
     }
+
+    func testTheFolderOfAVaultIsItsHiddenScratchFolder() {
+        let vault = URL(fileURLWithPath: "/tmp/Vault Notes", isDirectory: true)
+
+        XCTAssertEqual(ScratchStore.folder(forVault: vault).path, "/tmp/Vault Notes/.inkuno/scratch")
+    }
+
+    func testWithNoVaultTheFolderIsTheAppScratchFolder() {
+        let folder = ScratchStore.folder(forVault: nil)
+
+        XCTAssertEqual(folder.lastPathComponent, "Scratch")
+        XCTAssertEqual(folder.deletingLastPathComponent().lastPathComponent, "Application Support")
+    }
+
+    func testANoteInAVaultCreatesTheScratchFolderAndItsParents() throws {
+        let vault = folder.appendingPathComponent("vault", isDirectory: true)
+        let scratch = ScratchStore.folder(forVault: vault)
+
+        let url = try ScratchStore.create(in: scratch, now: moment(10, 32), calendar: calendar)
+
+        XCTAssertEqual(url.deletingLastPathComponent().path, scratch.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(ScratchStore.list(in: scratch).map(\.lastPathComponent), ["2026-11-14-103200.md"])
+    }
 }

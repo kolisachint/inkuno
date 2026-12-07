@@ -24,7 +24,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+Enter` | Search bar: replace all (Enter: this match) |
 |  | Scratch note: keep it in the vault, under its first line (the tab stays open) |
 | `Ctrl+Alt+S` | Save a version: the note as it is now, kept as a numbered revision with its author and an optional line on what changed (the files are readable by agents) |
-| `Ctrl+N` | New scratch note: a quick thought in a tab, kept in the app's own folder, outside the vault, until you file it |
+| `Ctrl+N` | New scratch note: a quick thought in a tab, kept in the vault's hidden .inkuno folder (or the app's own folder with no vault open), outside the notes, until you file it |
 | `Ctrl+Alt+N` | New note in the folder selected in the tree (in the vault) |
 | `Ctrl+O` | Change vault |
 | `Ctrl+Shift+N` | New window: an empty window, with no folder yet, beside the others; each window has its own folder, tabs and place |

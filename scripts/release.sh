@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 APP=$(sed -n 's/^name = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
 TITLE=Inkuno
 REPO="${INKUNO_REPO:-kolisachint/inkuno}"
-managed=(crates/inkuno/Cargo.toml Cargo.lock)
+managed=(crates/inkuno/Cargo.toml Cargo.lock ios/project.yml)
 die() { echo "release: $*" >&2; exit 1; }
 ver=${1:?usage: scripts/release.sh X.Y.Z [notes-file]}
 [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must look like 1.2.3"
@@ -123,6 +123,9 @@ if [ "$resume" = 0 ]; then
     snapshot
     # First `version` line only; portable across GNU/BSD sed via perl.
     perl -pi -e 's/^version = ".*"/version = "'"$ver"'"/ if !$done && ($done = /^version = /)' crates/inkuno/Cargo.toml
+    # iOS marketing version (first match only); keeps indentation, quoting and comment.
+    perl -pi -e 's/^(\s*MARKETING_VERSION:\s*)(["\x27]?)[^"\x27\s#]+\2/${1}${2}'"$ver"'${2}/ if !$done && ($done = /^\s*MARKETING_VERSION:/)' ios/project.yml
+    grep -qE "^[[:space:]]*MARKETING_VERSION:[[:space:]]*[\"']?$ver[\"']?([[:space:]]|\$)" ios/project.yml || die "ios/project.yml MARKETING_VERSION was not set to $ver"
     cargo update -p "$APP" --offline -q
     if [ "$dry" = 1 ]; then
         cargo test --locked --offline -q
@@ -132,7 +135,7 @@ if [ "$resume" = 0 ]; then
         exit 0
     fi
     cargo test --locked -q
-    git add crates/inkuno/Cargo.toml Cargo.lock
+    git add "${managed[@]}"
     git diff --cached --quiet || git commit -q -m "chore: release $ver"
     rollback=0
     git tag -a "$tag" -m "$TITLE $ver"

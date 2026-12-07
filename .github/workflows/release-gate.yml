@@ -131,8 +131,12 @@ jobs:
             app=$(sed -n 's/^name = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
             # First `version` line only (ubuntu runner: GNU sed).
             sed -i "0,/^version = .*/s//version = \"$NEXT\"/" crates/inkuno/Cargo.toml
+            # iOS marketing version: keep indentation, quoting and trailing comment.
+            sed -i -E "s/^([[:space:]]*MARKETING_VERSION:[[:space:]]*)([\"']?)[^\"'[:space:]#]+\2/\1\2$NEXT\2/" ios/project.yml
+            grep -qE "^[[:space:]]*MARKETING_VERSION:[[:space:]]*[\"']?$NEXT[\"']?([[:space:]]|\$)" ios/project.yml \
+              || { echo "::error::MARKETING_VERSION in ios/project.yml was not set to $NEXT"; exit 1; }
             cargo update -p "$app" -q
-            git add crates/inkuno/Cargo.toml Cargo.lock
+            git add crates/inkuno/Cargo.toml Cargo.lock ios/project.yml
             git commit -q -m "chore: release $NEXT"
             git tag -a "$TAG" -m "Inkuno $NEXT"
             # A protected main rejects the push: fall back to a release PR.
@@ -234,3 +238,5 @@ jobs:
     uses: ./.github/workflows/release-native.yml
     with:
       tag: ${{ needs.gate.outputs.tag }}
+    # release-native passes these to release-ios.yml (ios-device environment secrets).
+    secrets: inherit

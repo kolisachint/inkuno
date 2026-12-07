@@ -265,14 +265,20 @@ slot (3-app limit).
   runs `cargo test -p inkuno-ffi`, builds the simulator app without signing and
   runs the unit tests on the newest iPhone simulator. A failed run uploads
   `ios-test-results` (the `.xcresult` bundle).
-- **iOS release** (`release-ios.yml`) is manual and **paid-only** (needs the
-  Distribution certificate and ad-hoc profile below — not available on the
-  free team):
-  `gh workflow run release-ios.yml --ref main -f tag=vX.Y.Z` (the tag is
-  optional, and must match `crates/inkuno/Cargo.toml` when given). It makes an
-  ad-hoc IPA (`release-testing` export) and uploads it as the workflow artifact
-  `inkuno-ios-ipa`, kept thirty days. An ad-hoc IPA installs only on the devices
-  listed in its profile. The workflow is not yet called from `release-native.yml`.
+- **iOS release** (`release-ios.yml`) is paid-only (needs the Distribution
+  certificate and ad-hoc profile below — not available on the free team). It
+  runs on every tagged release as the `ios` job of `release-native.yml`, in
+  parallel with the desktop builds. It makes an ad-hoc IPA (`release-testing`
+  export) and uploads it as the workflow artifact `inkuno-ios-ipa`, kept thirty
+  days. It waits for approval in the `ios-device` environment before it signs.
+  It can still be run by hand with `gh workflow run release-ios.yml --ref main
+  -f tag=vX.Y.Z`. The tag must match `crates/inkuno/Cargo.toml`. An ad-hoc IPA
+  installs only on the devices listed in its profile.
+- **Release leg and gating.** The desktop publish does not need iOS, so an iOS
+  failure or an unapproved build cannot block or cancel the desktop release. If
+  iOS fails, the desktop release is still published. The IPA is never attached
+  to the release (see below). `ios/project.yml`'s `MARKETING_VERSION` is
+  bumped with the crate version in the release commit.
 
 ### Secrets for the iOS release
 
@@ -322,9 +328,10 @@ and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
 
 ### Kept out of the GitHub release
 
-`scripts/publish-release.py` accepts only the macOS DMG and the Linux archive.
-The IPA stays a workflow artifact. Do not add an `.ipa` to the release file
-list. `release-ios.yml` explains how to wire the workflow in later.
+`scripts/publish-release.py` accepts only the macOS DMG and the Linux archive,
+and it still does. The IPA stays the workflow artifact `inkuno-ios-ipa`. Do not
+attach it to a release: it is ad-hoc signed and embeds its provisioning
+profile, which lists the device UDIDs and the team ID, and the repo is public.
 
 See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
 and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.

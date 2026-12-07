@@ -1,17 +1,17 @@
-# Signed iOS IPA for the owner's own iPhone: ad-hoc export (`release-testing`).
+# Signed iOS IPA for the owner's iPhone: ad-hoc export (`release-testing`).
 #
-# Output is a workflow artifact only (inkuno-ios-ipa). It never attaches to or
-# publishes a GitHub release: scripts/publish-release.py accepts macOS + Linux
-# assets and nothing else.
+# Runs on every release: release-native.yml calls it as its `ios` job, with
+# `secrets: inherit`, and the release gate reaches it through release-native.
+# The build is a workflow artifact (inkuno-ios-ipa) only, never a release asset:
+# the repo is public and an ad-hoc IPA embeds its profile (device UDIDs, team ID).
 #
-# Not wired into release-native.yml yet. To wire it later, add a job there:
-#   ios:
-#     uses: ./.github/workflows/release-ios.yml
-#     with:
-#       tag: ${{ inputs.tag }}
-#     secrets: inherit
-# and leave it out of the `publish` job's needs until publish-release.py is
-# taught about iOS assets.
+# The `ios-device` environment's protection rules gate each signed build behind a
+# reviewer's approval. Nothing here blocks the desktop publish.
+#
+# The tag check in `validate` compares the tag with crates/inkuno/Cargo.toml. The
+# release gate pushes the bump commit and the tag before it calls release-native,
+# so the check sees the released version. The build also passes MARKETING_VERSION
+# on the xcodebuild command line, which overrides ios/project.yml.
 #
 # Secrets live in the `ios-device` environment (IOS_CERT_P12_BASE64,
 # IOS_CERT_PASSWORD, IOS_PROFILE_BASE64). APPLE_TEAM_ID is a repository
