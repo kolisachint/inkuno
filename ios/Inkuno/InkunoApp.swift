@@ -18,7 +18,8 @@ struct InkunoApp: App {
                 .preferredColorScheme(theme.colorScheme)
                 .tint(InkColor.tint)
                 // Blank scratch notes left by a crash go, as the desktop does at start (`clean_blank`).
-                .task { ScratchStore.cleanBlank() }
+                // Keyed on the vault, so a vault chosen later is cleaned too.
+                .task(id: vault.vaultURL) { ScratchStore.cleanBlank(in: ScratchStore.folder(forVault: vault.vaultURL)) }
         }
     }
 }
