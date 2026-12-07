@@ -1,7 +1,12 @@
 # iOS CI: shared Rust core tests, device-free simulator build and unit tests.
 #
-# Runs only when the iOS app or the Rust code it links changes. The app is
-# built for the simulator with signing disabled, so no secrets are needed.
+# Runs on push to main and by hand (workflow_dispatch). On pull requests it
+# runs when the PR touches the iOS app or the Rust code it links, or when the
+# PR carries the label `ios` (adding that label re-runs it). A cheap `changes`
+# job decides; the macOS job is skipped otherwise.
+#
+# The app is built for the simulator with signing disabled, so no secrets are
+# needed; the unsigned simulator .app is uploaded as `Inkuno-simulator-app`.
 # Signed device builds live in release-ios.yml and scripts/ios-device.sh.
 #
 # Runner: macos-26 is pinned because its image ships Xcode 27 (listed in
@@ -20,23 +25,64 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/ci-ios.yml"
   pull_request:
-    paths:
-      - "crates/inkuno-logic/**"
-      - "crates/inkuno-ffi/**"
-      - "ios/**"
-      - "scripts/build-ios-core.sh"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/ci-ios.yml"
+    types: [opened, synchronize, reopened, labeled]
   # By hand on any branch: `gh workflow run "CI iOS" --ref <branch>`.
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ci-ios-${{ github.ref }}
+  # An unrelated label must not cancel a running build: such runs get a group of their own.
+  group: ci-ios-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ios' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  changes:
+    name: Decide whether iOS CI runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    # A `labeled` event only proceeds for the `ios` label, not for unrelated labels.
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ios'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          HAS_IOS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ios') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          ios_paths='^(crates/inkuno-logic/|crates/inkuno-ffi/|ios/|scripts/build-ios-core\.sh$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ci-ios\.yml$)'
+          run=false
+          case "$EVENT" in
+            push|workflow_dispatch)
+              run=true
+              ;;
+            pull_request)
+              if [ "$HAS_IOS_LABEL" = "true" ]; then
+                echo "PR carries the ios label; running."
+                run=true
+              else
+                git diff --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed.txt"
+                echo "Changed files:"
+                cat "$RUNNER_TEMP/changed.txt"
+                if grep -Eq "$ios_paths" "$RUNNER_TEMP/changed.txt"; then
+                  run=true
+                fi
+              fi
+              ;;
+          esac
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "iOS CI run: $run"
   simulator:
+    name: iOS build + tests (simulator)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
@@ -109,7 +155,7 @@ jobs:
           print(f"name={best[2]}")
           print(f"udid={best[3]}")
           PY
-      - name: Unit tests (simulator, unsigned)
+      - name: Build for testing (simulator, unsigned)
         working-directory: ios
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
@@ -118,9 +164,35 @@ jobs:
           mkdir -p build
           xcodebuild -project Inkuno.xcodeproj -scheme Inkuno \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing
+      - name: Unit tests (simulator, unsigned)
+        working-directory: ios
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcodebuild -project Inkuno.xcodeproj -scheme Inkuno \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath build/DerivedData \
             -resultBundlePath build/TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO \
-            test
+            test-without-building
+      - name: Zip the unsigned simulator app
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          app=build/DerivedData/Build/Products/Debug-iphonesimulator/Inkuno.app
+          test -d "$app"
+          ditto -c -k --keepParent "$app" build/Inkuno-simulator.zip
+      - name: Upload the unsigned simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Inkuno-simulator-app
+          path: ios/build/Inkuno-simulator.zip
+          retention-days: 7
+          if-no-files-found: error
       - name: Upload the test result bundle on failure
         if: failure()
         uses: actions/upload-artifact@v4
