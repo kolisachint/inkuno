@@ -365,8 +365,13 @@ struct TreeView: View {
         }
     }
 
+    /// The scratch folder of the open vault (`ScratchStore.folder(forVault:)`).
+    private var scratchFolder: URL {
+        ScratchStore.folder(forVault: vault.vaultURL)
+    }
+
     private func scratchItems() -> [ScratchItem] {
-        ScratchStore.list().map { url in
+        ScratchStore.list(in: scratchFolder).map { url in
             ScratchItem(
                 url: url,
                 title: ScratchStore.title(of: url),
@@ -389,7 +394,7 @@ struct TreeView: View {
 
     private func newScratch() {
         do {
-            path.append(.note(try ScratchStore.create()))
+            path.append(.note(try ScratchStore.create(in: scratchFolder)))
         } catch {
             self.error = error.localizedDescription
         }
@@ -397,7 +402,7 @@ struct TreeView: View {
 
     private func trashScratch(_ url: URL) {
         do {
-            try ScratchStore.trash(url)
+            try ScratchStore.trash(url, in: scratchFolder)
             reload()
         } catch {
             self.error = error.localizedDescription
