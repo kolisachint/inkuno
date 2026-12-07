@@ -116,15 +116,164 @@ enum InkColor {
     static let red = token(\.red)
 }
 
+/// The two faces the app draws with: prose and code.
+enum InkFontRole: Hashable {
+    case text, code
+}
+
+/// Chooses the family each role draws with, once per role, from the families the device has.
+/// Text: Hiragino Sans (on iOS), then the bundled Inter, then the system face.
+/// Code: PlemolJP Console NF (not bundled, used only when installed), then the bundled JetBrains Mono,
+/// then the system monospaced face. A nil family means the system face.
+final class InkFontResolver {
+    /// The process-wide resolver, checking the families UIKit knows (system and bundled, the latter
+    /// registered through `UIAppFonts`).
+    static let shared = InkFontResolver(isAvailable: { UIFont.familyNames.contains($0) })
+
+    /// The families tried for `role`, in order.
+    static func candidates(for role: InkFontRole) -> [String] {
+        switch role {
+        case .text: return ["Hiragino Sans", "Inter"]
+        case .code: return ["PlemolJP Console NF", "JetBrains Mono"]
+        }
+    }
+
+    /// The first candidate `isAvailable` accepts, or nil when none is.
+    static func choose(_ candidates: [String], isAvailable: (String) -> Bool) -> String? {
+        candidates.first(where: isAvailable)
+    }
+
+    /// The PostScript name of the bundled or system face for `family`, `weight` and `italic`, or nil for a
+    /// family this maps no faces for. Hiragino Sans ships W3 and W6 regularly: semibold and heavier take W6.
+    /// Inter and JetBrains Mono are bundled per style; a medium or semibold italic takes the italic.
+    static func postScriptName(family: String, weight: UIFont.Weight, italic: Bool) -> String? {
+        let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
+        switch family {
+        case "Hiragino Sans":
+            return isBold ? "HiraginoSans-W6" : "HiraginoSans-W3"
+        case "Inter":
+            if italic {
+                return weight.rawValue >= UIFont.Weight.bold.rawValue ? "Inter-BoldItalic" : "Inter-Italic"
+            }
+            return "Inter-" + weightSuffix(weight, bold: "Bold", semibold: "SemiBold", medium: "Medium", regular: "Regular")
+        case "JetBrains Mono":
+            if italic {
+                return isBold ? "JetBrainsMono-BoldItalic" : "JetBrainsMono-Italic"
+            }
+            return isBold ? "JetBrainsMono-Bold" : "JetBrainsMono-Regular"
+        default:
+            return nil
+        }
+    }
+
+    private static func weightSuffix(_ weight: UIFont.Weight, bold: String, semibold: String,
+                                     medium: String, regular: String) -> String {
+        if weight.rawValue >= UIFont.Weight.bold.rawValue { return bold }
+        if weight.rawValue >= UIFont.Weight.semibold.rawValue { return semibold }
+        if weight.rawValue >= UIFont.Weight.medium.rawValue { return medium }
+        return regular
+    }
+
+    private let isAvailable: (String) -> Bool
+    /// The choice per role. The inner optional is the system face (a nil family), cached like a family.
+    private var chosen: [InkFontRole: String?] = [:]
+
+    init(isAvailable: @escaping (String) -> Bool) {
+        self.isAvailable = isAvailable
+    }
+
+    /// The family `role` draws with, or nil for the system face. The availability check runs once per role.
+    func family(for role: InkFontRole) -> String? {
+        if let cached = chosen[role] { return cached }
+        let pick = Self.choose(Self.candidates(for: role), isAvailable: isAvailable)
+        chosen.updateValue(pick, forKey: role)
+        return pick
+    }
+}
+
+/// UIFonts for the two roles. Sizes are passed as given: callers scale them for Dynamic Type
+/// (`InkType.scaledSize` for the editor, `InkType.scaled` for SwiftUI).
+enum InkFont {
+    static func ui(_ role: InkFontRole, size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont {
+        guard let family = InkFontResolver.shared.family(for: role) else {
+            let base = role == .code
+                ? UIFont.monospacedSystemFont(ofSize: size, weight: weight)
+                : UIFont.systemFont(ofSize: size, weight: weight)
+            return italic ? italicized(base) : base
+        }
+        if let name = InkFontResolver.postScriptName(family: family, weight: weight, italic: italic),
+           let font = UIFont(name: name, size: size) {
+            return font
+        }
+        let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: weight.rawValue]
+        let descriptor = UIFontDescriptor(fontAttributes: [.family: family, .traits: traits])
+        let font = UIFont(descriptor: descriptor, size: size)
+        return italic ? italicized(font) : font
+    }
+
+    static func italicized(_ font: UIFont) -> UIFont {
+        let traits = font.fontDescriptor.symbolicTraits.union(.traitItalic)
+        guard let descriptor = font.fontDescriptor.withSymbolicTraits(traits) else { return font }
+        return UIFont(descriptor: descriptor, size: font.pointSize)
+    }
+}
+
 enum InkType {
-    // ponytail: Inter and JetBrains Mono are not bundled yet; system fonts stand in
-    // (SF and SF Mono). Bundle the fonts when the design is signed off.
-    static let largeTitle = Font.system(size: 34, weight: .bold)
-    static let sectionHeader = Font.system(size: 13, weight: .semibold)
-    static let body = Font.system(size: 16)
-    static let rowTitle = Font.system(size: 17)
-    static let caption = Font.system(size: 13)
-    static let mono = Font.system(size: 16, design: .monospaced)
+    // Fonts: the resolved family (see `InkFontResolver`) at each size, relative to a system text style, so
+    // Dynamic Type scales them. The system face is the fallback.
+    static let largeTitle = scaled(34, weight: .bold, style: .largeTitle)
+    static let sectionHeader = scaled(13, weight: .semibold, style: .footnote)
+    static let body = scaled(16, style: .callout)
+    static let rowTitle = scaled(17, style: .body)
+    static let caption = scaled(13, style: .footnote)
+    static let mono = scaled(16, role: .code, style: .callout)
+
+    /// A font of `size` points for SwiftUI that scales with Dynamic Type. The resolved family's face is
+    /// `Font.custom` relative to `style`; with the system face it is the system text style of that size.
+    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, role: InkFontRole = .text,
+                       style: Font.TextStyle? = nil) -> Font {
+        let textStyle = style ?? nearestTextStyle(size)
+        if InkFontResolver.shared.family(for: role) != nil {
+            let face = InkFont.ui(role, size: size, weight: uiWeight(weight)).fontName
+            if !face.hasPrefix(".") {
+                return Font.custom(face, size: size, relativeTo: textStyle)
+            }
+        }
+        let design: Font.Design? = role == .code ? .monospaced : nil
+        return Font.system(textStyle, design: design, weight: weight)
+    }
+
+    /// A base point size scaled for the content size category in `traits`, on the body curve as UIKit text
+    /// scales. The note editor scales its text size with it before styling.
+    static func scaledSize(_ points: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> CGFloat {
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: points, compatibleWith: traits)
+    }
+
+    /// The system text style whose default size is nearest `size`, for a font given no style.
+    private static func nearestTextStyle(_ size: CGFloat) -> Font.TextStyle {
+        if size < 12 { return .caption2 }
+        if size < 13 { return .caption }
+        if size < 14 { return .footnote }
+        if size < 15.5 { return .subheadline }
+        if size < 16.5 { return .callout }
+        if size < 18 { return .body }
+        if size < 21 { return .title3 }
+        if size < 23 { return .title2 }
+        if size < 29 { return .title }
+        return .largeTitle
+    }
+
+    private static func uiWeight(_ weight: Font.Weight) -> UIFont.Weight {
+        if weight == .ultraLight { return .ultraLight }
+        if weight == .thin { return .thin }
+        if weight == .light { return .light }
+        if weight == .medium { return .medium }
+        if weight == .semibold { return .semibold }
+        if weight == .bold { return .bold }
+        if weight == .heavy { return .heavy }
+        if weight == .black { return .black }
+        return .regular
+    }
 
     /// Section headers are 13pt, uppercase, with .04em tracking.
     static let sectionTracking: CGFloat = 0.52
@@ -133,7 +282,7 @@ enum InkType {
     /// H1 1.9em/700, H2 1.45em/650, H3 1.15em/600, H4 to H6 1em/600.
     static func heading(_ level: Int, base: CGFloat = 16) -> Font {
         let size = headingSize(level, base: base)
-        return .system(size: size, weight: headingWeight(level))
+        return scaled(size, weight: headingWeight(level))
     }
 
     static func headingSize(_ level: Int, base: CGFloat = 16) -> CGFloat {

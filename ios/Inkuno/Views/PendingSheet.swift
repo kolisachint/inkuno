@@ -16,7 +16,7 @@ struct PendingPill: View {
             if count > 0 {
                 Button(action: onReview) {
                     Text("\(countLabel(n: UInt64(clamping: count), one: "change", many: "changes")) · Review")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(InkType.scaled(14, weight: .semibold))
                         .foregroundStyle(InkColor.toastInk)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -59,7 +59,7 @@ struct PendingSheet: View {
             VStack(spacing: 0) {
                 HStack {
                     Text(countLabel(n: UInt64(clamping: entries.count), one: "pending change", many: "pending changes"))
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(InkType.scaled(17, weight: .semibold))
                         .foregroundStyle(InkColor.ink)
                     Spacer(minLength: 8)
                 }
@@ -76,7 +76,7 @@ struct PendingSheet: View {
                         .foregroundStyle(.white)
                         .background(InkColor.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .font(.system(size: 15))
+                .font(InkType.scaled(15))
                 .buttonStyle(.plain)
                 .padding(.horizontal, InkMetrics.cardMarginH)
                 .padding(.bottom, 12)
@@ -172,7 +172,7 @@ private struct PendingCard: View {
                 Label("Reject", systemImage: "xmark")
                     .foregroundStyle(InkColor.deleteInk)
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(InkType.scaled(15, weight: .semibold))
             .padding(.horizontal, 16)
             .background {
                 HStack(spacing: 0) {
@@ -213,7 +213,7 @@ private struct PendingCard: View {
                         .background(InkColor.segment, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: 14))
+                .font(InkType.scaled(14))
                 .buttonStyle(.plain)
                 .padding(.top, 8)
             }

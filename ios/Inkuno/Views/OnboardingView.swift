@@ -26,7 +26,7 @@ struct OnboardingView: View {
                 showImporter = true
             } label: {
                 Text("Choose folder")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(InkType.scaled(17, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .foregroundStyle(.white)
                     .background(InkColor.accent, in: RoundedRectangle(cornerRadius: InkRadius.cta, style: .continuous))

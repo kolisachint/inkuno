@@ -69,10 +69,17 @@ final class MarkdownEditorController: NSObject {
     /// A short notice for the stack ("Copied image"): the host flashes it.
     var onFlash: ((String) -> Void)?
 
+    /// The Settings text size in points, the base before Dynamic Type scales it (`scaledTextSize`).
     var textSize: CGFloat = 16 {
         didSet {
             if oldValue != textSize { restyleAll() }
         }
+    }
+
+    /// The text size the note draws at: `textSize` scaled for the content size category of the text view.
+    /// Headings, code, tables and line spacing are all derived from it.
+    var scaledTextSize: CGFloat {
+        InkType.scaledSize(textSize, compatibleWith: textView.traitCollection)
     }
 
     var showMarkers = true {
@@ -131,6 +138,8 @@ final class MarkdownEditorController: NSObject {
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
         view.autocapitalizationType = .sentences
+        // Dynamic Type: no `adjustsFontForContentSizeCategory` (it only scales `font`, and the text is
+        // attributed); the editor re-styles on a content size change instead (`onTraitChange`).
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         view.inputAccessoryView = accessory
@@ -278,7 +287,7 @@ final class MarkdownEditorController: NSObject {
         previousImageLines = imageLines
         let styler = MarkdownStyler(
             provider: provider,
-            textSize: textSize,
+            textSize: scaledTextSize,
             showMarkersOnCaretLine: showMarkers,
             traits: textView.traitCollection,
             washes: commentPassages.map { $0.range },
@@ -330,7 +339,7 @@ final class MarkdownEditorController: NSObject {
         figureLayout = FigureLayout.build(
             figures: figures, caretLine: showMarkers ? caret : nil,
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
-            bodySize: textSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
+            bodySize: scaledTextSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
         let editing = figures.contains { $0.lines.contains(caret) }
         if editing != figureEditing {
@@ -488,8 +497,8 @@ final class MarkdownEditorController: NSObject {
             // so a superscript rises above the text instead of lifting the whole formula.
             guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
             let size = placed.displaySize
-            let font = UIFont.systemFont(ofSize: textSize)
-            let lineHeight = textSize * MarkdownStyler.lineHeightMultiple
+            let font = InkFont.ui(.text, size: scaledTextSize)
+            let lineHeight = scaledTextSize * MarkdownStyler.lineHeightMultiple
             let baseline = lineBaseline(at: placed.figure.range.location)
                 ?? segment.minY + (lineHeight + font.ascender + font.descender) / 2
             var below = size.height / 2 - font.xHeight / 2

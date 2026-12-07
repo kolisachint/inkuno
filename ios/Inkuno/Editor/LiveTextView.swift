@@ -6,6 +6,7 @@ import UIKit
 final class EditorTextView: UITextView {
     /// Called with "\n" or "\t" as the user types. Returns true when the controller handled it.
     var onTypedText: ((String) -> Bool)?
+    /// Called when the colour scheme or the content size category (Dynamic Type) changes: the note is re-styled.
     var onTraitChange: (() -> Void)?
     /// Called after the text view lays out: the controller repositions its figure views.
     var onLayout: (() -> Void)?
@@ -25,7 +26,8 @@ final class EditorTextView: UITextView {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle
+            || previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             onTraitChange?()
         }
     }

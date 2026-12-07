@@ -85,7 +85,7 @@ struct SlashSheet: View {
     private func tile(for item: SlashItem) -> some View {
         VStack(spacing: 6) {
             Image(systemName: item.symbol)
-                .font(.system(size: 22, weight: .medium))
+                .font(InkType.scaled(22, weight: .medium))
                 .foregroundStyle(InkColor.icon)
             Text(item.title)
                 .font(InkType.caption)
