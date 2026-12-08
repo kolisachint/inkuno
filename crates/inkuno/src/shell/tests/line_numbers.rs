@@ -84,3 +84,43 @@ fn a_folded_block_numbers_its_first_line_only(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn a_setext_underline_has_no_number_off_the_caret(cx: &mut TestAppContext) {
+    // The underline of a setext heading is hidden markup off the caret: its row is one line high and draws nothing,
+    // so it carries no number and no two numbers share a y. On the caret it shows its source and takes its number.
+    let (root, shell, cx, _config) = start(cx, "line-numbers-setext");
+    let text = "# Plan\n\nSetext level one\n================\n\nBody.\n";
+    fs::write(root.join("Note.md"), text).unwrap();
+    shell.update(cx, |s, cx| {
+        s.rescan(&root, cx);
+        s.open_note(&root.join("Note.md"), cx);
+    });
+    cx.run_until_parked();
+    let places = |cx: &mut gpui::VisualTestContext| {
+        shell.read_with(cx, |s, cx| s.panes[0].editor.read(cx).file_line_places())
+    };
+    // The text line is line 3, its underline line 4: off the caret only 3 is numbered.
+    let numbers: Vec<usize> = places(cx).iter().map(|(n, _)| *n).collect();
+    assert!(numbers.contains(&3), "{numbers:?}");
+    assert!(
+        !numbers.contains(&4),
+        "the underline is numbered: {numbers:?}"
+    );
+    let shown = places(cx);
+    for (i, (n, y)) in shown.iter().enumerate() {
+        for (m, z) in &shown[i + 1..] {
+            assert!(y != z, "lines {n} and {m} are drawn at the same y {y}");
+        }
+    }
+    // The caret on the underline: it shows its source, and its number comes back.
+    let at = text.find("====").unwrap();
+    shell.update(cx, |s, cx| {
+        s.panes[0]
+            .editor
+            .update(cx, |e, cx| e.load(text.to_string(), at, cx))
+    });
+    cx.run_until_parked();
+    let numbers: Vec<usize> = places(cx).iter().map(|(n, _)| *n).collect();
+    assert!(numbers.contains(&4), "{numbers:?}");
+}

@@ -96,6 +96,7 @@ fn end_to_end(cx: &mut TestAppContext) {
     vault_views::run(&j, cx);
     md_tables::run(&j, cx);
     blocks::headings(&j, cx);
+    blocks::setext(&j, cx);
     blocks::tags(&j, cx);
     blocks::run(&j, cx);
     blocks::quotes(&j, cx);
