@@ -3,7 +3,7 @@
 //! that is missing or cannot set formulas falls back to STIX Two Math.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{LazyLock, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use latex_rust::{MathFont, ttf_parser};
 use resvg::usvg::fontdb::{self, Database, Family, Query, Stretch, Style, Weight};
@@ -23,6 +23,24 @@ static STIX: LazyLock<Option<MathFont>> = LazyLock::new(|| MathFont::stix_two_ma
 static LOADED: LazyLock<Mutex<HashMap<String, Option<&'static MathFont>>>> =
     LazyLock::new(Default::default);
 
+/// The names `math_font_names` listed, with the font database they were read from.
+type Names = Option<(Arc<Database>, Vec<String>)>;
+
+/// The list is reused while `svg::fonts` returns that same database (it is rebuilt after
+/// `register_fonts`).
+static NAMES: LazyLock<Mutex<Names>> = LazyLock::new(Default::default);
+
+/// Forgets what depends on the registered fonts: the failed loads (a family that was missing
+/// before the fonts were registered gets another try) and the cached names. The good faces stay
+/// cached, leaked once. Called by `svg::register_fonts` after it drops the database.
+pub(crate) fn forget_font_dependent_state() {
+    LOADED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|_, found| found.is_some());
+    *NAMES.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// Chooses the family the formulas are set in; empty, or STIX Two Math, restores the default.
 /// Formulas drawn from now on use it. A caller that keeps drawn formulas must draw them again
 /// once the choice changes (its cache key includes `math_font`).
@@ -39,6 +57,21 @@ pub fn math_font() -> String {
 /// whose regular face has a `MATH` table, sorted by name.
 pub fn math_font_names() -> Vec<String> {
     let db = crate::svg::fonts();
+    {
+        let cache = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_db, names)) = cache.as_ref()
+            && Arc::ptr_eq(cached_db, &db)
+        {
+            return names.clone();
+        }
+    }
+    let names = list_math_families(&db);
+    *NAMES.lock().unwrap_or_else(|e| e.into_inner()) = Some((db, names.clone()));
+    names
+}
+
+/// The list `math_font_names` returns, read from `db`.
+fn list_math_families(db: &Database) -> Vec<String> {
     let mut names = BTreeSet::new();
     for face in db.faces() {
         // The regular face is the one `load` reads: a family without it cannot set formulas.
@@ -46,7 +79,7 @@ pub fn math_font_names() -> Vec<String> {
             continue;
         }
         if let Some((name, _)) = face.families.first()
-            && has_math(&db, face.id)
+            && has_math(db, face.id)
         {
             names.insert(name.clone());
         }
@@ -110,6 +143,25 @@ fn math_table(data: &[u8], index: u32) -> bool {
 mod tests {
     use super::*;
     use crate::figure::latex;
+
+    #[test]
+    fn forgetting_font_state_keeps_good_faces_and_retries_failures() {
+        let good = stix();
+        LOADED.lock().unwrap().insert("zz-test-good".into(), good);
+        LOADED.lock().unwrap().insert("zz-test-failed".into(), None);
+        forget_font_dependent_state();
+        let loaded = LOADED.lock().unwrap();
+        assert!(loaded.contains_key("zz-test-good"));
+        assert!(!loaded.contains_key("zz-test-failed"));
+    }
+
+    #[test]
+    fn the_name_list_is_reused_until_the_database_changes() {
+        let first = math_font_names();
+        assert_eq!(math_font_names(), first);
+        forget_font_dependent_state();
+        assert_eq!(math_font_names(), first);
+    }
 
     #[test]
     fn a_missing_or_plain_family_falls_back_to_stix() {

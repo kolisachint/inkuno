@@ -247,6 +247,22 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
         vault::load_settings(),
         "prefs=2\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=16\n"
     );
+    // Math font, from the palette. STIX Two Math is the default, so choosing it is stored as no
+    // `math=` line; the bundled face is the only one guaranteed on every runner.
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input("math font");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("stix");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        crate::ui::figure::math_font(),
+        "",
+        "STIX Two Math is the default, stored as an empty choice"
+    );
+    assert_eq!(
+        vault::load_settings(),
+        "prefs=2\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=16\n"
+    );
     cx.simulate_keystrokes("secondary-0");
     assert_eq!(shell.read_with(cx, |s, _| s.theme.size), 15.);
     cx.simulate_input("!");

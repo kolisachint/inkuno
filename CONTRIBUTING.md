@@ -80,12 +80,15 @@ CI builds the guide and checks every link (`.github/workflows/docs.yml`); pushes
 - CI is tiered and it has to pass: every push/PR runs fmt + Clippy (it type-checks every target, so there is no separate `cargo check`) + fast tests (everything except the end-to-end session) on Linux; the full suite (`cargo test`, unit + shell + end-to-end) runs on Linux and macOS on `main`, nightly and manual dispatch.
 - A pull request that changes only docs skips those Rust jobs. Docs count as docs when they are under `docs/` but not `docs/user/` (the binary embeds the user guide), or are root-level `*.md`.
 - The macOS and iOS checks run in one `apple` job on a `macos-26` runner (one runner per CI run), after `fast` passes. Its desktop leg runs the native-code checks; its iOS leg builds the simulator slice only and uploads the UI walk's screenshots as the `ios-screenshots` artifact, pass or fail. `ios/InkunoUITests/export-screenshots.sh` writes the same names locally. The job can be re-run from the Actions page.
-- Pull requests start the Apple job only when they change native code or the iOS app and the Rust core it links (or `.github/workflows/ci.yml`). Three labels steer it:
-  - `macos`: run both Apple legs on this pull request.
-  - `ios`: run the iOS leg (the desktop leg still follows the changed paths).
-  - `skip-macos`: skip the Apple job for this pull request. Nightly runs and pushes to `main` still run it.
-  Adding or removing a label re-decides the legs and never cancels a build that is already running.
-- Pushes to `main` run only the legs whose paths changed. The nightly schedule and manual dispatch run both legs.
+- When macOS runs, by event:
+  - Pull request: the Apple job starts only if the pull request changes a file under `crates/` (any crate, since the macOS app compiles them all), `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.github/workflows/ci.yml`, or the iOS side (`ios/`, the iOS core and figure crates, `crates/inkuno-ui/assets/fonts/`, `scripts/build-ios-core.sh`). Three labels steer it:
+    - `macos`: run both Apple legs on this pull request.
+    - `ios`: run the iOS leg on this pull request. The desktop leg still follows the changed paths.
+    - `skip-macos`: skip the Apple job for this pull request. It overrides the labels and the paths.
+  - Adding or removing a label re-decides the legs and never cancels a build that is already running. On the labeled event itself, `macos` runs both legs and `ios` runs only the iOS leg.
+  - Push to `main`: each leg runs only when the changed paths match it (the same path sets as for pull requests).
+  - Pushes to any other branch run no Apple leg.
+  - Nightly schedule and manual dispatch: both legs, always.
 
 ## Releasing (maintainer)
 
