@@ -15,6 +15,8 @@ import UIKit
 struct MarkdownStyler {
     /// Font size of a hidden marker. Zero would collapse the glyph and confuse the caret.
     static let hiddenFontSize: CGFloat = 0.01
+    /// Line height of a line hidden off the caret whole (a setext underline): a point, so the line keeps a row.
+    static let hiddenLineHeight: CGFloat = 1
     /// The body line height for a body of `size` points: the desktop's 23 on 15 (`InkType.bodyLine`), scaled. Absolute,
     /// not a multiple of the font, so a line is as tall here as on the desktop (`docs/design/typography.md` §1).
     static func bodyLineHeight(size: CGFloat) -> CGFloat {
@@ -154,6 +156,15 @@ struct MarkdownStyler {
         let lineRange = NSRange(location: line.startUTF16, length: line.lenUTF16)
         guard NSMaxRange(lineRange) <= text.length else { return }
         storage.setAttributes(baseAttributes(for: line, callout: callout?.mark), range: lineRange)
+        // The underline of a setext heading is all markup: off the caret its line takes no room, as the desktop's does.
+        if line.kind == .setext, !live,
+           let base = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle,
+           let paragraph = base.mutableCopy() as? NSMutableParagraphStyle {
+            paragraph.lineHeightMultiple = 0
+            paragraph.minimumLineHeight = Self.hiddenLineHeight
+            paragraph.maximumLineHeight = Self.hiddenLineHeight
+            storage.addAttribute(.paragraphStyle, value: paragraph, range: lineRange)
+        }
         // The block's fill is drawn by `MarkdownLayoutFragment` over the whole width, so the lines carry only its mark.
         if let codeBlock {
             storage.addAttribute(.inkCodeBlock, value: codeBlock, range: lineRange)

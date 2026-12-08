@@ -36,6 +36,9 @@ pub enum Kind {
     Table,
     /// Line of the front matter block: neither heading nor rule, whatever it contains.
     Meta,
+    /// The underline of a setext heading (`===` or `---` under a line of text). Its whole text is
+    /// markup: hidden off the caret like a marker. Only `setext_lines` gives it, never `classify_in`.
+    Setext,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -1763,7 +1766,6 @@ pub fn headings(text: &str) -> Vec<(u8, String, usize)> {
         .iter()
         .map(|(_, line)| classify(line, false).0)
         .collect();
-    let next_at = |i: usize| prose[i].0 + prose[i].1.len() + 1;
     let mut found = Vec::new();
     let mut i = 0;
     while i < prose.len() {
@@ -1774,37 +1776,92 @@ pub fn headings(text: &str) -> Vec<(u8, String, usize)> {
             i += 1;
             continue;
         }
-        // A setext heading: a run of paragraph lines closed by a `===`/`---` underline.
-        // Only adjacent lines (no fence between them) belong to one heading, and the
-        // underline itself never joins the run as content.
-        if kinds[i] == Kind::Para && !line.trim().is_empty() && setext_level(line).is_none() {
-            let mut end = i;
-            while end + 1 < prose.len()
-                && prose[end + 1].0 == next_at(end)
-                && kinds[end + 1] == Kind::Para
-                && !prose[end + 1].1.trim().is_empty()
-                && setext_level(prose[end + 1].1).is_none()
-            {
-                end += 1;
-            }
-            if end + 1 < prose.len()
-                && prose[end + 1].0 == next_at(end)
-                && let Some(level) = setext_level(prose[end + 1].1)
-            {
-                let start = prose[i].0;
-                let label = prose[i..=end]
-                    .iter()
-                    .map(|(_, line)| line.trim())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                found.push((level, label, meta + start));
-                i = end + 2;
-                continue;
-            }
+        if let Some((end, level)) = setext_run(&prose, &kinds, i) {
+            let label = prose[i..=end]
+                .iter()
+                .map(|(_, line)| line.trim())
+                .collect::<Vec<_>>()
+                .join(" ");
+            found.push((level, label, meta + prose[i].0));
+            i = end + 2;
+            continue;
         }
         i += 1;
     }
     found
+}
+
+/// The setext heading that starts at `prose[i]`, if any: the index of its last text line and its
+/// level. The text is a run of adjacent paragraph lines (no fence, no blank line between them) closed
+/// by the underline on the next line. The run's first line is not an underline, nor a line
+/// indented four columns or more; the underline itself is never text. Shared by `headings` and
+/// `setext_lines`, so the outline and the rendering read the same headings.
+fn setext_run(prose: &[(usize, &str)], kinds: &[Kind], i: usize) -> Option<(usize, u8)> {
+    let text = |j: usize| {
+        let line = prose[j].1;
+        kinds[j] == Kind::Para
+            && !line.trim().is_empty()
+            && setext_level(line).is_none()
+            && indent_columns(line) < 4
+    };
+    if i >= prose.len() || !text(i) {
+        return None;
+    }
+    let adjacent = |j: usize| prose[j].0 == prose[j - 1].0 + prose[j - 1].1.len() + 1;
+    let mut end = i;
+    while end + 1 < prose.len() && adjacent(end + 1) && text(end + 1) {
+        end += 1;
+    }
+    let under = end + 1;
+    if under < prose.len() && adjacent(under) {
+        return setext_level(prose[under].1).map(|level| (end, level));
+    }
+    None
+}
+
+/// The setext headings of `text` by line: the byte start of each line of a heading, with `Heading(level)`
+/// for its text lines and `Kind::Setext` for its underline, in order. Front matter and code blocks
+/// have none. Read with `classify_marked`, which gives those lines their kinds.
+pub fn setext_lines(text: &str) -> Vec<(usize, Kind)> {
+    let meta = front_matter(text);
+    let body = &text[meta..];
+    let prose = prose_lines(body);
+    let kinds: Vec<Kind> = prose
+        .iter()
+        .map(|(_, line)| classify(line, false).0)
+        .collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < prose.len() {
+        if let Some((end, level)) = setext_run(&prose, &kinds, i) {
+            for &(at, _) in &prose[i..=end] {
+                out.push((meta + at, Kind::Heading(level)));
+            }
+            out.push((meta + prose[end + 1].0, Kind::Setext));
+            i = end + 2;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Kind and marker length of the line starting at byte `at` of the text `setext_lines` was read from:
+/// a setext line takes its kind there (a text line has no marker; an underline is all marker), any
+/// other line is classified as `classify_in` does.
+pub fn classify_marked(
+    setext: &[(usize, Kind)],
+    at: usize,
+    line: &str,
+    open: Option<Fence>,
+) -> (Kind, usize) {
+    match setext.binary_search_by_key(&at, |&(start, _)| start) {
+        Ok(i) => match setext[i].1 {
+            Kind::Setext => (Kind::Setext, line.len()),
+            kind => (kind, 0),
+        },
+        Err(_) => classify_in(line, open),
+    }
 }
 
 #[cfg(test)]
@@ -2068,6 +2125,107 @@ mod tests {
         assert_eq!(feet.len(), 1);
         assert!(feet[0].refs.is_empty());
         assert_eq!(count_footnotes(text), 1);
+    }
+
+    /// The kind of each line of `text` as the editor reads it: `classify_marked` over `setext_lines`,
+    /// with the code blocks of the text given as `classify_in` expects them.
+    fn setext_kinds(text: &str) -> Vec<Kind> {
+        let marks = setext_lines(text);
+        let fenced = blocks(text);
+        let mut at = 0;
+        text.split('\n')
+            .map(|line| {
+                let start = at;
+                at += line.len() + 1;
+                classify_marked(&marks, start, line, open_at(&fenced, start)).0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn setext_underlines_style_the_text_and_hide_the_underline() {
+        // H1 via `===`, H2 via `---`: the text line takes the level, the underline is markup.
+        assert_eq!(
+            setext_kinds(
+                "Setext level one\n================\n\nSetext level two\n----------------\n"
+            ),
+            [
+                Kind::Heading(1),
+                Kind::Setext,
+                Kind::Para,
+                Kind::Heading(2),
+                Kind::Setext,
+                Kind::Para,
+            ]
+        );
+        // A marker of up to three spaces, trailing spaces: still an underline.
+        assert_eq!(
+            setext_kinds("T\n   ===   \n"),
+            [Kind::Heading(1), Kind::Setext, Kind::Para]
+        );
+        // The text is the whole run of paragraph lines above the underline.
+        assert_eq!(
+            setext_kinds("a\nb\n===\n"),
+            [Kind::Heading(1), Kind::Heading(1), Kind::Setext, Kind::Para]
+        );
+        // The outline reads the same headings as the rendering.
+        assert_eq!(
+            headings("Setext level one\n================\n"),
+            [(1, "Setext level one".to_string(), 0)]
+        );
+    }
+
+    #[test]
+    fn a_dash_rule_stays_a_rule_where_no_text_is_underlined() {
+        // After a blank line, a list item, a quote, a table or at the start: a thematic break.
+        assert_eq!(
+            setext_kinds("text\n\n---\n"),
+            [Kind::Para, Kind::Para, Kind::Rule, Kind::Para]
+        );
+        assert_eq!(
+            setext_kinds("- item\n---\n"),
+            [Kind::Bullet, Kind::Rule, Kind::Para]
+        );
+        assert_eq!(
+            setext_kinds("> quote\n---\n"),
+            [Kind::Quote, Kind::Rule, Kind::Para]
+        );
+        assert_eq!(
+            setext_kinds("| a |\n---\n"),
+            [Kind::Table, Kind::Rule, Kind::Para]
+        );
+        assert_eq!(
+            setext_kinds("# Atx\n===\n"),
+            [Kind::Heading(1), Kind::Para, Kind::Para]
+        );
+        // A second underline of a run is text, not a heading of the first underline's text.
+        assert_eq!(
+            setext_kinds("Title\n===\n==="),
+            [Kind::Heading(1), Kind::Setext, Kind::Para]
+        );
+        // Four columns of indent: code, so the line below it is no underline of a heading.
+        assert!(setext_lines("    code\n===\n").is_empty());
+    }
+
+    #[test]
+    fn front_matter_and_code_fences_have_no_setext_headings() {
+        // Front matter: its closing `---` is not an underline; the body after it may be a heading.
+        assert!(setext_lines("---\ntitle: x\n---\nBody\n").is_empty());
+        assert_eq!(
+            setext_lines("---\ntitle: x\n---\nBody\n===\n"),
+            [(17, Kind::Heading(1)), (22, Kind::Setext)]
+        );
+        // A `---` at line 0 without a closer is no front matter, and nothing above it is text.
+        assert_eq!(
+            setext_kinds("---\nBody\n"),
+            [Kind::Rule, Kind::Para, Kind::Para]
+        );
+        // Inside a fence, text and underlines are code: no heading.
+        assert!(setext_lines("```\nline\n===\n```\n").is_empty());
+        assert_eq!(
+            setext_kinds("```\nline\n===\n```\n"),
+            [Kind::Fence, Kind::Code, Kind::Code, Kind::Fence, Kind::Para]
+        );
     }
 
     #[test]

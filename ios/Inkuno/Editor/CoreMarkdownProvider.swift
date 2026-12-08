@@ -163,6 +163,7 @@ extension LineKind {
         case .rule: self = .rule
         case .table: self = .table
         case .meta: self = .meta
+        case .setext: self = .setext
         }
     }
 }
