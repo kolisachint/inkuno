@@ -119,23 +119,41 @@ enum InkColor {
 /// The two faces the app draws with: prose and code.
 enum InkFontRole: Hashable {
     case text, code
+
+    /// The AppearanceKey the Settings picker for this role stores its choice under.
+    var storageKey: String {
+        switch self {
+        case .text: return AppearanceKey.textFont
+        case .code: return AppearanceKey.codeFont
+        }
+    }
+
+    /// The bundled family this role draws with by default.
+    var bundledFamily: String {
+        switch self {
+        case .text: return "Inter"
+        case .code: return "JetBrains Mono"
+        }
+    }
 }
 
-/// Chooses the family each role draws with, once per role, from the families the device has.
-/// Text: Hiragino Sans (on iOS), then the bundled Inter, then the system face.
-/// Code: PlemolJP Console NF (not bundled, used only when installed), then the bundled JetBrains Mono,
-/// then the system monospaced face. A nil family means the system face.
+/// Chooses the family each role draws with, per role, from the families the device has.
+/// Text: the user's choice (Settings), then the bundled Inter, then the system face.
+/// Code: the user's choice, then the bundled JetBrains Mono, then the system monospaced face.
+/// A nil family means the system face. The choice is stored under `InkFontRole.storageKey`: empty is the
+/// default, `FontSettings.systemValue` is the system face, anything else is a family name.
 final class InkFontResolver {
     /// The process-wide resolver, checking the families UIKit knows (system and bundled, the latter
-    /// registered through `UIAppFonts`).
+    /// registered through `UIAppFonts`), and reading the choices from the standard defaults.
     static let shared = InkFontResolver(isAvailable: { UIFont.familyNames.contains($0) })
 
-    /// The families tried for `role`, in order.
-    static func candidates(for role: InkFontRole) -> [String] {
-        switch role {
-        case .text: return ["Hiragino Sans", "Inter"]
-        case .code: return ["PlemolJP Console NF", "JetBrains Mono"]
-        }
+    /// The families tried for `role`, in order. The user's `preferred` choice comes first when set; the
+    /// system choice has no families, so it resolves to the system face.
+    static func candidates(for role: InkFontRole, preferred: String = "") -> [String] {
+        if preferred == FontSettings.systemValue { return [] }
+        let bundled = role.bundledFamily
+        if preferred.isEmpty || preferred == bundled { return [bundled] }
+        return [preferred, bundled]
     }
 
     /// The first candidate `isAvailable` accepts, or nil when none is.
@@ -145,17 +163,19 @@ final class InkFontResolver {
 
     /// The PostScript name of the bundled or system face for `family`, `weight` and `italic`, or nil for a
     /// family this maps no faces for. Hiragino Sans ships W3 and W6 regularly: semibold and heavier take W6.
-    /// Inter and JetBrains Mono are bundled per style; a medium or semibold italic takes the italic.
+    /// Inter is bundled for every weight in roman and italic (Regular, Medium, SemiBold and Bold); JetBrains
+    /// Mono for Regular and Bold in both styles. A weight with no bundled face of its own takes the nearest.
     static func postScriptName(family: String, weight: UIFont.Weight, italic: Bool) -> String? {
         let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
         switch family {
         case "Hiragino Sans":
             return isBold ? "HiraginoSans-W6" : "HiraginoSans-W3"
         case "Inter":
+            let style = weightSuffix(weight, bold: "Bold", semibold: "SemiBold", medium: "Medium", regular: "Regular")
             if italic {
-                return weight.rawValue >= UIFont.Weight.bold.rawValue ? "Inter-BoldItalic" : "Inter-Italic"
+                return style == "Regular" ? "Inter-Italic" : "Inter-\(style)Italic"
             }
-            return "Inter-" + weightSuffix(weight, bold: "Bold", semibold: "SemiBold", medium: "Medium", regular: "Regular")
+            return "Inter-" + style
         case "JetBrains Mono":
             if italic {
                 return isBold ? "JetBrainsMono-BoldItalic" : "JetBrainsMono-Italic"
@@ -175,19 +195,31 @@ final class InkFontResolver {
     }
 
     private let isAvailable: (String) -> Bool
-    /// The choice per role. The inner optional is the system face (a nil family), cached like a family.
-    private var chosen: [InkFontRole: String?] = [:]
+    /// The stored Settings choice for a role ("" when unset).
+    private let preference: (InkFontRole) -> String
+    /// The choice per role, with the stored choice it was made from. A changed choice is looked up again;
+    /// `invalidate` drops them all. The inner optional is the system face (a nil family), cached like a family.
+    private var chosen: [InkFontRole: (preferred: String, family: String?)] = [:]
 
-    init(isAvailable: @escaping (String) -> Bool) {
+    init(isAvailable: @escaping (String) -> Bool,
+         preference: @escaping (InkFontRole) -> String = { UserDefaults.standard.string(forKey: $0.storageKey) ?? "" }) {
         self.isAvailable = isAvailable
+        self.preference = preference
     }
 
-    /// The family `role` draws with, or nil for the system face. The availability check runs once per role.
+    /// The family `role` draws with, or nil for the system face. The availability check runs once per role
+    /// and choice.
     func family(for role: InkFontRole) -> String? {
-        if let cached = chosen[role] { return cached }
-        let pick = Self.choose(Self.candidates(for: role), isAvailable: isAvailable)
-        chosen.updateValue(pick, forKey: role)
+        let preferred = preference(role)
+        if let cached = chosen[role], cached.preferred == preferred { return cached.family }
+        let pick = Self.choose(Self.candidates(for: role, preferred: preferred), isAvailable: isAvailable)
+        chosen[role] = (preferred, pick)
         return pick
+    }
+
+    /// Forgets the cached choices, so the next lookup reads the Settings again. Called when a face changes.
+    func invalidate() {
+        chosen.removeAll()
     }
 }
 
@@ -220,13 +252,14 @@ enum InkFont {
 
 enum InkType {
     // Fonts: the resolved family (see `InkFontResolver`) at each size, relative to a system text style, so
-    // Dynamic Type scales them. The system face is the fallback.
-    static let largeTitle = scaled(34, weight: .bold, style: .largeTitle)
-    static let sectionHeader = scaled(13, weight: .semibold, style: .footnote)
-    static let body = scaled(16, style: .callout)
-    static let rowTitle = scaled(17, style: .body)
-    static let caption = scaled(13, style: .footnote)
-    static let mono = scaled(16, role: .code, style: .callout)
+    // Dynamic Type scales them. The system face is the fallback. Computed, not stored: a face chosen in
+    // Settings is read again the next time a view builds its font.
+    static var largeTitle: Font { scaled(34, weight: .bold, style: .largeTitle) }
+    static var sectionHeader: Font { scaled(13, weight: .semibold, style: .footnote) }
+    static var body: Font { scaled(16, style: .callout) }
+    static var rowTitle: Font { scaled(17, style: .body) }
+    static var caption: Font { scaled(13, style: .footnote) }
+    static var mono: Font { scaled(16, role: .code, style: .callout) }
 
     /// A font of `size` points for SwiftUI that scales with Dynamic Type. The resolved family's face is
     /// `Font.custom` relative to `style`; with the system face it is the system text style of that size.
