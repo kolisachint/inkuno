@@ -188,7 +188,7 @@ jobs:
   # Native code only: OS-specific code in inkuno-platform (and its view glue)
   # is exercised here, not on Linux. Runs on main, schedule, dispatch, and on
   # PRs that touch native code.
-  changes:
+  native-changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -213,11 +213,11 @@ jobs:
               - "Cargo.lock"
               - ".github/workflows/ci.yml"
   macos:
-    needs: [changes, fast]
+    needs: [native-changes, fast]
     if: >-
       github.ref == 'refs/heads/main' || github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.native == 'true')
+      (github.event_name == 'pull_request' && needs.native-changes.outputs.native == 'true')
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
