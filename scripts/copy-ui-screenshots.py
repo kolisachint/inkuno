@@ -5,7 +5,7 @@ Usage: copy-ui-screenshots.py <export-dir> <out-dir>
 
 Xcode writes one file per attachment plus manifest.json. Each attachment's name is the one the UI walk
 gave it (suggestedHumanReadableName); the `_<n>_<UUID>` suffix Xcode adds is dropped. Used by
-export-screenshots.sh and by the iOS CI job (ci-ios.yml), so both publish the same names.
+export-screenshots.sh and by the iOS leg of the CI `apple` job (ci.yml), so both publish the same names.
 """
 import json
 import os
