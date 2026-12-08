@@ -116,7 +116,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 12 Project Plan: the outline of a note with a table and a code fence; tapping a heading scrolls.
         goBack(app)
-        tapRow(app, "Project Plan")
+        scrollToRow(app, "Project Plan").tap()
         expect(app.textViews["editor.text"], "Project Plan editor")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
@@ -136,14 +136,14 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
 
         // 13c About: an HTML page shows its <title>, the same as the tree row.
-        app.staticTexts["About this vault"].tap()
+        scrollToRow(app, "About this vault").tap()
         expect(app.navigationBars["About this vault"], "page title")
         shot("13c-page-about")
         goBack(app)
 
         // 13d Math: display math and fenced code. No tap in the editor, so the caret stays on the heading and
         // the formula lines render.
-        tapRow(app, "Math")
+        scrollToRow(app, "Math").tap()
         expect(app.textViews["editor.text"], "Math editor")
         shot("13d-note-math")
         goBack(app)
@@ -151,7 +151,7 @@ final class InkunoWalkTests: XCTestCase {
         // 13e Stress: every block of a long stress-test note (headings, lists, callout, code, table, footnotes,
         // picture, Mermaid, LaTeX), shot from its top down. No tap in the editor, so the caret stays at the top
         // and the blocks render. Each swipe moves the editor about one screen; the last shot is near the end.
-        tapRow(app, "Stress")
+        scrollToRow(app, "Stress").tap()
         let stressEditor = expect(app.textViews["editor.text"], "Stress editor")
         shot("13e-stress-1")
         for page in 2...7 {
@@ -198,11 +198,11 @@ final class InkunoWalkTests: XCTestCase {
         shot("17-settings")
 
         // 17b Fonts: the font pickers. The Fonts section sits above Editor, Files and About, so it is scrolled to.
-        scrollToSettingsRow(app, "Fonts")
+        scrollToRow(app, "Fonts")
         shot("17b-settings-fonts")
 
         // 18 Trash: the trashed note with its origin. Trash is below the Fonts section, so the list is scrolled to it.
-        scrollToSettingsRow(app, "Trash").tap()
+        scrollToRow(app, "Trash").tap()
         expect(app.navigationBars["Trash"], "trash title")
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         expect(app.buttons["Restore"], "trash Restore button")
@@ -254,12 +254,12 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
 
         // The stress-test note, first screen only, in Dark.
-        tapRow(app, "Stress")
+        scrollToRow(app, "Stress").tap()
         expect(app.textViews["editor.text"], "Stress editor")
         shot("dark-stress-1")
         goBack(app)
 
-        tapRow(app, "Project Plan")
+        scrollToRow(app, "Project Plan").tap()
         expect(app.textViews["editor.text"], "Project Plan editor")
         shot("04-note-project")
         app.buttons["Panel"].tap()
@@ -283,7 +283,7 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.navigationBars["Settings"], "settings title")
         shot("07-settings")
 
-        scrollToSettingsRow(app, "Trash").tap()
+        scrollToRow(app, "Trash").tap()
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         shot("08-trash")
     }
@@ -351,31 +351,25 @@ final class InkunoWalkTests: XCTestCase {
         return false
     }
 
-    /// Taps a tree row, scrolling the list until the row is on screen. New rows can push the later
-    /// rows below the fold, where a plain tap finds no hittable match.
-    private func tapRow(_ app: XCUIApplication, _ text: String, timeout: TimeInterval = 10) {
-        let row = app.staticTexts[text]
-        let deadline = Date().addingTimeInterval(timeout)
-        while !row.isHittable {
-            XCTAssertTrue(Date() < deadline, "row never on screen: \(text)")
-            guard Date() < deadline else { return }
-            app.swipeUp()
-        }
-        row.tap()
-    }
-
-    /// Scrolls the Settings list until the row (or section header) with this label is on screen and hittable,
-    /// and returns it. The Fonts section pushes the rows below it under the fold, and the lazily built list
-    /// has not made them yet, so a plain query finds no match.
+    /// Scrolls the list (the note tree or Settings) until the row, or section header, with this label is on
+    /// screen and hittable, and returns it. New rows push the later ones below the fold, and the lazily built
+    /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
+    /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
-    private func scrollToSettingsRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 8) -> XCUIElement {
+    private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 8) -> XCUIElement {
         let row = named(app, text)
+        func onScreen() -> Bool { row.exists && row.isHittable }
         var swipes = 0
-        while !(row.exists && row.isHittable), swipes < maxSwipes {
+        while !onScreen(), swipes < maxSwipes {
             app.swipeUp()
             swipes += 1
         }
-        XCTAssertTrue(row.exists && row.isHittable, "Settings row never on screen: \(text)")
+        swipes = 0
+        while !onScreen(), swipes < maxSwipes {
+            app.swipeDown()
+            swipes += 1
+        }
+        XCTAssertTrue(onScreen(), "row never on screen: \(text)")
         return row
     }
 

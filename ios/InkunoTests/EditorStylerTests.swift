@@ -361,7 +361,8 @@ final class EditorStylerTests: XCTestCase {
         let live = styled(text, caretLine: 1)
         XCTAssertEqual(mark(live, 0)?.holdsCopyButton, true)
         XCTAssertEqual(mark(live, code)?.holdsCopyButton, false)
-        XCTAssertEqual(lineHeight(live, 0), 0, "a shown fence keeps its text's height")
+        // The code line at the test's text size (15, the body size): a shown fence line is code text.
+        XCTAssertEqual(lineHeight(live, 0), InkType.codeLine * 15 / InkType.bodyPoints, "a shown fence takes the code line height")
 
         let empty = styled("```\n```\nafter", caretLine: 2)
         XCTAssertEqual(mark(empty, 0)?.holdsCopyButton, true)
