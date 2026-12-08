@@ -15,8 +15,11 @@ import UIKit
 struct MarkdownStyler {
     /// Font size of a hidden marker. Zero would collapse the glyph and confuse the caret.
     static let hiddenFontSize: CGFloat = 0.01
-    /// Body line height: 1.6 times the font, as in the prototype.
-    static let lineHeightMultiple: CGFloat = 1.6
+    /// The body line height for a body of `size` points: the desktop's 23 on 15 (`InkType.bodyLine`), scaled. Absolute,
+    /// not a multiple of the font, so a line is as tall here as on the desktop (`docs/design/typography.md` §1).
+    static func bodyLineHeight(size: CGFloat) -> CGFloat {
+        size * InkType.bodyLine / InkType.bodyPoints
+    }
     /// The space between a table's border and its text, on each side: the prototype's cell padding.
     static let tablePadding: CGFloat = 10
 
@@ -94,6 +97,16 @@ struct MarkdownStyler {
                                       revealedLines: revealedLines)
                 done.insert(index)
             }
+        }
+        // The gaps come last: a line's gap depends on the line before it, which an edit or a caret move can change, so
+        // the next line takes its gap again with the touched ones.
+        let rhythm = RhythmContext(layouts: layouts, text: text, caretLine: caretLine, revealedLines: revealedLines,
+                                   scale: textSize / InkType.bodyPoints,
+                                   figureLines: Set(figureLayout.placed.filter { $0.figure.kind != .mathInline }
+                                       .flatMap { Array($0.figure.lines) }),
+                                   imageLines: Set(imageLayout.placed.map { $0.image.line }))
+        for index in Set(lines.flatMap { [$0, $0 + 1] }).sorted() where layouts.indices.contains(index) {
+            applyRhythm(index, context: rhythm, storage: storage)
         }
         storage.endEditing()
     }
@@ -259,6 +272,89 @@ struct MarkdownStyler {
         }
     }
 
+    // MARK: Vertical rhythm
+
+    /// What the vertical rhythm of a pass reads: the lines, their text, the caret and the figures' and pictures' lines.
+    private struct RhythmContext {
+        let layouts: [LineLayout]
+        let text: NSString
+        let caretLine: Int?
+        let revealedLines: Set<Int>
+        /// The note's text size over the desktop's body size (`InkType.bodyPoints`).
+        let scale: CGFloat
+        /// The lines of display figures. A block formula takes no gap, as on the desktop.
+        let figureLines: Set<Int>
+        /// The lines of embedded pictures, which take no gap either.
+        let imageLines: Set<Int>
+    }
+
+    /// Sets a line's space above, and for a collapsed blank line its height, from the lines around it, as the desktop
+    /// lays them out (`crates/inkuno/src/views/editor/layout.rs`): a body block (paragraph, list item, task, quote)
+    /// takes the block gap above it, a heading its title room, the line after a table the table gap, and a blank
+    /// line between blocks is only the block gap. The paragraph keeps its other attributes (a figure's room after
+    /// its line, a code fill).
+    private func applyRhythm(_ index: Int, context: RhythmContext, storage: NSMutableAttributedString) {
+        let line = context.layouts[index]
+        guard line.lenUTF16 > 0, line.startUTF16 < storage.length else { return }
+        let range = NSRange(location: line.startUTF16, length: min(line.lenUTF16, storage.length - line.startUTF16))
+        var before: CGFloat = 0
+        var height: CGFloat?
+        if isCollapsedBlank(index, context: context) {
+            height = InkType.blockGap * context.scale
+        } else if index > 0 && !context.figureLines.contains(index) && !context.imageLines.contains(index) {
+            before = spacingBefore(index, context: context)
+        }
+        let paragraph = (storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?
+            .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        paragraph.paragraphSpacingBefore = before
+        if let height {
+            paragraph.lineHeightMultiple = 0
+            paragraph.minimumLineHeight = height
+            paragraph.maximumLineHeight = height
+        }
+        storage.addAttribute(.paragraphStyle, value: paragraph, range: range)
+    }
+
+    /// The space above line `index` (`index > 0`), from the lines before it. See `applyRhythm`.
+    private func spacingBefore(_ index: Int, context: RhythmContext) -> CGFloat {
+        let line = context.layouts[index]
+        let previous = context.layouts[index - 1]
+        let gap = InkType.blockGap * context.scale
+        if line.headingLevel > 0 {
+            let room = InkType.headingRoom[min(line.headingLevel, 6) - 1] * context.scale
+            // A blank line before the title gives its gap, so the title takes the room less that gap.
+            return isCollapsedBlank(index - 1, context: context) ? max(0, room - gap) : room
+        }
+        switch line.kind {
+        case .para, .bullet, .ordered, .task, .quote: break
+        default: return 0
+        }
+        // The line after a table takes the table gap, or its own block gap when that is larger.
+        if previous.kind == .table { return max(InkType.tableGap, gap) }
+        // A blank line that is not collapsed keeps its own room. A block after a collapsed line takes the gap it gives.
+        if isBlank(index, context: context) || isCollapsedBlank(index - 1, context: context) { return 0 }
+        // A callout's body follows its label, and so does a quote under it: no gap between them.
+        if line.kind == .quote && line.calloutMarker == nil && previous.callout != nil { return 0 }
+        return gap
+    }
+
+    /// Whether `index` is a blank paragraph line the desktop draws as the block gap: not the caret's or revealed, and
+    /// not after another blank line (the second and later blank lines keep their room).
+    private func isCollapsedBlank(_ index: Int, context: RhythmContext) -> Bool {
+        guard context.layouts.indices.contains(index), context.layouts[index].kind == .para,
+              index != context.caretLine, !context.revealedLines.contains(index),
+              isBlank(index, context: context) else { return false }
+        return index == 0 || !isBlank(index - 1, context: context)
+    }
+
+    /// Whether line `index` holds nothing but white space (its line break aside).
+    private func isBlank(_ index: Int, context: RhythmContext) -> Bool {
+        let line = context.layouts[index]
+        let range = NSRange(location: line.startUTF16, length: line.lenUTF16)
+        guard NSMaxRange(range) <= context.text.length else { return false }
+        return context.text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     // MARK: Attributes
 
     private struct FontSpec {
@@ -273,16 +369,40 @@ struct MarkdownStyler {
     }
 
     private func lineFont(_ line: LineLayout) -> FontSpec {
+        let scale = textSize / InkType.bodyPoints
         switch line.kind {
         case .heading:
             let size = InkType.headingSize(line.headingLevel, base: textSize)
-            return FontSpec(size: size, weight: line.headingLevel == 1 ? .bold : .semibold)
+            let weight: UIFont.Weight = line.headingLevel == 1 ? .bold : (line.headingLevel >= 5 ? .medium : .semibold)
+            return FontSpec(size: size, weight: weight)
         case .fence, .code:
-            return FontSpec(size: textSize * 0.82, mono: true)
+            return FontSpec(size: InkType.codePoints * scale, mono: true)
         case .table:
-            return FontSpec(size: textSize * 0.92, mono: true)
+            return FontSpec(size: InkType.tablePoints * scale, mono: true)
+        case .meta:
+            return FontSpec(size: InkType.metaPoints * scale)
         default:
             return FontSpec(size: textSize)
+        }
+    }
+
+    /// The absolute line height of a line at the desktop's tokens (`InkType`): a heading's size times its leading, a
+    /// code, table or front matter line its fixed 20, a body line 23 (scaled). Absolute, so the line is the same
+    /// height on the desktop; the line's text is centred by the font's own leading.
+    private func lineHeight(_ line: LineLayout) -> CGFloat {
+        let scale = textSize / InkType.bodyPoints
+        switch line.kind {
+        case .heading:
+            let level = min(max(line.headingLevel, 1), 6)
+            return InkType.headingPoints[level - 1] * InkType.headingLeading[level - 1] * scale
+        case .fence, .code:
+            return InkType.codeLine * scale
+        case .table:
+            return InkType.tableLine * scale
+        case .meta:
+            return InkType.metaLine * scale
+        default:
+            return Self.bodyLineHeight(size: textSize)
         }
     }
 
@@ -292,6 +412,8 @@ struct MarkdownStyler {
 
     private func lineColor(_ line: LineLayout, callout: Bool = false) -> UIColor {
         if callout { return color(InkColor.ink) }
+        // Headings five and six are soft (the desktop's `soft` token for H5 and H6).
+        if line.headingLevel >= 5 { return color(InkColor.soft) }
         switch line.kind {
         case .quote, .meta, .task(checked: true): return color(InkColor.soft)
         case .rule: return color(InkColor.faint)
@@ -302,7 +424,11 @@ struct MarkdownStyler {
     /// Attributes for a whole line before its spans are styled: font, colour, paragraph, code background.
     private func baseAttributes(for line: LineLayout, callout: CalloutMark?) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineHeightMultiple = Self.lineHeightMultiple
+        // An absolute line height (min = max), not a multiple of the font: see `lineHeight`.
+        let height = lineHeight(line)
+        paragraph.lineHeightMultiple = 0
+        paragraph.minimumLineHeight = height
+        paragraph.maximumLineHeight = height
         // A table line is not wrapped, so its columns keep their alignment; a wide one scrolls in its box (`TableRowMark`).
         paragraph.lineBreakMode = line.kind == .table ? .byClipping : .byWordWrapping
         // A wrapped line of a callout keeps the padding; its first line gets it from the kern in `styleCallout`.
@@ -341,8 +467,8 @@ struct MarkdownStyler {
         var spec = lineFont(line)
         var foreground = lineColor(line, callout: callout)
         var extra: [NSAttributedString.Key: Any] = [:]
+        // Inline code is the size of its line (the desktop cannot draw a smaller span: `typography.md` §1).
         if bits & StyleBit.code != 0 && line.kind != .fence && line.kind != .code && line.kind != .table {
-            spec.size *= 0.86
             spec.mono = true
             extra[.backgroundColor] = color(InkColor.codeBackground)
         }
@@ -529,14 +655,13 @@ struct MarkdownStyler {
     }
 
     /// An inline formula of `index` off the caret: its `$…$` source hides and its last character carries the
-    /// figure's width as a kern, so the line keeps the figure's room. The line keeps its height, so the figure
-    /// centres on it. On the caret the source shows as typed.
+    /// figure's width as a kern, so the line keeps the figure's room. The line keeps its own height (`lineHeight`),
+    /// so the figure centres on it. On the caret the source shows as typed.
     private func styleInlineFigure(at index: Int, layouts: [LineLayout], text: NSString,
                                    storage: NSMutableAttributedString, caretLine: Int?, revealedLines: Set<Int>) {
         let line = layouts[index]
         let live = index == caretLine && showMarkersOnCaretLine || revealedLines.contains(index)
         guard !live else { return }
-        var keptHeight = false
         for placed in figureLayout.placed where placed.figure.kind == .mathInline && placed.figure.lines.lowerBound == index {
             let run = placed.figure.range
             guard run.location >= line.startUTF16,
@@ -550,14 +675,7 @@ struct MarkdownStyler {
                 let last = NSRange(location: NSMaxRange(run) - 1, length: 1)
                 storage.addAttribute(.kern, value: width, range: last)
             }
-            keptHeight = true
         }
-        guard keptHeight else { return }
-        let whole = NSRange(location: line.startUTF16, length: min(line.lenUTF16, storage.length - line.startUTF16))
-        let paragraph = (storage.attribute(.paragraphStyle, at: line.startUTF16, effectiveRange: nil) as? NSParagraphStyle)?
-            .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = textSize * Self.lineHeightMultiple
-        storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
     }
 
     /// The embedded pictures of `index` off the caret: each `![alt](src)` source hides and the line

@@ -27,6 +27,17 @@
 Sizes scale with the text size preference (`t.size / 15`). Weights are the static Inter cuts;
 gpui 0.2.2 has no letter-spacing, so headings get no tracking.
 
+**iOS follows the same tokens (2026-12-08, owner).** The iPhone note editor draws this table as
+the desktop does, so both look the same: `ios/Inkuno/Theme/Tokens.swift` (`InkType`) and
+`ios/Inkuno/Editor/MarkdownStyler.swift` hold the values. Line heights are absolute (body 23 on 15,
+code and table 20, headings their size times their leading), not a multiple of the font, which
+was 1.6 and made body lines about 1.94 em. The block gap is 9 px above each body block, a heading
+takes the title room of the desktop, and a blank line between blocks is only that gap unless the
+caret is on it. The default note text size is 15 for a new install (`NoteTextSize.defaultValue`);
+a stored size is read as it was. Known difference: iOS sets table cells in JetBrains Mono, not
+Inter, because its column padding counts monospace columns. Inline code is the size of its line on
+both platforms.
+
 **Inline code at a smaller size is not done.** gpui 0.2.2 shapes a whole line at one font size
 (`TextRun` carries no size), so a code span inside body text draws at the line's 15 px. Its
 x-height is about the same as Inter's at equal px (JetBrains Mono's is slightly larger), so it
