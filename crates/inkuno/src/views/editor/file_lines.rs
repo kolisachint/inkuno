@@ -28,10 +28,12 @@ impl Editor {
     /// wrapped line, a hidden row, a mark or added line of a pending change, and a collapsed blank line (9 px,
     /// nothing drawn) carry none (`app-ui.md` §23.7). A diagram or formula folded to its view alone numbers its
     /// first line only: the rest of its source lines are zero-height rows at the same y, and their numbers would
-    /// be drawn on top of each other.
+    /// be drawn on top of each other. The underline of a setext heading off the caret is hidden markup, a row
+    /// of one line's height with nothing drawn, so it carries none either.
     pub(super) fn file_line_of(&self, row: &Row) -> Option<usize> {
         let folded_away = matches!(&row.fold, Fold::Whole(span) if span.start != row.start);
-        (!row.hidden() && !row.collapsed && !folded_away)
+        let hidden_underline = row.kind == Kind::Setext && !row.live;
+        (!row.hidden() && !row.collapsed && !folded_away && !hidden_underline)
             .then(|| self.lines.1.number_of_line(row.start))
             .flatten()
     }
