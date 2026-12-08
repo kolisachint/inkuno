@@ -141,6 +141,13 @@ final class InkunoWalkTests: XCTestCase {
         shot("13c-page-about")
         goBack(app)
 
+        // 13d Math: display math and fenced code. No tap in the editor, so the caret stays on the heading and
+        // the formula lines render.
+        tapRow(app, "Math")
+        expect(app.textViews["editor.text"], "Math editor")
+        shot("13d-note-math")
+        goBack(app)
+
         // 14 Palette: search a name from home.
         goBack(app)
         expect(app.buttons["home.write"], "back on home")
