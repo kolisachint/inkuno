@@ -135,14 +135,14 @@ workflow intentionally does not rebuild or overwrite them.
 
 ```bash
 gh workflow run release-binaries.yml --ref main -f tag=develop
-gh workflow run release.yml --ref main
 ```
 
 Standalone packaging workflows leave their output in Actions artifacts. They
-neither attach files to a release nor publish one. `release.yml` is the manual
-raw-archive builder for macOS + Linux; it has no publish step and no nightly.
-Both packaging workflows run the macOS `cargo test` gate before bundling, so a
-red mac test blocks artifacts and, through `release-native.yml`, publication.
+neither attach files to a release nor publish one. `release-binaries.yml` is the
+one manual builder (`-f tag=<branch or tag>`); the old `release.yml` built the
+same targets as raw archives and was removed as a duplicate. The packaging
+workflow runs the macOS `cargo test` gate before bundling, so a red mac test
+blocks artifacts and, through `release-native.yml`, publication.
 
 ## Dropped from the pipeline
 
@@ -239,7 +239,7 @@ slot (3-app limit).
    signing, team from `ios/Local.xcconfig`):
 
    ```sh
-   scripts/build-ios-core.sh release
+   scripts/build-ios-core.sh release --device-only
    (cd ios && xcodegen generate)
    xcodebuild archive -project ios/Inkuno.xcodeproj -scheme Inkuno \
      -configuration Release -destination 'generic/platform=iOS' \

@@ -1,7 +1,11 @@
 # CI tiers: fast checks on every push/PR, full suite on main/nightly/manual.
 #
-# - fast (ubuntu-only): fmt + check + clippy + targeted tests (skips the
-#   end_to_end session). Runs on every push, PR, schedule and dispatch.
+# - changes: on a pull request whose files are all docs (docs/ except
+#   docs/user/, which the binary include_str!s, and root-level *.md), the Rust
+#   jobs are skipped. Every other event runs them.
+# - fast (ubuntu-only): fmt + clippy (it type-checks every target, so no
+#   separate `cargo check`) + targeted tests (skips the end_to_end session).
+#   Runs on every push, PR, schedule and dispatch unless `changes` skips it.
 # - test (ubuntu-only, nextest shards): full suite. Runs on main pushes, the
 #   nightly schedule and manual dispatch.
 # - macos (macos-latest): `cargo check --all-targets` and the native-code crate
@@ -10,8 +14,8 @@
 #   (paths-filter, which includes crates/inkuno/**); other PRs skip it.
 #
 # No CI job runs `cargo build --release`: the packaging workflows build the
-# release profile themselves. Release packaging (release-binaries.yml,
-# release.yml) keeps its own macOS build -> test -> package gate.
+# release profile themselves. Release packaging (release-binaries.yml)
+# keeps its own macOS build -> test -> package gate.
 name: CI
 on:
   push:
@@ -28,7 +32,44 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  changes:
+    # Decides whether the Rust jobs run. Only a pull request whose changed files
+    # are all docs can skip them; every other event runs them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide whether the Rust jobs run
+        id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          rust=true
+          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "origin/$BASE...HEAD"); then
+            rust=false
+            while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              case "$f" in
+                # The binary embeds docs/user/src (crates/inkuno/src/cli/guide.rs) and a test reads it.
+                docs/user/*|crates/*) rust=true ;;
+                docs/*|*.md) ;;
+                *) rust=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "changes: rust=$rust ($EVENT)"
   fast:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -66,8 +107,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Formatting
         run: cargo fmt --all -- --check
-      - name: Check
-        run: cargo check --locked --all-targets
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Fast tests (skips the end-to-end session)

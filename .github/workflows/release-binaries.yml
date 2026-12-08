@@ -16,6 +16,9 @@ permissions:
   contents: read
 env:
   TAG: ${{ inputs.tag }}
+  # No target cache here, only sccache. Incremental output is not cacheable, so with it on
+  # sccache cached just the dependencies; off, workspace crates are cached too.
+  CARGO_INCREMENTAL: "0"
 defaults:
   run:
     shell: bash
@@ -49,7 +52,9 @@ jobs:
         with:
           name: inkuno-build-binaries-macos-universal-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
           path: .build-cache
-      - run: rustup toolchain install stable --profile minimal
+      # The pinned toolchain (rust-toolchain.toml), not stable: cargo selects it in this checkout.
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - name: Enable sccache
         uses: mozilla-actions/sccache-action@v0.0.11
@@ -139,7 +144,9 @@ jobs:
             libasound2-dev \
             pkg-config \
             clang
-      - run: rustup toolchain install stable --profile minimal
+      # The pinned toolchain (rust-toolchain.toml), not stable: cargo selects it in this checkout.
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain
       - name: Enable sccache
         uses: mozilla-actions/sccache-action@v0.0.11
       - if: steps.build-cache.outcome == 'failure'
@@ -236,7 +243,9 @@ jobs:
             libasound2-dev \
             pkg-config \
             clang
-      - run: rustup toolchain install stable --profile minimal
+      # The pinned toolchain (rust-toolchain.toml), not stable: cargo selects it in this checkout.
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain
       - name: Enable sccache
         uses: mozilla-actions/sccache-action@v0.0.11
       - if: steps.build-cache.outcome == 'failure'
