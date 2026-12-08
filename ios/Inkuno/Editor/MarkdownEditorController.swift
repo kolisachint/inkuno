@@ -45,6 +45,8 @@ final class MarkdownEditorController: NSObject {
     private var previousImageLines: Set<Int> = []
     /// Observes the picture loads landing.
     private var imageObserver: UUID?
+    /// Observes `FontSettings.didChange` (a face changed in Settings). Removed in `deinit`.
+    private var fontObserver: NSObjectProtocol?
     /// The folder the note is in: relative picture paths resolve against it.
     var noteDirectory: URL?
     /// The vault root: picture paths with a leading `/` resolve against it.
@@ -122,6 +124,24 @@ final class MarkdownEditorController: NSObject {
     init(provider: MarkdownLayoutProvider = CoreMarkdownProvider()) {
         self.provider = provider
         super.init()
+        fontObserver = NotificationCenter.default.addObserver(
+            forName: FontSettings.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.fontsDidChange()
+        }
+    }
+
+    deinit {
+        if let fontObserver {
+            NotificationCenter.default.removeObserver(fontObserver)
+        }
+    }
+
+    /// A text, code or math face changed in Settings. The math figures are cached as images drawn with the old
+    /// math family, so they are dropped and render again; then the whole note restyles with the new faces.
+    private func fontsDidChange() {
+        figureCache.reset()
+        restyleAll()
     }
 
     private func makeTextView() -> EditorTextView {

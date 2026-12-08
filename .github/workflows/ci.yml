@@ -13,9 +13,8 @@
 #   Runs on main, schedule, dispatch, and on PRs that touch native code
 #   (paths-filter, which includes crates/inkuno/**); other PRs skip it.
 #
-# No CI job runs `cargo build --release`: the packaging workflows build the
-# release profile themselves. Release packaging (release-binaries.yml)
-# keeps its own macOS build -> test -> package gate.
+# No CI job runs `cargo build --release`: release-binaries.yml builds the
+# release profile itself, and keeps its own macOS build -> test -> package gate.
 name: CI
 on:
   push:
