@@ -232,7 +232,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Signing identity $identity, ad-hoc profile \"$name\""
       - name: Build the Rust core for devices (release)
-        run: scripts/build-ios-core.sh release
+        # Device slice only: the archive below is for generic/platform=iOS, never the simulator.
+        run: scripts/build-ios-core.sh release --device-only
       - name: Generate the Xcode project
         working-directory: ios
         run: xcodegen generate
@@ -242,10 +243,11 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          xcodebuild archive \
+          xcodebuild archive -quiet \
             -project ios/Inkuno.xcodeproj -scheme Inkuno -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath ios/build/Inkuno.xcarchive \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \

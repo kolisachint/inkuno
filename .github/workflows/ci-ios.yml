@@ -126,7 +126,8 @@ jobs:
           brew install xcodegen
           xcodegen --version
       - name: Build the Rust core for the simulator (debug)
-        run: scripts/build-ios-core.sh debug
+        # Simulator slice only: this job never links the device one (the signed release does).
+        run: scripts/build-ios-core.sh debug --sim-only
       - name: Generate the Xcode project
         working-directory: ios
         run: xcodegen generate
@@ -165,6 +166,7 @@ jobs:
           xcodebuild -project Inkuno.xcodeproj -scheme Inkuno \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath build/DerivedData \
+            ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
       - name: Unit tests (simulator, unsigned)
@@ -193,6 +195,31 @@ jobs:
           path: ios/build/Inkuno-simulator.zip
           retention-days: 7
           if-no-files-found: error
+      # The UI walk (InkunoUITests) runs in the scheme above and attaches a screenshot per screen. Copy
+      # them out of the result bundle, pass or fail, so every run shows what the app looked like.
+      - name: Export the UI-test screenshots
+        if: always()
+        working-directory: ios
+        run: |
+          set -uo pipefail
+          out=build/screenshots
+          mkdir -p "$out"
+          if [ ! -d build/TestResults.xcresult ]; then
+            echo "no result bundle (the build or the test step did not reach the tests)"
+            exit 0
+          fi
+          export_dir="$RUNNER_TEMP/ui-attachments"
+          rm -rf "$export_dir"
+          xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path "$export_dir"
+          python3 "$GITHUB_WORKSPACE/scripts/copy-ui-screenshots.py" "$export_dir" "$out"
+      - name: Upload the UI-test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ios/build/screenshots
+          retention-days: 14
+          if-no-files-found: warn
       - name: Upload the test result bundle on failure
         if: failure()
         uses: actions/upload-artifact@v4

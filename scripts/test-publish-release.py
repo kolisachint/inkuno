@@ -175,9 +175,7 @@ class WorkflowContractTests(unittest.TestCase):
         gate = (self.workflows / "release-gate.yml").read_text()
         self.assertIn("uses: ./.github/workflows/release-native.yml", gate)
         self.assertIn("tag: ${{ needs.gate.outputs.tag }}", gate)
-        legacy = (self.workflows / "release.yml").read_text()
-        self.assertNotIn("gh release", legacy)
-        self.assertNotIn("nightly", legacy)
+        self.assertFalse((self.workflows / "release.yml").exists())
 
 
 if __name__ == "__main__":

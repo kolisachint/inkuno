@@ -77,7 +77,9 @@ CI builds the guide and checks every link (`.github/workflows/docs.yml`); pushes
 - Subjects start with `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `build:` or `chore:`, in the imperative; the body explains why.
 - One commit per coherent step, tests passing at each commit — style preference, not a merge gate.
 - No rebase required: small PRs are squash-merged, multi-step work is merged with a merge commit. If your branch falls behind `main`, use the Update-branch button; never rebase or force-push.
-- CI is tiered and it has to pass: every push/PR runs fmt + `cargo check` + Clippy + fast tests (everything except the end-to-end session) on Linux; the full suite (`cargo test`, unit + shell + end-to-end) runs on Linux and macOS on `main`, nightly and manual dispatch.
+- CI is tiered and it has to pass: every push/PR runs fmt + Clippy (it type-checks every target, so there is no separate `cargo check`) + fast tests (everything except the end-to-end session) on Linux; the full suite (`cargo test`, unit + shell + end-to-end) runs on Linux and macOS on `main`, nightly and manual dispatch.
+- A pull request that changes only docs skips those Rust jobs. Docs count as docs when they are under `docs/` but not `docs/user/` (the binary embeds the user guide), or are root-level `*.md`.
+- The iOS workflow (`ci-ios.yml`) builds the simulator slice only and uploads the UI walk's screenshots as the `ios-screenshots` artifact, pass or fail. `ios/InkunoUITests/export-screenshots.sh` writes the same names locally.
 
 ## Releasing (maintainer)
 
