@@ -128,6 +128,44 @@ final class FontTests: XCTestCase {
         XCTAssertNil(InkFontResolver.postScriptName(family: "Not A Font", weight: .regular, italic: false))
     }
 
+    // MARK: Math and pickers
+
+    /// A fresh defaults suite per test, so the standard defaults are never touched.
+    private func emptyDefaults() -> UserDefaults {
+        let suite = "FontTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    func testMathFamilyIsSTIXWhenNothingIsStored() {
+        // No installed-family list is consulted: this must not need `mathFontNames()`.
+        XCTAssertEqual(FontSettings.mathFamily(in: emptyDefaults()), "STIX Two Math")
+        XCTAssertEqual(FontSettings.mathFamily(in: emptyDefaults()), FontSettings.defaultMathFamily)
+    }
+
+    func testMathFamilyReturnsTheStoredChoice() {
+        let defaults = emptyDefaults()
+        defaults.set("Example Math", forKey: AppearanceKey.mathFont)
+        XCTAssertEqual(FontSettings.mathFamily(in: defaults), "Example Math")
+    }
+
+    func testPickerShowsTheStoredChoiceWhenItIsAnOption() {
+        XCTAssertEqual(
+            FontSettings.pickerSelection(stored: "PlemolJP Console NF", options: ["JetBrains Mono", "PlemolJP Console NF"], fallback: "JetBrains Mono"),
+            "PlemolJP Console NF")
+    }
+
+    func testPickerFallsBackWhenTheStoredFaceIsNotInstalled() {
+        // PlemolJP stored but uninstalled: the picker shows the default, not a tag it cannot select.
+        XCTAssertEqual(
+            FontSettings.pickerSelection(stored: "PlemolJP Console NF", options: ["JetBrains Mono", "system"], fallback: "JetBrains Mono"),
+            "JetBrains Mono")
+        XCTAssertEqual(
+            FontSettings.pickerSelection(stored: "", options: ["JetBrains Mono", "system"], fallback: "JetBrains Mono"),
+            "JetBrains Mono", "an unset choice shows the default")
+    }
+
     // MARK: Dynamic Type
 
     func testLargerContentSizeCategoryGrowsTheEditorBodyFont() {

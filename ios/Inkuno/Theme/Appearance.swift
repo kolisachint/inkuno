@@ -25,16 +25,31 @@ enum FontSettings {
     /// Posted when a face changes, after the resolver has been invalidated. Open notes observe it and re-style.
     static let didChange = Notification.Name("inkuno.fontsDidChange")
 
-    /// The math family the core draws with: the stored one, or the core's first entry (STIX Two Math) when unset.
+    /// The bundled math face: the default choice, and the core's fallback for an empty or unusable family.
+    static let defaultMathFamily = "STIX Two Math"
+
+    /// The math family the core draws with: the stored one, or STIX Two Math when unset. Never reads the
+    /// installed families (`mathFontNames()` scans every font face on the device, so it stays off the launch path).
     static func mathFamily(in defaults: UserDefaults = .standard) -> String {
         let stored = defaults.string(forKey: AppearanceKey.mathFont) ?? ""
-        if !stored.isEmpty { return stored }
-        return mathFontNames().first ?? "STIX Two Math"
+        return stored.isEmpty ? defaultMathFamily : stored
     }
 
-    /// Hands the core its math family: at launch, and after a change in Settings.
+    /// Hands the core its math family: at launch, and after a change in Settings. Nothing stored passes "",
+    /// which the core reads as STIX Two Math.
     static func applyMath(in defaults: UserDefaults = .standard) {
-        setMathFont(family: mathFamily(in: defaults))
+        let stored = defaults.string(forKey: AppearanceKey.mathFont) ?? ""
+        if stored.isEmpty {
+            setMathFont(family: "")
+        } else {
+            setMathFont(family: stored)
+        }
+    }
+
+    /// What a face picker shows for `stored`: the stored choice when it is one of `options`, else `fallback`
+    /// (an unset choice, or one that is not installed on this device).
+    static func pickerSelection(stored: String, options: [String], fallback: String) -> String {
+        options.contains(stored) ? stored : fallback
     }
 }
 

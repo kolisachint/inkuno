@@ -46,7 +46,8 @@ final class MarkdownEditorController: NSObject {
     /// Observes the picture loads landing.
     private var imageObserver: UUID?
     /// Observes `FontSettings.didChange` (a face changed in Settings). Removed in `deinit`.
-    private var fontObserver: NSObjectProtocol?
+    /// `nonisolated(unsafe)`: `deinit` is not main-actor isolated and must remove it; only `init` writes it.
+    nonisolated(unsafe) private var fontObserver: NSObjectProtocol?
     /// The folder the note is in: relative picture paths resolve against it.
     var noteDirectory: URL?
     /// The vault root: picture paths with a leading `/` resolve against it.
@@ -127,7 +128,8 @@ final class MarkdownEditorController: NSObject {
         fontObserver = NotificationCenter.default.addObserver(
             forName: FontSettings.didChange, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.fontsDidChange()
+            // The queue is .main, so this runs on the main actor the class is isolated to.
+            MainActor.assumeIsolated { self?.fontsDidChange() }
         }
     }
 

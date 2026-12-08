@@ -23,8 +23,9 @@ struct SettingsView: View {
     /// The version count the purge dialog was confirmed with, read off the main thread when asked.
     @State private var purgeCount: Int?
     @State private var notice: String?
-    /// The math families the core draws with, first is the default. Read once when the screen appears.
-    @State private var mathNames: [String] = []
+    /// The math families the core draws with, first is the default. Seeded with the default; the installed
+    /// families are read off the main thread when the screen appears (`.task`).
+    @State private var mathNames: [String] = [FontSettings.defaultMathFamily]
 
     var body: some View {
         Form {
@@ -63,19 +64,19 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Text", selection: faceBinding($textFont, fallback: "Inter")) {
+                Picker("Text", selection: faceBinding($textFont, fallback: "Inter", options: ["Inter", FontSettings.systemValue, "Hiragino Sans"])) {
                     Text("Inter").tag("Inter")
                     Text("System (SF)").tag(FontSettings.systemValue)
                     Text("Hiragino Sans").tag("Hiragino Sans")
                 }
-                Picker("Code", selection: faceBinding($codeFont, fallback: "JetBrains Mono")) {
+                Picker("Code", selection: faceBinding($codeFont, fallback: "JetBrains Mono", options: codeOptions)) {
                     Text("JetBrains Mono").tag("JetBrains Mono")
                     Text("System Mono (SF Mono)").tag(FontSettings.systemValue)
-                    if UIFont.familyNames.contains("PlemolJP Console NF") {
+                    if codeOptions.contains("PlemolJP Console NF") {
                         Text("PlemolJP Console NF").tag("PlemolJP Console NF")
                     }
                 }
-                Picker("Math", selection: faceBinding($mathFont, fallback: mathNames.first ?? "STIX Two Math")) {
+                Picker("Math", selection: faceBinding($mathFont, fallback: FontSettings.defaultMathFamily, options: mathNames)) {
                     ForEach(mathNames, id: \.self) { name in
                         Text(name).tag(name)
                     }
@@ -133,7 +134,10 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.large)
         .task {
             trashCount = vault.trashCount()
-            mathNames = mathFontNames()
+        }
+        .task {
+            // The core scans every installed font face for a MATH table: read off the main thread.
+            mathNames = await Task.detached(priority: .userInitiated) { mathFontNames() }.value
         }
         .onChange(of: textFont) { _, _ in fontsChanged() }
         .onChange(of: codeFont) { _, _ in fontsChanged() }
@@ -173,11 +177,21 @@ struct SettingsView: View {
         NotificationCenter.default.post(name: FontSettings.didChange, object: nil)
     }
 
-    /// The stored face as a picker shows it: `fallback` when unset. Choosing the fallback stores "" again,
+    /// The code faces on offer: the bundled one, the system mono, and PlemolJP when it is installed.
+    private var codeOptions: [String] {
+        var options = ["JetBrains Mono", FontSettings.systemValue]
+        if UIFont.familyNames.contains("PlemolJP Console NF") {
+            options.append("PlemolJP Console NF")
+        }
+        return options
+    }
+
+    /// The stored face as a picker shows it: `fallback` when unset or not among `options` (an uninstalled face,
+    /// say), so the picker always has a valid selection. Choosing the fallback stores "" again,
     /// so the default keeps following the default.
-    private func faceBinding(_ stored: Binding<String>, fallback: String) -> Binding<String> {
+    private func faceBinding(_ stored: Binding<String>, fallback: String, options: [String]) -> Binding<String> {
         Binding(
-            get: { stored.wrappedValue.isEmpty ? fallback : stored.wrappedValue },
+            get: { FontSettings.pickerSelection(stored: stored.wrappedValue, options: options, fallback: fallback) },
             set: { stored.wrappedValue = $0 == fallback ? "" : $0 }
         )
     }
