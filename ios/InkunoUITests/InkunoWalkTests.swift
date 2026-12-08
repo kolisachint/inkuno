@@ -148,6 +148,18 @@ final class InkunoWalkTests: XCTestCase {
         shot("13d-note-math")
         goBack(app)
 
+        // 13e Stress: every block of a long stress-test note (headings, lists, callout, code, table, footnotes,
+        // picture, Mermaid, LaTeX), shot from its top down. No tap in the editor, so the caret stays at the top
+        // and the blocks render. Each swipe moves the editor about one screen; the last shot is near the end.
+        tapRow(app, "Stress")
+        let stressEditor = expect(app.textViews["editor.text"], "Stress editor")
+        shot("13e-stress-1")
+        for page in 2...7 {
+            stressEditor.swipeUp()
+            shot("13e-stress-\(page)")
+        }
+        goBack(app)
+
         // 14 Palette: search a name from home.
         goBack(app)
         expect(app.buttons["home.write"], "back on home")
@@ -239,6 +251,12 @@ final class InkunoWalkTests: XCTestCase {
         app.staticTexts["Inbox"].tap()
         expect(app.textViews["editor.text"], "note editor")
         shot("03-note")
+        goBack(app)
+
+        // The stress-test note, first screen only, in Dark.
+        tapRow(app, "Stress")
+        expect(app.textViews["editor.text"], "Stress editor")
+        shot("dark-stress-1")
         goBack(app)
 
         tapRow(app, "Project Plan")
