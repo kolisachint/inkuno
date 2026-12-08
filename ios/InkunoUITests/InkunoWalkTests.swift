@@ -141,6 +141,13 @@ final class InkunoWalkTests: XCTestCase {
         shot("13c-page-about")
         goBack(app)
 
+        // 13d Math: display math and fenced code. No tap in the editor, so the caret stays on the heading and
+        // the formula lines render.
+        tapRow(app, "Math")
+        expect(app.textViews["editor.text"], "Math editor")
+        shot("13d-note-math")
+        goBack(app)
+
         // 14 Palette: search a name from home.
         goBack(app)
         expect(app.buttons["home.write"], "back on home")
@@ -178,8 +185,12 @@ final class InkunoWalkTests: XCTestCase {
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Dark"].isSelected, "Dark is the saved theme")
         shot("17-settings")
 
-        // 18 Trash: the trashed note with its origin.
-        named(app, "Trash").tap()
+        // 17b Fonts: the font pickers. The Fonts section sits above Editor, Files and About, so it is scrolled to.
+        scrollToSettingsRow(app, "Fonts")
+        shot("17b-settings-fonts")
+
+        // 18 Trash: the trashed note with its origin. Trash is below the Fonts section, so the list is scrolled to it.
+        scrollToSettingsRow(app, "Trash").tap()
         expect(app.navigationBars["Trash"], "trash title")
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         expect(app.buttons["Restore"], "trash Restore button")
@@ -254,7 +265,7 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.navigationBars["Settings"], "settings title")
         shot("07-settings")
 
-        named(app, "Trash").tap()
+        scrollToSettingsRow(app, "Trash").tap()
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         shot("08-trash")
     }
@@ -333,6 +344,21 @@ final class InkunoWalkTests: XCTestCase {
             app.swipeUp()
         }
         row.tap()
+    }
+
+    /// Scrolls the Settings list until the row (or section header) with this label is on screen and hittable,
+    /// and returns it. The Fonts section pushes the rows below it under the fold, and the lazily built list
+    /// has not made them yet, so a plain query finds no match.
+    @discardableResult
+    private func scrollToSettingsRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 8) -> XCUIElement {
+        let row = named(app, text)
+        var swipes = 0
+        while !(row.exists && row.isHittable), swipes < maxSwipes {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(row.exists && row.isHittable, "Settings row never on screen: \(text)")
+        return row
     }
 
     /// The leading back button of the navigation bar.
