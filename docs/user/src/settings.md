@@ -24,16 +24,16 @@ Page titles follow your text font too, Inter by default.
 
 ## Fonts
 
-Inkuno carries Inter (text and titles) and JetBrains Mono (code), under the SIL Open Font License (`crates/inkuno-ui/assets/fonts/`). So it looks the same everywhere, with nothing to install.
+Inkuno carries Inter (text and titles), JetBrains Mono (code) and STIX Two Math (the LaTeX formulas), all under the SIL Open Font License (`crates/inkuno-ui/assets/fonts/`, and the STIX notice `LICENSE-STIX-Two-Math.txt`). So it looks the same everywhere, with nothing to install.
 
-Without a choice, Inkuno uses the first of these that is installed on your system:
+Without a choice, Inkuno uses these faces:
 
-- for the text: **Hiragino Sans** (on a Mac), then **Inter**;
-- for the code: **PlemolJP Console NF**, then **JetBrains Mono**.
+- for the text: **Inter**;
+- for the code: **JetBrains Mono**;
+- for the formulas: **STIX Two Math**.
 
-Hiragino Sans and PlemolJP are not bundled: they are used only when installed. Inter and JetBrains Mono are always there, so on a machine without them the bundled faces are used.
-
-- Type `font` in the palette to choose another font, for the app or for the code, among those installed on your system. Type in the list to filter it. Your choice wins over these defaults; the list's `Default` goes back to them.
+- Type `font` in the palette to choose another font, for the app or for the code, among those installed on your system. Type in the list to filter it. Your choice wins over these defaults; the list's `Default` goes back to them. Hiragino Sans (on a Mac) and PlemolJP Console NF are in these lists when they are installed, and are used only when you choose them.
+- Type `math font` (or use the **Math font** row of Settings → Editor) to set the formulas in another font. The list offers STIX Two Math first, then the installed fonts that have a math table (a `MATH` table, such as Latin Modern Math or XITS Math). A formula that cannot be drawn in the chosen font is drawn in STIX Two Math.
 - Ideograms and emoji, which the bundled fonts do not draw, come from a font of your system.
 - A variable font cannot be emboldened. See [Troubleshooting](troubleshooting.md#bold-text-is-not-bold).
 
@@ -90,6 +90,7 @@ These choices are kept in a file named `settings`, in the [configuration folder]
 |---|---|---|
 | `theme` | the name of a theme | `theme` |
 | `font`, `mono` | the font of the app, of the code | `font` |
+| `math` | the font of the LaTeX formulas, empty for STIX Two Math | `math font` |
 | `size` | the text size | `Ctrl + +`, `Ctrl + -`, `Ctrl + 0` |
 | `page` | `narrow`, `normal`, `wide`, `full` | `page width` |
 | `wide` | `column`, `center` (no longer used: wide blocks always stay in the column; an older file that has it still loads) | — |

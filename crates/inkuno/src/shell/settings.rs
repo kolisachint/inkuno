@@ -1,6 +1,7 @@
 //! Settings: theme, fonts, text size and the other choices of the palette.
 
 use super::*;
+use crate::ui::figure::{STIX_TWO_MATH, math_font_names};
 use crate::ui::theme::parse_themes;
 
 impl Shell {
@@ -44,6 +45,8 @@ impl Shell {
                 "Default: Quiet, light or dark like the system",
                 "Par défaut : Quiet, clair ou sombre comme le système",
             ),
+            // The formulas' default is a face, named as it is.
+            Setting::Math => STIX_TWO_MATH,
             _ => tr("Default", "Par défaut"),
         };
         // Page width and the other short fixed lists, without "Default"; the
@@ -93,6 +96,14 @@ impl Shell {
                     .find(|o| o.0 == self.prefs.spacing.trim())
                     .unwrap_or(&list[1])
                     .1,
+            ),
+            // The installed families that set formulas; STIX Two Math is the default, above.
+            (Setting::Math, _) => (
+                math_font_names()
+                    .into_iter()
+                    .filter(|name| name != STIX_TWO_MATH)
+                    .collect(),
+                self.prefs.math.as_str(),
             ),
             (Setting::Theme, _) => {
                 // Built-ins first, in `THEMES` order; valid custom themes from
@@ -150,6 +161,7 @@ impl Shell {
                         Setting::Theme => this.prefs.theme = value,
                         Setting::Font => this.prefs.font = value,
                         Setting::Mono => this.prefs.mono = value,
+                        Setting::Math => this.prefs.math = value,
                         Setting::Page => this.prefs.page = key,
                         Setting::Bar => this.prefs.bar = key,
                         Setting::Motion => this.prefs.motion = key,

@@ -16,7 +16,7 @@ On macOS and Windows, the system title bar is used. On macOS, `Ctrl+Shift+S` hid
 
 ## Fonts
 
-Inter (text and titles) and JetBrains Mono (code) are built into the app. Hiragino Sans (on a Mac) and PlemolJP Console NF are used by default when they are installed. Ideograms and emoji come from a font of your system. See [Fonts](settings.md#fonts).
+Inter (text and titles), JetBrains Mono (code) and STIX Two Math (formulas) are built into the app. Hiragino Sans (on a Mac) and PlemolJP Console NF can be chosen in the font settings when they are installed. Ideograms and emoji come from a font of your system. See [Fonts](settings.md#fonts).
 
 ## Accessibility
 

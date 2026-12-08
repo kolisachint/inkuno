@@ -40,26 +40,40 @@ existing `font` / `mono` prefs overrides (`apply_fonts`, `crates/inkuno-ui/src/a
 
 ## 2. Where Inkuno is today (verified)
 
-- Bundled + default faces are **Inter** (text, body, headings and page titles) and
-  **JetBrains Mono** (code blocks, inline code, and any monospace use), both under
-  `crates/inkuno-ui/assets/fonts/` with OFL notices.
+**Decision (2026-12-08, owner, final): the default font stack, on desktop and iOS, is Inter for
+text, JetBrains Mono for code and STIX Two Math for LaTeX formulas, all bundled.** Each is
+changeable in Settings (`font`, `mono`, `math`). Hiragino Sans and PlemolJP Console NF are no
+longer preferred defaults (commit `c9ae309` made them so; undone here): they are offered in the
+choice lists when installed, and used only when chosen.
+The iOS app's own Swift font setup (`ios/`) is not changed by this record: it follows in its own
+change, and until then iOS keeps its current faces. The Rust side of iOS is ready (`math_font_names`,
+`set_math_font` in `inkuno-ffi`).
+
+- Bundled faces: **Inter** (text, body, headings and page titles) and **JetBrains Mono** (code
+  blocks, inline code, and any monospace use), both under `crates/inkuno-ui/assets/fonts/` with
+  OFL notices. **STIX Two Math** (formulas) is embedded by the `latex-rust` crate
+  (`MathFont::stix_two_math()`); its OFL notice is `crates/inkuno-ui/assets/fonts/LICENSE-STIX-Two-Math.txt`.
   - Inter: eight static cuts (`Inter-Regular.otf`, `Inter-Italic.otf`, `Inter-Medium.otf`,
     `Inter-MediumItalic.otf`, `Inter-SemiBold.otf`, `Inter-SemiBoldItalic.otf`, `Inter-Bold.otf`,
     `Inter-BoldItalic.otf`; Inter 3.19 desktop OTFs). gpui 0.2 cannot pick a weight from a variable font, so each weight is a static file.
   - JetBrains Mono: variable regulars (`JetBrainsMono[wght].ttf`,
     `JetBrainsMono-Italic[wght].ttf`) plus static `JetBrainsMono-Bold.ttf` and
     `JetBrainsMono-BoldItalic.ttf`.
-- All fourteen files are listed in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs:26`) and
-  registered by `init_fonts` (`crates/inkuno-ui/src/assets.rs:53`).
-- Exposed as `sans()` / `mono()` (`crates/inkuno-ui/src/assets.rs:39`, `:43`). Titles draw
-  with `sans()` in semibold (`crates/inkuno/src/views/editor/layout.rs:656`); code spans use `mono()`.
-- `apply_fonts` (`crates/inkuno-ui/src/assets.rs:67`) picks each face in order: the family
-  chosen in prefs (`font` / `mono`, `crates/inkuno-logic/src/prefs.rs:7-8`) if installed;
-  then the bundled Inter / JetBrains Mono; then IBM Plex Sans / Plex Mono, which are no
-  longer bundled and match only for people who have them installed. With nothing
-  installed the first name in each list (the bundled face) is used.
+- All fourteen files are listed in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`) and
+  registered by `init_fonts`.
+- Exposed as `sans()` / `mono()` in `crates/inkuno-ui/src/assets.rs`. Titles draw
+  with `sans()` in semibold (`crates/inkuno/src/views/editor/layout.rs`); code spans use `mono()`.
+- The chains (`TEXT_CHAIN`, `CODE_CHAIN`, `crates/inkuno-ui/src/assets.rs`) are bundled-first:
+  text is Inter, then the system UI font; code is JetBrains Mono. `apply_fonts` picks each face:
+  the family chosen in prefs (`font` / `mono`, `crates/inkuno-logic/src/prefs.rs`) if installed,
+  else the first installed face of its chain, else the bundled face. The formulas' face is
+  handed to `inkuno_figures::set_math_font(&prefs.math)` by the same call: the chosen family
+  when it has an OpenType `MATH` table, else STIX Two Math (`crates/inkuno-figures/src/math.rs`).
+  The iOS core exports the same choice (`set_math_font`, `math_font_names` in `inkuno-ffi`).
+- Plex Sans and Plex Mono are no longer bundled nor in any chain; they match only for people who
+  have them installed and choose them.
 - Plex Serif is bundled but unused: `IBMPlexSerif-SemiBold.ttf` and
-  `IBMPlexSerif-SemiBoldItalic.ttf` are in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs:35-36`),
+  `IBMPlexSerif-SemiBoldItalic.ttf` are in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`),
   and no code selects them. See §5, question 5.
 - Page widths are Narrow 560 / **Normal 800** / Wide 960 / Full
   (`crates/inkuno-ui/src/theme.rs:47-56`), width follows zoom

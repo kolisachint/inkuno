@@ -6,6 +6,8 @@ pub struct Prefs {
     pub theme: String,
     pub font: String,
     pub mono: String,
+    /// Font of the LaTeX formulas, an installed family with an OpenType `MATH` table; empty: STIX Two Math.
+    pub math: String,
     /// Size of the note's body text, in pixels.
     pub size: f32,
     /// Width of the text column (a key of `editor::Page`); empty: the default choice.
@@ -128,6 +130,7 @@ impl Prefs {
             theme: String::new(),
             font: String::new(),
             mono: String::new(),
+            math: String::new(),
             size: Self::SIZE,
             page: String::new(),
             wide: String::new(),
@@ -157,6 +160,7 @@ impl Prefs {
                 }
                 "font" => prefs.font = value.into(),
                 "mono" => prefs.mono = value.into(),
+                "math" => prefs.math = value.into(),
                 "size" => {
                     prefs.size = value
                         .parse()
@@ -211,6 +215,8 @@ impl Prefs {
             ("launch", &self.launch),
             ("open_folder", &self.open_folder),
             ("scratch", &self.scratch),
+            // Written only when chosen: a default file keeps its lines.
+            ("math", &self.math),
         ] {
             if !value.is_empty() {
                 text.push_str(&format!("{key}={value}\n"));
@@ -365,6 +371,23 @@ mod tests {
             assert_eq!(Launch::of(launch.key()), launch);
         }
         assert_eq!(Launch::of("nonsense"), Launch::All);
+    }
+
+    #[test]
+    fn the_math_font_is_empty_until_chosen_and_round_trips() {
+        // Empty: the formulas use STIX Two Math, and the line is not written.
+        let default = Prefs::parse("theme=Quiet\n");
+        assert_eq!(default.math, "");
+        assert!(!default.to_text().contains("math="));
+        // A chosen family is kept, written back, and read again unchanged.
+        let set = Prefs::parse("math=Latin Modern Math\n");
+        assert_eq!(set.math, "Latin Modern Math");
+        assert!(set.to_text().contains("math=Latin Modern Math\n"));
+        assert_eq!(Prefs::parse(&set.to_text()), set);
+        // Cleared again, the line goes away.
+        let cleared = Prefs::parse(&set.to_text().replace("math=Latin Modern Math", "math="));
+        assert_eq!(cleared.math, "");
+        assert!(!cleared.to_text().contains("math="));
     }
 
     #[test]

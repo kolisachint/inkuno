@@ -23,6 +23,21 @@ pub fn register_figure_fonts(fonts: Vec<Vec<u8>>, sans: String, mono: String) {
     *FIGURE_SANS.lock().unwrap() = sans;
 }
 
+/// The font the formulas are set in: `family` when it is installed and can set formulas (it has an
+/// OpenType `MATH` table), else STIX Two Math, which the app bundles. An empty name is the default.
+/// Formulas rendered after this use it; a cached formula image must be rendered again.
+#[uniffi::export]
+pub fn set_math_font(family: String) {
+    figure::set_math_font(&family);
+}
+
+/// The families the formulas can be set in, for the settings: STIX Two Math first, then the
+/// installed families that have an OpenType `MATH` table, sorted by name.
+#[uniffi::export]
+pub fn math_font_names() -> Vec<String> {
+    figure::math_font_names()
+}
+
 /// The light or dark look with the registered text face, so a diagram's `font-family`
 /// resolves to the bundled font.
 fn figure_look(dark: bool) -> Look {
@@ -211,6 +226,25 @@ mod tests {
         for (box_, glyphs) in &runs {
             assert!(*glyphs > 0, "a font is found for the label at {box_:?}");
         }
+    }
+
+    #[test]
+    fn the_math_font_names_start_with_stix_and_the_choice_falls_back() {
+        // The list starts with the bundled formula face; the test database holds Inter and
+        // JetBrains Mono, which have no MATH table, so neither is offered.
+        let names = math_font_names();
+        assert_eq!(names.first().map(String::as_str), Some("STIX Two Math"));
+        assert!(!names.iter().any(|n| n == "Inter" || n == "JetBrains Mono"));
+        // A choice that cannot set formulas still draws them, in the fallback face.
+        set_math_font("Inter".into());
+        let ink = FigureInk {
+            red: 0,
+            green: 0,
+            blue: 0,
+        };
+        let drawn = render_math("\\frac{1}{2}".into(), true, ink, 16.);
+        set_math_font(String::new());
+        assert!(drawn.is_ok_and(|image| png_magic(&image.png)));
     }
 
     #[test]

@@ -77,6 +77,8 @@ pub enum Setting {
     Theme,
     Font,
     Mono,
+    /// Font of the LaTeX formulas: STIX Two Math, or an installed family that sets them.
+    Math,
     /// Width of the text column.
     Page,
     /// Formatting bar at the bottom of the note.
@@ -97,6 +99,7 @@ impl Setting {
             Setting::Theme => tr("Theme…", "Thème…"),
             Setting::Font => tr("Font…", "Police…"),
             Setting::Mono => tr("Code font…", "Police du code…"),
+            Setting::Math => tr("Math font…", "Police des formules…"),
             Setting::Page => tr("Page width…", "Largeur de page…"),
             Setting::Bar => tr("Formatting bar…", "Barre de mise en forme…"),
             Setting::Motion => tr("Animations…", "Animations…"),
@@ -578,6 +581,7 @@ impl Palette {
             Setting::Theme,
             Setting::Font,
             Setting::Mono,
+            Setting::Math,
             Setting::Page,
             Setting::Bar,
             Setting::Motion,
