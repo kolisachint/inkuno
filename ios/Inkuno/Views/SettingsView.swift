@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(VaultStore.self) private var vault
     @AppStorage(AppearanceKey.theme) private var theme: ThemePreference = .system
-    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = .standard
+    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = NoteTextSize.defaultValue
     @AppStorage(AppearanceKey.pageWidth) private var pageWidth: PageWidth = .normal
     @AppStorage(AppearanceKey.textFont) private var textFont = ""
     @AppStorage(AppearanceKey.codeFont) private var codeFont = ""

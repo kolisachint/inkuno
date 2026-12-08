@@ -11,7 +11,7 @@ final class EditorStylerTests: XCTestCase {
     private func styled(_ text: String, caretLine: Int?, showMarkers: Bool = true) -> NSMutableAttributedString {
         let storage = NSMutableAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 16)])
         let layouts = provider.documentLayout(text)
-        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: showMarkers, traits: light)
+        let styler = MarkdownStyler(provider: provider, textSize: 15, showMarkersOnCaretLine: showMarkers, traits: light)
         styler.style(storage, layouts: layouts, lines: Array(layouts.indices), caretLine: caretLine)
         return storage
     }
@@ -46,11 +46,69 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertTrue(isHidden(storage, 0), "# should be hidden")
         XCTAssertTrue(isHidden(storage, 1), "the space after # should be hidden")
-        XCTAssertEqual(font(storage, 2).pointSize, InkType.headingSize(1, base: 16), accuracy: 0.01)
+        XCTAssertEqual(font(storage, 2).pointSize, 26, accuracy: 0.01)
         let stars = location(of: "**", in: text)
         XCTAssertTrue(isHidden(storage, stars))
         XCTAssertTrue(isHidden(storage, stars + 1))
-        XCTAssertEqual(font(storage, location(of: "bold", in: text)).pointSize, 16, accuracy: 0.01)
+        XCTAssertEqual(font(storage, location(of: "bold", in: text)).pointSize, 15, accuracy: 0.01)
+    }
+
+    // MARK: The desktop's tokens (docs/design/typography.md §1)
+
+    private func paragraphStyle(_ storage: NSAttributedString, _ index: Int) -> NSParagraphStyle {
+        storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as! NSParagraphStyle
+    }
+
+    func testBodyLinesHaveTheDesktopsAbsoluteHeight() {
+        let text = "one\ntwo"
+        let storage = styled(text, caretLine: 0)
+        let body = paragraphStyle(storage, location(of: "two", in: text))
+
+        XCTAssertEqual(body.lineHeightMultiple, 0)
+        XCTAssertEqual(body.minimumLineHeight, 23, accuracy: 0.01, "body 23 on 15")
+        XCTAssertEqual(body.maximumLineHeight, 23, accuracy: 0.01)
+    }
+
+    func testHeadingLinesAreTheirSizeTimesTheirLeading() {
+        let storage = styled("# Title\n\nbody", caretLine: 2)
+
+        XCTAssertEqual(paragraphStyle(storage, 2).minimumLineHeight, 26 * 1.25, accuracy: 0.01, "H1 26 at 1.25")
+        XCTAssertEqual(paragraphStyle(storage, 2).maximumLineHeight, 26 * 1.25, accuracy: 0.01)
+    }
+
+    func testTheBlockGapComesAboveABodyBlock() {
+        let text = "one\ntwo"
+        let storage = styled(text, caretLine: 0)
+
+        XCTAssertEqual(paragraphStyle(storage, 0).paragraphSpacingBefore, 0, accuracy: 0.01, "the first line has no gap")
+        XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 9, accuracy: 0.01)
+    }
+
+    func testABlankLineBetweenBlocksIsOnlyTheGap() {
+        let text = "one\n\ntwo"
+        let storage = styled(text, caretLine: 0)
+        let blank = paragraphStyle(storage, 4)
+
+        XCTAssertEqual(blank.minimumLineHeight, 9, accuracy: 0.01, "a collapsed blank line is the 9 point gap")
+        XCTAssertEqual(blank.maximumLineHeight, 9, accuracy: 0.01)
+        XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 0, accuracy: 0.01,
+                       "the block after a collapsed line takes the gap that line gives")
+    }
+
+    func testTheCaretsBlankLineKeepsItsRoom() {
+        let text = "one\n\ntwo"
+        let storage = styled(text, caretLine: 1)
+
+        XCTAssertEqual(paragraphStyle(storage, 4).minimumLineHeight, 23, accuracy: 0.01)
+        XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 9, accuracy: 0.01)
+    }
+
+    func testATitleTakesItsRoomLessTheGapOfABlankLineBeforeIt() {
+        let text = "one\n\n## two"
+        let storage = styled(text, caretLine: 0)
+
+        // H2's room is 22 on 15, less the 9 of the blank line before it.
+        XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 13, accuracy: 0.01)
     }
 
     func testMarkersShowFaintOnTheCaretLine() {
@@ -71,7 +129,7 @@ final class EditorStylerTests: XCTestCase {
         let text = "# Title\nbody"
         let storage = styled(text, caretLine: 0)
         let layouts = provider.documentLayout(text)
-        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: true, traits: light)
+        let styler = MarkdownStyler(provider: provider, textSize: 15, showMarkersOnCaretLine: true, traits: light)
 
         // Line 1 gets the caret; line 0 is not among the lines given, so it keeps its live look.
         styler.style(storage, layouts: layouts, lines: [1], caretLine: 1)
@@ -230,7 +288,7 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertTrue(isHidden(storage, 0))
         XCTAssertTrue(isHidden(storage, location(of: "```\nafter", in: text)), "the closing fence is hidden too")
-        XCTAssertEqual(font(storage, location(of: "code", in: text)).pointSize, 16 * 0.82, accuracy: 0.01)
+        XCTAssertEqual(font(storage, location(of: "code", in: text)).pointSize, 13, accuracy: 0.01)
     }
 
     func testFenceLinesShowWhileTheCaretIsAnywhereInTheBlock() {
@@ -345,7 +403,7 @@ final class EditorStylerTests: XCTestCase {
         let stars = location(of: "**x", in: text)
         XCTAssertFalse(isHidden(storage, stars), "the stars of a code line are code, not markers")
         XCTAssertFalse(isHidden(storage, location(of: "`y", in: text)), "backticks in code stay")
-        XCTAssertEqual(font(storage, stars).pointSize, 16 * 0.82, accuracy: 0.01, "code lines keep the code size")
+        XCTAssertEqual(font(storage, stars).pointSize, 13, accuracy: 0.01, "code lines keep the code size")
         XCTAssertNil(storage.attribute(.strikethroughStyle, at: stars, effectiveRange: nil))
     }
 

@@ -33,7 +33,7 @@ extension Notification.Name {
 struct NoteView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = .standard
+    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = NoteTextSize.defaultValue
     @AppStorage(AppearanceKey.pageWidth) private var pageWidth: PageWidth = .normal
     @AppStorage(AppearanceKey.showMarkdownOnLiveLine) private var showMarkdownOnLiveLine = true
 

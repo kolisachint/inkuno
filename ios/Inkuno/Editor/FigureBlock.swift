@@ -162,7 +162,7 @@ struct FigureLayout: Equatable {
                     // An invalid inline run stays as source.
                     continue
                 }
-                let lineHeight = bodySize * MarkdownStyler.lineHeightMultiple
+                let lineHeight = MarkdownStyler.bodyLineHeight(size: bodySize)
                 let height: CGFloat
                 if case .ready(_, let pixels) = entry, pixels.height > 0 {
                     height = min(naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint).height,

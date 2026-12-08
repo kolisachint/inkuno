@@ -542,7 +542,7 @@ final class MarkdownEditorController: NSObject {
             guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
             let size = placed.displaySize
             let font = InkFont.ui(.text, size: scaledTextSize)
-            let lineHeight = scaledTextSize * MarkdownStyler.lineHeightMultiple
+            let lineHeight = MarkdownStyler.bodyLineHeight(size: scaledTextSize)
             let baseline = lineBaseline(at: placed.figure.range.location)
                 ?? segment.minY + (lineHeight + font.ascender + font.descender) / 2
             var below = size.height / 2 - font.xHeight / 2

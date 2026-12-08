@@ -311,34 +311,53 @@ enum InkType {
     /// Section headers are 13pt, uppercase, with .04em tracking.
     static let sectionTracking: CGFloat = 0.52
 
-    /// Markdown heading size for `level` (1 to 6) against a base size.
-    /// H1 1.9em/700, H2 1.45em/650, H3 1.15em/600, H4 to H6 1em/600.
-    static func heading(_ level: Int, base: CGFloat = 16) -> Font {
-        let size = headingSize(level, base: base)
-        return scaled(size, weight: headingWeight(level))
+    // The note editor's type scale: the desktop's tokens, exactly (`docs/design/typography.md` §1, decided
+    // 2026-12-08). Sizes and line heights are for a body of `bodyPoints`; a note at text size `t` scales them
+    // by `t / bodyPoints`. The desktop lays them out in `crates/inkuno/src/views/editor/layout.rs`.
+
+    /// The body size the tokens are drawn for, in points: the desktop's default text size.
+    static let bodyPoints: CGFloat = 15
+    /// The body line height at `bodyPoints`: 23 on 15 (desktop `_ => (15, 23 / 15)`).
+    static let bodyLine: CGFloat = 23
+    /// Heading sizes at `bodyPoints`, H1 to H6 (desktop `Kind::Heading`).
+    static let headingPoints: [CGFloat] = [26, 21.5, 18, 16, 15, 15]
+    /// Heading line heights as a multiple of their size, H1 to H6.
+    static let headingLeading: [CGFloat] = [1.25, 1.3, 1.3, 1.35, 1.35, 1.35]
+    /// The room above a heading at `bodyPoints`, H1 to H6: the desktop's title pads (`layout.rs`, the `pad` of each
+    /// `Kind::Heading`, v2's `.b.k-h`, `.n1`, `.n3`).
+    static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
+    /// Code blocks: size and line at `bodyPoints` (desktop `Kind::Code | Kind::Fence`, 13 on 20). Inline code is the body size.
+    static let codePoints: CGFloat = 13
+    static let codeLine: CGFloat = 20
+    /// Table cells: size and line at `bodyPoints` (desktop `Kind::Table`, 14 on 20).
+    static let tablePoints: CGFloat = 14
+    static let tableLine: CGFloat = 20
+    /// Front matter: size and line at `bodyPoints` (desktop `Kind::Meta`, 13 on 20).
+    static let metaPoints: CGFloat = 13
+    static let metaLine: CGFloat = 20
+    /// The gap above each body block at `bodyPoints` (desktop `BLOCK_GAP`, `editor/mod.rs`).
+    static let blockGap: CGFloat = 9
+    /// The gap above the line after a table at `bodyPoints` (desktop `TABLE_GAP`, `editor/table.rs`, not scaled there).
+    static let tableGap: CGFloat = 18
+
+    /// Markdown heading size for `level` (1 to 6) for a note whose body is `base` points: the desktop's token
+    /// (26, 21.5, 18, 16, 15, 15 at `bodyPoints`) scaled by `base / bodyPoints`.
+    static func headingSize(_ level: Int, base: CGFloat = InkType.bodyPoints) -> CGFloat {
+        headingPoints[min(max(level, 1), 6) - 1] * base / bodyPoints
     }
 
-    static func headingSize(_ level: Int, base: CGFloat = 16) -> CGFloat {
-        switch level {
-        case 1: return base * 1.9
-        case 2: return base * 1.45
-        case 3: return base * 1.15
-        default: return base
-        }
+    /// Markdown heading in SwiftUI at `base` points (the desktop body size by default).
+    static func heading(_ level: Int, base: CGFloat = InkType.bodyPoints) -> Font {
+        let size = headingSize(level, base: base)
+        return scaled(size, weight: headingWeight(level))
     }
 
     private static func headingWeight(_ level: Int) -> Font.Weight {
         switch level {
         case 1: return .bold
-        case 2: return .semibold // 650 in the prototype; closest SwiftUI weight
+        case 5, 6: return .medium
         default: return .semibold
         }
-    }
-
-    /// Body line-height 1.6: CSS line-height turns into extra spacing between lines.
-    /// ponytail: approximate. The editor should measure the real line box.
-    static func bodyLineSpacing(for size: CGFloat) -> CGFloat {
-        size * 0.6
     }
 }
 
