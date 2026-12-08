@@ -5,7 +5,7 @@ Proven in the session that built it (24h → 30min target). Follow this literall
 ## 0. Preconditions (one-time, before the clock starts)
 
 - Warm caches: sccache + rust-cache in CI, shared target dir locally.
-- Tiered CI: fast tier (fmt, check, clippy, unit tests, ~4 min) gates the full matrix.
+- Tiered CI: fast tier (fmt, check, clippy, unit tests, ~4 min) gates the full matrix. The Apple job (one macOS runner) starts after it; label `skip-macos` on a PR skips the Apple job (see CONTRIBUTING.md for `macos` and `ios`).
 - `scripts/prune-agents.sh` runs on any disk-full stall.
 - This box is orchestrator + reviewer. CI (or a metal-capable machine) is the
   compiler. Never attempt full local builds; they cannot link without Xcode's
