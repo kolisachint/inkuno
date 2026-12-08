@@ -10,8 +10,9 @@
 # - test (ubuntu-only, nextest shards): full suite. Runs on main pushes, the
 #   nightly schedule and manual dispatch.
 # - apple-changes (ubuntu-only): decides which Apple legs run, as two outputs:
-#   `desktop` (native code: inkuno-platform, inkuno-view, inkuno) and `ios`
-#   (the iOS app and the Rust core it links). The table below says when.
+#   `desktop` (any crate under crates/, which the macOS app compiles) and `ios`
+#   (the iOS app, the Rust core it links, and the bundled fonts). The table
+#   below says when.
 # - apple (macos-26, one runner per run): the desktop leg (cargo check,
 #   inkuno-platform tests, inkuno tests on schedule/dispatch) and the iOS leg
 #   (Rust core tests, simulator build, unit tests) run in that order on one
@@ -24,16 +25,20 @@
 #   -------------------------------  -----------------------  -----------------------
 #   pull_request, paths changed      if native paths          if iOS paths
 #   pull_request, label `macos`      yes                      yes
-#   pull_request, label `ios`        only if native paths     yes
+#   pull_request, label `ios`        if native paths          yes
+#     (on the labeled event: no)
 #   pull_request, label `skip-macos` no (overrides all)       no (overrides all)
 #   push to main                     if native paths          if iOS paths
 #   push to any other branch         no                       no
 #   schedule, workflow_dispatch      yes                      yes
 #
 # Label events: `labeled` on a PR starts the apple job only for `macos`, `ios`
-# or `skip-macos` (other labels start nothing), and then runs only the leg the
-# label asks for. `unlabeled` re-applies the paths rule, so removing
-# `skip-macos` brings the legs back. A label event never cancels a build.
+# or `skip-macos` (other labels start nothing). On the labeled event itself
+# `macos` runs both legs, `ios` runs only the iOS leg, and `skip-macos` runs
+# none. Later events on the PR (pushes) apply the paths rule, with a PR
+# labeled `ios` getting the iOS leg every time. `unlabeled` re-applies the
+# paths rule, so removing `skip-macos` brings the legs back. A label event
+# never cancels a build.
 #
 # No CI job runs `cargo build --release`: release-binaries.yml builds the
 # release profile itself, and keeps its own macOS build -> test -> package gate.
@@ -236,18 +241,20 @@ jobs:
         uses: dorny/paths-filter@v3
         with:
           filters: |
+            # Every crate the macOS app compiles, so any Rust change counts.
             native:
-              - "crates/inkuno-platform/**"
-              - "crates/inkuno-view/**"
-              - "crates/inkuno/**"
+              - "crates/**"
               - "Cargo.toml"
-              - "crates/*/Cargo.toml"
-              - "rust-toolchain.toml"
               - "Cargo.lock"
+              - "rust-toolchain.toml"
               - ".github/workflows/ci.yml"
+            # The iOS app and the Rust core it links, plus the bundled fonts
+            # that ios/project.yml copies into the app.
             ios:
               - "crates/inkuno-logic/**"
               - "crates/inkuno-ffi/**"
+              - "crates/inkuno-figures/**"
+              - "crates/inkuno-ui/assets/fonts/**"
               - "ios/**"
               - "scripts/build-ios-core.sh"
               - "Cargo.lock"
