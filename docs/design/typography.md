@@ -45,9 +45,9 @@ text, JetBrains Mono for code and STIX Two Math for LaTeX formulas, all bundled.
 changeable in Settings (`font`, `mono`, `math`). Hiragino Sans and PlemolJP Console NF are no
 longer preferred defaults (commit `c9ae309` made them so; undone here): they are offered in the
 choice lists when installed, and used only when chosen.
-The iOS app's own Swift font setup (`ios/`) is not changed by this record: it follows in its own
-change, and until then iOS keeps its current faces. The Rust side of iOS is ready (`math_font_names`,
-`set_math_font` in `inkuno-ffi`).
+iOS uses the same defaults: the bundled Inter, JetBrains Mono and STIX Two Math, with the same
+Settings pickers. The Swift side (`ios/`, `FontSettings`) applies the choices, and the Rust core
+exposes them through `math_font_names` and `set_math_font` in `inkuno-ffi`.
 
 - Bundled faces: **Inter** (text, body, headings and page titles) and **JetBrains Mono** (code
   blocks, inline code, and any monospace use), both under `crates/inkuno-ui/assets/fonts/` with
