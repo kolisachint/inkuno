@@ -350,15 +350,16 @@ final class MarkdownEditorController: NSObject {
 
     /// A render landed or failed: rebuild the layout, restyle the figures, and reposition their views.
     private func figuresDidRender() {
-        guard textView.window != nil else { return }
-        let before = figureLayout
-        refreshFigureLayout()
-        guard figureLayout != before else {
-            syncFigureViews()
-            return
-        }
-        restyleAll()
-        syncFigureViews()
+        restyleMedia()
+    }
+
+    /// A figure or picture landed: one styling pass over the figure and picture lines only (`style` adds them, and
+    /// rebuilds both layouts). A whole-note restyle per landing made opening a note with N figures cost N full passes.
+    /// Not during composition: the storage then holds the input method's marked text, which the layouts do not.
+    private func restyleMedia() {
+        guard textView.window != nil, textView.markedTextRange == nil else { return }
+        style([])
+        syncImageViews()
     }
 
     /// Creates, configures and positions the figure views: under their block, over their inline run. Views of
@@ -420,25 +421,30 @@ final class MarkdownEditorController: NSObject {
         )
         let caret = layouts.lineIndex(containing: styledCaret)
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
+        // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
+        // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
+        // would drop the picture until its new decode lands). Before the first layout the column is zero wide, so the
+        // screen bounds it (an upper bound).
+        let traits = textView.traitCollection
+        let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
+        let column = textView.textContainer.size.width > 0 ? textView.textContainer.size.width : UIScreen.main.bounds.width
+        var limit = 256
+        while CGFloat(limit) < column * scale {
+            limit *= 2
+        }
         imageLayout = ImageLayout.build(
             images: images, liveLine: showMarkers ? caret : nil,
             columnWidth: textView.textContainer.size.width,
             noteDirectory: folder, vaultRoot: vaultRoot,
-            lookup: { [weak self] in self?.imageCache.entry(for: $0) ?? .loading }
+            lookup: { [weak self] request in
+                self?.imageCache.entry(for: ImageCache.Request(url: request.url, maxPixel: limit)) ?? .loading
+            }
         )
     }
 
     /// A load landed or failed: rebuild the layout, restyle the pictures, and reposition their views.
     private func imagesDidRender() {
-        guard textView.window != nil else { return }
-        let before = imageLayout
-        refreshImageLayout()
-        guard imageLayout != before else {
-            syncImageViews()
-            return
-        }
-        restyleAll()
-        syncImageViews()
+        restyleMedia()
     }
 
     /// Creates, configures and positions the picture views: below their line, stacked in text order.

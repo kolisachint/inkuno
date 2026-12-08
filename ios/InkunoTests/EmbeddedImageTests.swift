@@ -200,6 +200,11 @@ final class EmbeddedImageStylerTests: XCTestCase {
 final class EmbeddedImageControllerTests: XCTestCase {
     private var window: UIWindow?
 
+    /// A decoded picture of `size` pixels, as the image cache's loader returns it.
+    private func loaded(_ size: CGSize) -> ImageCache.Loaded {
+        ImageCache.Loaded(image: picture(size), pixels: size)
+    }
+
     private func picture(_ size: CGSize) -> UIImage {
         var format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -225,7 +230,7 @@ final class EmbeddedImageControllerTests: XCTestCase {
     func testPictureViewAppearsBelowItsLine() {
         let controller = MarkdownEditorController()
         hosted(controller)
-        controller.imageCache.load = { [weak self] _ in self?.picture(CGSize(width: 200, height: 100)) }
+        controller.imageCache.load = { [weak self] _ in self?.loaded(CGSize(width: 200, height: 100)) }
         let done = expectation(description: "load lands")
         let token = controller.imageCache.observeChanges { done.fulfill() }
         defer { controller.imageCache.removeObserver(token) }
@@ -242,7 +247,7 @@ final class EmbeddedImageControllerTests: XCTestCase {
     func testLiveLineShowsTheSourceWithNoView() {
         let controller = MarkdownEditorController()
         hosted(controller)
-        controller.imageCache.load = { [weak self] _ in self?.picture(CGSize(width: 200, height: 100)) }
+        controller.imageCache.load = { [weak self] _ in self?.loaded(CGSize(width: 200, height: 100)) }
         controller.noteDirectory = URL(fileURLWithPath: "/tmp")
         controller.update(text: "![A chart](media/chart.png)\n")
         controller.textView.selectedRange = NSRange(location: 0, length: 0)
