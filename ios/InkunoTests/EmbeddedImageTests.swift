@@ -101,6 +101,20 @@ final class ImageLayoutTests: XCTestCase {
         XCTAssertEqual(layout.placed[0].caption, "A chart")
     }
 
+    func testWidePictureReservesItsFittedHeight() {
+        // 400x200 in a 300 column is drawn at 300x150: the room is that height, not the natural one.
+        let ready = ImageCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 400, height: 200)
+        )
+        let layout = ImageLayout.build(
+            images: [image()], liveLine: nil, columnWidth: 300,
+            noteDirectory: folder, vaultRoot: nil, lookup: { _ in ready }
+        )
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: 150))
+        let room = ImageLayout.gap + 150 + ImageLayout.captionGap + ImageLayout.captionHeight + ImageLayout.gap
+        XCTAssertEqual(layout.spacing[0] ?? -1, room, accuracy: 0.01)
+    }
+
     func testRemoteAndBrokenDrawTheCaptionAlone() {
         let remote = ImageCache.Entry.broken
         let layout = ImageLayout.build(

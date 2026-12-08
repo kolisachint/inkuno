@@ -9,7 +9,8 @@ final class NoteImageView: UIView {
 
     private let picture = UIImageView()
     private let captionLabel = UILabel()
-    private var pictureHeight: CGFloat = 0
+    /// The fitted picture's size in points, as `ImageLayout` placed it.
+    private var pictureSize: CGSize = .zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,12 +38,12 @@ final class NoteImageView: UIView {
     func configure(placed: PlacedImage) {
         picture.image = nil
         picture.isHidden = true
-        pictureHeight = 0
+        pictureSize = .zero
         captionLabel.textColor = .secondaryLabel
         if case .ready(let image, _) = placed.entry, placed.drawsImage {
             picture.isHidden = false
             picture.image = image
-            pictureHeight = placed.displaySize.height
+            pictureSize = placed.displaySize
             picture.accessibilityLabel = placed.caption
         }
         captionLabel.text = placed.caption
@@ -54,8 +55,10 @@ final class NoteImageView: UIView {
         super.layoutSubviews()
         var top = ImageLayout.gap
         if !picture.isHidden {
-            picture.frame = CGRect(x: 0, y: top, width: bounds.width, height: pictureHeight)
-            top += pictureHeight + ImageLayout.captionGap
+            // The picture takes its fitted size, centred in the column: the height `ImageLayout` reserved.
+            let width = min(pictureSize.width, bounds.width)
+            picture.frame = CGRect(x: max(0, (bounds.width - width) / 2), y: top, width: width, height: pictureSize.height)
+            top += pictureSize.height + ImageLayout.captionGap
         }
         captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width, height: ImageLayout.captionHeight)
     }

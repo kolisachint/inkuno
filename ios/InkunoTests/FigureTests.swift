@@ -188,6 +188,54 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: FigureLayout.magnifierBand + 150))
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
     }
+
+    func testNaturalPointsDivideByThePixelsPerPoint() {
+        XCTAssertEqual(
+            FigureLayout.naturalPoints(pixels: CGSize(width: 600, height: 300), pixelsPerPoint: 2),
+            CGSize(width: 300, height: 150)
+        )
+        // A formula's PNG is six pixels to the point: 305x322 px is about 51x54 pt.
+        let formula = FigureLayout.naturalPoints(pixels: CGSize(width: 305, height: 322), pixelsPerPoint: FigureLayout.mathPixelsPerPoint)
+        XCTAssertEqual(formula.width, 305.0 / 6, accuracy: 0.01)
+        XCTAssertEqual(formula.height, 322.0 / 6, accuracy: 0.01)
+        XCTAssertEqual(FigureLayout.naturalPoints(pixels: CGSize(width: 10, height: 10), pixelsPerPoint: 0), .zero)
+    }
+
+    func testDisplayMathReservesItsNaturalHeight() {
+        // The formula's PNG is six pixels to the point, so its box is its own size, not three times it.
+        let text = "$$\n\\int_0^1 x^2\n$$\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 305, height: 322)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        let natural: CGFloat = 322.0 / 6
+        XCTAssertEqual(layout.placed[0].displaySize.width, 305.0 / 6, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, natural + FigureLayout.magnifierBand, accuracy: 0.01)
+        // The room after the block's last line is exactly the figure's drawn height, with the gaps around it.
+        XCTAssertEqual(layout.spacing[0] ?? -1, FigureLayout.gap + natural + FigureLayout.magnifierBand + FigureLayout.gap, accuracy: 0.01)
+    }
+
+    func testInlineMathIsItsNaturalHeight() {
+        // 504x144 px at six pixels to the point is a 24 pt formula, which fits its 1.6-line share.
+        let text = "see $e$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 504, height: 144)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
+        // The width keeps the formula's aspect: 504 : 144 is 3.5, so 24 pt high is 84 pt wide.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+    }
 }
 
 final class FigureStylerTests: XCTestCase {
