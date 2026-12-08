@@ -75,11 +75,31 @@ final class ImageLayoutTests: XCTestCase {
         )[0]
     }
 
-    func testDisplaySizeKeepsTheNaturalSizeAndShrinksWidePictures() {
+    func testBelowHalfTheColumnKeepsTheNaturalSize() {
+        // 140 is below half of 300 (150): natural size, not scaled.
+        XCTAssertEqual(
+            ImageLayout.displaySize(natural: CGSize(width: 140, height: 70), columnWidth: 300),
+            CGSize(width: 140, height: 70)
+        )
+    }
+
+    func testAtHalfTheColumnFillsTheColumn() {
+        // Exactly half: the picture fills the column, aspect kept (150x75 becomes 300x150).
+        XCTAssertEqual(
+            ImageLayout.displaySize(natural: CGSize(width: 150, height: 75), columnWidth: 300),
+            CGSize(width: 300, height: 150)
+        )
+    }
+
+    func testAboveHalfButNarrowerThanTheColumnFillsIt() {
+        // 200 is above half of 300: it is scaled up to the column, as desktop does (200x100 becomes 300x150).
         XCTAssertEqual(
             ImageLayout.displaySize(natural: CGSize(width: 200, height: 100), columnWidth: 300),
-            CGSize(width: 200, height: 100)
+            CGSize(width: 300, height: 150)
         )
+    }
+
+    func testWiderThanTheColumnShrinksToIt() {
         XCTAssertEqual(
             ImageLayout.displaySize(natural: CGSize(width: 400, height: 200), columnWidth: 300),
             CGSize(width: 300, height: 150)
@@ -95,9 +115,10 @@ final class ImageLayoutTests: XCTestCase {
             noteDirectory: folder, vaultRoot: nil, lookup: { _ in ready }
         )
         XCTAssertEqual(layout.placed.count, 1)
-        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 200, height: 100))
-        let room = ImageLayout.gap + 100 + ImageLayout.captionGap + ImageLayout.captionHeight + ImageLayout.gap
-        XCTAssertEqual(layout.spacing[0], room)
+        // 200 is at or above half the 300 column: the picture fills it (300x150).
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: 150))
+        let room = ImageLayout.gap + 150 + ImageLayout.captionGap + ImageLayout.captionHeight + ImageLayout.gap
+        XCTAssertEqual(layout.spacing[0] ?? -1, room, accuracy: 0.01)
         XCTAssertEqual(layout.placed[0].caption, "A chart")
     }
 
