@@ -1,13 +1,25 @@
+import ImageIO
 import UIKit
 
 /// Loads the files a note's embedded pictures name, off the main thread, and caches the images by
-/// their URL. The editor asks the cache for each picture after styling and draws what is ready,
-/// refreshing when a load lands. A remote picture is never fetched: its entry is broken at once,
-/// and the caption draws alone.
+/// their URL and width. A picture is decoded at the size it draws (ImageIO thumbnail, no larger than the
+/// column in pixels), so a large photo costs its display size, not its full decode, and the decode never
+/// happens during the first draw on the main thread. The editor asks the cache for each picture after styling
+/// and draws what is ready, refreshing when a load lands. A remote picture is never fetched: its entry is
+/// broken at once, and the caption draws alone.
 final class ImageCache {
-    /// What to load: the resolved file URL of one `![alt](src)` run.
-    struct Request: Equatable {
+    /// What to load: the resolved file URL of one `![alt](src)` run, and the longest side in pixels it is
+    /// decoded to. The default keeps the picture at its natural size.
+    struct Request: Hashable {
         var url: URL
+        var maxPixel: Int = Int.max
+    }
+
+    /// A decoded picture: the image to draw, and its natural pixel size (the size the layout fits to the column,
+    /// which is the file's size, not the thumbnail's).
+    struct Loaded {
+        let image: UIImage
+        let pixels: CGSize
     }
 
     /// The state of one picture: loading, ready with its image and pixel size, or broken (missing
@@ -29,8 +41,8 @@ final class ImageCache {
     /// The most pictures kept.
     static let capacity = 64
 
-    /// Loads `url` from the disk. A test replaces this to avoid the disk.
-    var load: (URL) -> UIImage? = { UIImage(contentsOfFile: $0.path) }
+    /// Decodes the picture a request names. A test replaces this to avoid the disk. Runs off the main thread.
+    var load: (Request) -> Loaded? = { ImageCache.decode($0) }
 
     /// Called on the main thread when a load lands or fails, so the editor redraws its pictures.
     /// Multicast: the editor and its tests observe.
@@ -53,25 +65,25 @@ final class ImageCache {
     }
 
     private let lock = NSLock()
-    private var entries: [URL: Entry] = [:]
-    /// URLs in the order they loaded, oldest first; over capacity the oldest goes.
-    private var order: [URL] = []
+    private var entries: [Request: Entry] = [:]
+    /// Requests in the order they loaded, oldest first; over capacity the oldest goes.
+    private var order: [Request] = []
     private let queue = DispatchQueue(label: "inkuno.images", qos: .userInitiated)
 
     /// The entry for `request`, kicking off its load when it is missing. Always returns at once; a
     /// load that lands calls `onChange` on the main thread.
     func entry(for request: Request) -> Entry {
         lock.lock()
-        if let entry = entries[request.url] {
+        if let entry = entries[request] {
             lock.unlock()
             return entry
         }
-        entries[request.url] = .loading
+        entries[request] = .loading
         lock.unlock()
         queue.async { [weak self] in
-            let image = self?.load(request.url)
+            let loaded = self?.load(request)
             DispatchQueue.main.async { [weak self] in
-                self?.store(url: request.url, image: image)
+                self?.store(request: request, loaded: loaded)
             }
         }
         return .loading
@@ -85,23 +97,49 @@ final class ImageCache {
         lock.unlock()
     }
 
-    private func store(url: URL, image: UIImage?) {
+    private func store(request: Request, loaded: Loaded?) {
         lock.lock()
-        if let image {
-            let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-            entries[url] = .ready(image: image, pixels: pixels)
-            order.removeAll { $0 == url }
-            order.append(url)
+        if let loaded {
+            entries[request] = .ready(image: loaded.image, pixels: loaded.pixels)
+            order.removeAll { $0 == request }
+            order.append(request)
             while order.count > Self.capacity {
                 entries.removeValue(forKey: order.removeFirst())
             }
         } else {
-            entries[url] = .broken
+            entries[request] = .broken
         }
         let handlers = Array(changeHandlers.values)
         lock.unlock()
         for handler in handlers {
             handler()
         }
+    }
+
+    /// Decodes the file of `request` as a thumbnail no larger than `request.maxPixel` on its longest side, never
+    /// upscaled. The EXIF orientation is applied, and the natural size reports the picture as it is turned. Nil
+    /// when the file is missing or is not an image. Blocking: call it off the main thread.
+    static func decode(_ request: Request) -> Loaded? {
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(request.url as CFURL, sourceOptions as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions as CFDictionary) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0
+        else { return nil }
+        // Orientations 5 to 8 turn the picture a quarter turn, so its displayed sides are the file's swapped.
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let turned = (5...8).contains(orientation)
+        let pixels = turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        let longest = max(width, height)
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, min(longest, request.maxPixel)),
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
+            return nil
+        }
+        return Loaded(image: UIImage(cgImage: thumbnail), pixels: pixels)
     }
 }

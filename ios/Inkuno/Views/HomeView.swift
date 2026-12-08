@@ -71,10 +71,12 @@ struct HomeView: View {
             }
         }
         .onAppear(perform: reloadRecall)
-        // A note left blank is dropped on leave, and a pushed note changes the count while it is
-        // open: the tiles recount on every navigation, not just on first appear. The vault posts
-        // after a drop too, so a recount that ran before the leave's discard runs again after it.
-        .onChange(of: path) { _, _ in reloadRecall() }
+        // A note left blank is dropped on leave, so the tiles recount when the stack pops back to Home. The vault
+        // posts after a drop too, so a recount that ran before the leave's discard runs again after it. A push
+        // does not recount: it runs while the note's transition plays, and the vault scan is synchronous.
+        .onChange(of: path.count) { old, new in
+            if new < old { reloadRecall() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in reloadRecall() }
         .alert("Inkuno", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
