@@ -112,6 +112,19 @@ struct FigureLayout: Equatable {
     static let estimatedBlockHeight: CGFloat = 140
     /// Inline math never grows past this share of the line height.
     static let maxInlineShare: CGFloat = 1.6
+    /// The pixels a formula's PNG has per point of its natural size. `render_math` draws the SVG at three times
+    /// its size, and `inkuno-figures`' `sharpen` doubles the SVG first, so the PNG is six pixels to the point
+    /// (measured with the engine: 6.00 for every formula and size; the figure's own point size is what the desktop
+    /// draws). Dividing by anything else makes a formula's box and its drawing too large.
+    static let mathPixelsPerPoint: CGFloat = 6
+    /// The pixels per point of a diagram's probe: `render_mermaid` at width 0 draws it at twice its natural size.
+    static let mermaidProbePixelsPerPoint: CGFloat = 2
+
+    /// A rendered image's size in points, from its pixel size and the pixels per point it was drawn at. Pure.
+    static func naturalPoints(pixels: CGSize, pixelsPerPoint: CGFloat) -> CGSize {
+        guard pixelsPerPoint > 0 else { return .zero }
+        return CGSize(width: pixels.width / pixelsPerPoint, height: pixels.height / pixelsPerPoint)
+    }
 
     /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing renders).
     /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour.
@@ -150,10 +163,10 @@ struct FigureLayout: Equatable {
                     continue
                 }
                 let lineHeight = bodySize * MarkdownStyler.lineHeightMultiple
-                // The core renders math at three times the size: a third of its pixels is the display size.
                 let height: CGFloat
                 if case .ready(_, let pixels) = entry, pixels.height > 0 {
-                    height = min(pixels.height / 3, maxInlineShare * lineHeight)
+                    height = min(naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint).height,
+                                 maxInlineShare * lineHeight)
                 } else {
                     height = min(lineHeight, maxInlineShare * lineHeight)
                 }
@@ -182,8 +195,8 @@ struct FigureLayout: Equatable {
         return live ? captionHeight : 0
     }
 
-    /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0, twice
-    /// the SVG's natural size) gives the natural size; the final render targets the display width.
+    /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0) gives the
+    /// natural size, in the pixels per point its kind draws at; the final render targets the display width.
     static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
                           ink: FigureCache.Ink, bodySize: CGFloat,
                           lookup: (FigureCache.Request) -> FigureCache.Entry)
@@ -200,9 +213,8 @@ struct FigureLayout: Equatable {
             }
             return (CGSize(width: columnWidth, height: estimatedBlockHeight), probed, probe)
         }
-        // The probe renders at twice the SVG's natural size: half its pixels are the natural size in units,
-        // and a unit draws as a point.
-        let natural = CGSize(width: pixels.width / 2, height: pixels.height / 2)
+        let probeRate = figure.kind == .mathDisplay ? mathPixelsPerPoint : mermaidProbePixelsPerPoint
+        let natural = naturalPoints(pixels: pixels, pixelsPerPoint: probeRate)
         let size = displaySize(natural: natural, columnWidth: columnWidth)
         let request = FigureCache.Request(
             kind: figure.kind, source: figure.source, dark: dark,
