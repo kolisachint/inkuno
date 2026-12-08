@@ -48,3 +48,39 @@ fn the_gutter_numbers_the_file_lines_and_a_setting_hides_them(cx: &mut TestAppCo
     assert!(numbers(cx).is_empty());
     assert!(shell.read_with(cx, |s, _| s.theme.numbered));
 }
+
+#[gpui::test]
+fn a_folded_block_numbers_its_first_line_only(cx: &mut TestAppContext) {
+    // A formula and a diagram off the caret are drawn alone: their source lines are zero-height rows at one y. Only
+    // the first line of each carries the number, at the top of the figure, and no two numbers share a y.
+    let (root, shell, cx, _config) = start(cx, "line-numbers-folded");
+    let text = "# Title\n\nA paragraph.\n\n$$\nx^2 + y^2 = z^2\n$$\n\n```mermaid\nflowchart LR\n  a --> b\n```\n\nEnd.\n";
+    fs::write(root.join("Note.md"), text).unwrap();
+    shell.update(cx, |s, cx| {
+        s.rescan(&root, cx);
+        s.open_note(&root.join("Note.md"), cx);
+    });
+    cx.run_until_parked();
+    let places = shell.read_with(cx, |s, cx| s.panes[0].editor.read(cx).file_line_places());
+    let numbers: Vec<usize> = places.iter().map(|(n, _)| *n).collect();
+    // The formula's first line (5) and the diagram's (9) are numbered; their other lines (6, 7, 10, 11, 12) are not.
+    for hidden in [6, 7, 10, 11, 12] {
+        assert!(
+            !numbers.contains(&hidden),
+            "line {hidden} is numbered: {numbers:?}"
+        );
+    }
+    for shown in [1, 3, 5, 9, 14] {
+        assert_eq!(
+            numbers.iter().filter(|n| **n == shown).count(),
+            1,
+            "{numbers:?}"
+        );
+    }
+    // Two numbers drawn at one y would sit on top of each other.
+    for (i, (n, y)) in places.iter().enumerate() {
+        for (m, z) in &places[i + 1..] {
+            assert!(y != z, "lines {n} and {m} are drawn at the same y {y}");
+        }
+    }
+}
