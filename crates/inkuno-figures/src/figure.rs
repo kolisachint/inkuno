@@ -4,10 +4,11 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use latex_rust::{
-    Color, Dim, MathFont, MathStyle, SvgOptions, latex_to_svg, layout_with_em_size_pt,
-    parse as parse_latex,
+    Color, Dim, MathStyle, SvgOptions, latex_to_svg, layout_with_em_size_pt, parse as parse_latex,
 };
 use mermaid_rs_renderer::{RenderOptions, Theme, render_with_options};
+
+use crate::math::math_face;
 
 /// Theme colours, as `#rrggbb`, and text font.
 #[derive(Clone, Hash, PartialEq)]
@@ -120,7 +121,7 @@ pub fn latex(source: &str, display: bool, rgb: [u8; 3], size: f32) -> Option<Fig
             color: Color::rgb(rgb[0], rgb[1], rgb[2]),
             display,
         };
-        latex_to_svg(source, &MathFont::stix_two_math().ok()?, &options).ok()
+        latex_to_svg(source, math_face()?, &options).ok()
     })
     .ok()??;
     let (w, h) = dims(&svg)?;
@@ -145,14 +146,14 @@ pub fn latex_baseline(source: &str, display: bool, size: f32) -> Option<f32> {
     let pt = size * 0.75;
     let room = pt * FORMULA_ROOM;
     let (height, depth) = catch_unwind(|| {
-        let font = MathFont::stix_two_math().ok()?;
+        let font = math_face()?;
         let style = if display {
             MathStyle::Display
         } else {
             MathStyle::Text
         };
         let em = Dim::parse(&format!("{pt:.2}"));
-        let tree = layout_with_em_size_pt(&parse_latex(source).ok()?, &font, style, &em).ok()?;
+        let tree = layout_with_em_size_pt(&parse_latex(source).ok()?, font, style, &em).ok()?;
         let dim = |d: Dim| d.to_svg_string().parse::<f32>().ok();
         Some((dim(&tree.height * &em)?, dim(&tree.depth * &em)?))
     })

@@ -11,6 +11,7 @@ use crate::ui::components::{
     segmented::{segment, segmented as seg_track},
     switch::switch as sw,
 };
+use crate::ui::figure::STIX_TWO_MATH;
 use crate::ui::theme::Page;
 use crate::views::field::{Field, FieldEvent};
 use gpui::{FontWeight, MouseButton, Stateful};
@@ -605,6 +606,17 @@ impl Shell {
             ),
             cx,
         );
+        let math_font = button(
+            t,
+            "math",
+            named(&p.math, STIX_TWO_MATH),
+            Box::new(
+                |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+                    this.choose_setting(Setting::Math, window, cx)
+                },
+            ),
+            cx,
+        );
         let bar = p.bar != "off";
         let bar = switch(
             t,
@@ -685,6 +697,15 @@ impl Shell {
                             "Blocs de code et code en ligne",
                         ),
                         mono_font,
+                    ),
+                    card_row(
+                        t,
+                        tr("Math font", "Police des formules"),
+                        tr(
+                            "LaTeX formulas, inline and display",
+                            "Formules LaTeX, en ligne et en bloc",
+                        ),
+                        math_font,
                     ),
                     card_row(
                         t,

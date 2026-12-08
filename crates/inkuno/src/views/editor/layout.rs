@@ -1546,6 +1546,8 @@ impl Editor {
             format!("#{r:02x}{g:02x}{b:02x}")
         };
         let look = figure::look_of(&t);
+        // The formulas' face is part of a figure's key: a new choice draws them again.
+        let math = figure::math_font();
         // A figure's key, and the key of its source alone.
         let key = |kind: u8, source: &str| {
             let (mut hasher, mut family) = (Fast::default(), Fast::default());
@@ -1557,6 +1559,7 @@ impl Editor {
                 &look.text,
                 &look.line,
                 &look.font,
+                &math,
                 t.size.to_bits(),
             )
                 .hash(&mut hasher);
