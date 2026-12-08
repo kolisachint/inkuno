@@ -27,28 +27,7 @@ xcodebuild -project Inkuno.xcodeproj -scheme Inkuno -derivedDataPath DerivedData
 export_dir="$(mktemp -d)"
 xcrun xcresulttool export attachments --path "$bundle" --output-path "$export_dir" >/dev/null
 
-python3 - "$export_dir" "$out_dir" <<'PY'
-import json, os, re, shutil, sys
-
-src, dst = sys.argv[1], sys.argv[2]
-os.makedirs(dst, exist_ok=True)
-with open(os.path.join(src, "manifest.json")) as handle:
-    manifest = json.load(handle)
-
-count = 0
-for test in manifest:
-    for attachment in test.get("attachments", []):
-        exported = attachment.get("exportedFileName")
-        suggested = attachment.get("suggestedHumanReadableName", "")
-        if not exported or not suggested:
-            continue
-        # Xcode adds "_<n>_<UUID>" before the extension: drop it so the names are the ones the walk gave.
-        name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.[A-Za-z]+$)", "", suggested)
-        shutil.copyfile(os.path.join(src, exported), os.path.join(dst, name))
-        count += 1
-        print(name)
-print(f"{count} screenshots in {dst}")
-PY
+python3 "$ios_dir/../scripts/copy-ui-screenshots.py" "$export_dir" "$out_dir"
 
 rm -rf "$export_dir"
 exit "$status"

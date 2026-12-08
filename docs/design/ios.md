@@ -34,7 +34,7 @@ at "Open items" below.
 | Scratch | As on the desktop: scratch notes live outside the vault, in the app's Application Support/Scratch. |
 | CI | `ci-ios.yml` (build + test) and `release-ios.yml` (packaging). |
 | Rust crate | `crates/inkuno-ffi` (lib name `inkuno_ffi`), UniFFI wrapper over the editor slice of `inkuno-logic`. Swift module of the generated bindings: `InkunoCore`. |
-| Build script | `scripts/build-ios-core.sh [debug\|release]` builds both iOS targets, generates Swift bindings into `ios/Generated/` and the framework `ios/Frameworks/InkunoCore.xcframework` (both gitignored). |
+| Build script | `scripts/build-ios-core.sh [debug\|release] [--device-only\|--sim-only]` builds both iOS targets (one slice with the flag: CI uses `--sim-only`, the signed release `--device-only`), generates Swift bindings into `ios/Generated/` and the framework `ios/Frameworks/InkunoCore.xcframework` (both gitignored). |
 | Xcode targets | App target + scheme `Inkuno` (sources in `ios/Inkuno/`), unit test target `InkunoTests` (tests in `ios/InkunoTests/`). |
 
 ## v1 scope
