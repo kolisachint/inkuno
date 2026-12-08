@@ -27,12 +27,18 @@ static FAMILIES: std::sync::LazyLock<std::sync::Mutex<(String, String, String)>>
 /// measured widths, so the next render rebuilds them with these fonts, even after earlier renders.
 pub fn register_fonts(fonts: &[&[u8]], sans: &str, serif: &str, mono: &str) {
     // The database lock is held across the update, so no render builds from half the new state.
-    let mut db = DB.write().unwrap_or_else(|e| e.into_inner());
-    *EXTRA_FONTS.lock().unwrap_or_else(|e| e.into_inner()) =
-        fonts.iter().map(|f| f.to_vec()).collect();
-    *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) = (sans.into(), serif.into(), mono.into());
-    WIDTHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    *db = None;
+    {
+        let mut db = DB.write().unwrap_or_else(|e| e.into_inner());
+        *EXTRA_FONTS.lock().unwrap_or_else(|e| e.into_inner()) =
+            fonts.iter().map(|f| f.to_vec()).collect();
+        *FAMILIES.lock().unwrap_or_else(|e| e.into_inner()) =
+            (sans.into(), serif.into(), mono.into());
+        WIDTHS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        *db = None;
+    }
+    // After the database lock is released: the math caches are taken while a database is read
+    // (`math::face_of` holds its lock and then calls `fonts`), so the order must not invert here.
+    crate::math::forget_font_dependent_state();
 }
 
 /// The built font database: none until the first render, dropped by `register_fonts`.
