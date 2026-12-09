@@ -9,6 +9,8 @@ struct InkunoApp: App {
         // Before any render: the core builds its font database once, and the simulator has no
         // readable system fonts, so diagrams would render blank labels without the bundled faces.
         FigureFonts.registerOnce()
+        // The math face the Settings chose (or the core's default), before the first note is drawn.
+        FontSettings.applyMath()
     }
 
     var body: some Scene {

@@ -30,11 +30,11 @@ at "Open items" below.
 | New dependency | UniFFI approved (no issue needed). |
 | App identity | Bundle id `com.inkuno.Inkuno`, iOS 17.0 minimum, iPhone only. |
 | First builds | Development builds on the owner's own iPhone (TestFlight later). Simulator builds unsigned. The owner's team is a free Personal Team: device builds expire after 7 days, and the ad-hoc IPA needs a paid Distribution cert — not available yet. |
-| Fonts | System fonts in v1 (Inter and JetBrains Mono are not bundled). |
+| Fonts | Bundled Inter (text), JetBrains Mono (code) and STIX Two Math (LaTeX math, inside the Rust core); all three are the defaults and each role is changeable in Settings (text: Hiragino Sans, System SF; code: PlemolJP Console NF when installed, System Mono; math: the core's list). Decided 2026-12-08, replacing the 2026-11-24 system-fonts row. |
 | Scratch | As on the desktop: scratch notes live outside the vault, in the app's Application Support/Scratch. |
-| CI | `ci-ios.yml` (build + test) and `release-ios.yml` (packaging). |
+| CI | the `apple` job in `ci.yml` (build + test) and `release-ios.yml` (packaging). |
 | Rust crate | `crates/inkuno-ffi` (lib name `inkuno_ffi`), UniFFI wrapper over the editor slice of `inkuno-logic`. Swift module of the generated bindings: `InkunoCore`. |
-| Build script | `scripts/build-ios-core.sh [debug\|release]` builds both iOS targets, generates Swift bindings into `ios/Generated/` and the framework `ios/Frameworks/InkunoCore.xcframework` (both gitignored). |
+| Build script | `scripts/build-ios-core.sh [debug\|release] [--device-only\|--sim-only]` builds both iOS targets (one slice with the flag: CI uses `--sim-only`, the signed release `--device-only`), generates Swift bindings into `ios/Generated/` and the framework `ios/Frameworks/InkunoCore.xcframework` (both gitignored). |
 | Xcode targets | App target + scheme `Inkuno` (sources in `ios/Inkuno/`), unit test target `InkunoTests` (tests in `ios/InkunoTests/`). |
 
 ## v1 scope
@@ -79,7 +79,7 @@ rendering (shown as code), Focus mode, tar.gz backup, the other 15 themes, the A
 - The app: vault picker with bookmark and coordinated IO, home, tree, Scratch, Today, the TextKit 2
   live editor with accessory bar and slash sheet, palette with `>` commands, the panel sheet,
   pending review, block menu with comments, Trash, Settings, icon and launch screen.
-- `ci-ios.yml` runs the core tests and the simulator tests on GitHub (green on PR #23).
+- The `apple` job in `ci.yml` runs the core tests and the simulator tests on GitHub (green on PR #23).
 - Local device install: `scripts/ios-device.sh` (needs `ios/Local.xcconfig` with `DEVELOPMENT_TEAM`).
 
 ## Open items

@@ -2,7 +2,10 @@
 //! `inkuno-figures` (gpui-free, shared with the iPhone core); this module re-exports it and adds
 //! the look of a desktop theme.
 
-pub use inkuno_figures::{FORMULA_ROOM, Figure, Look, latex, mermaid, png, sharpen};
+pub use inkuno_figures::{
+    FORMULA_ROOM, Figure, Look, STIX_TWO_MATH, latex, math_font, math_font_names, mermaid, png,
+    sharpen,
+};
 
 /// The look of a desktop theme: its colours as `#rrggbb`, and the text face in use.
 pub fn look_of(t: &crate::theme::Theme) -> Look {

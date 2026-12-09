@@ -48,6 +48,10 @@ targets:
         buildPhase: resources
       - path: ../crates/inkuno-ui/assets/fonts/Inter-BoldItalic.otf
         buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-MediumItalic.otf
+        buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/Inter-SemiBoldItalic.otf
+        buildPhase: resources
       - path: "../crates/inkuno-ui/assets/fonts/JetBrainsMono[wght].ttf"
         buildPhase: resources
       - path: ../crates/inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf
@@ -71,6 +75,8 @@ targets:
           - Inter-Bold.otf
           - Inter-Italic.otf
           - Inter-BoldItalic.otf
+          - Inter-MediumItalic.otf
+          - Inter-SemiBoldItalic.otf
           - JetBrainsMono[wght].ttf
           - JetBrainsMono-Bold.ttf
           - JetBrainsMono-Italic[wght].ttf

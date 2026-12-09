@@ -45,6 +45,9 @@ final class MarkdownEditorController: NSObject {
     private var previousImageLines: Set<Int> = []
     /// Observes the picture loads landing.
     private var imageObserver: UUID?
+    /// Observes `FontSettings.didChange` (a face changed in Settings). Removed in `deinit`.
+    /// `nonisolated(unsafe)`: `deinit` is not main-actor isolated and must remove it; only `init` writes it.
+    nonisolated(unsafe) private var fontObserver: NSObjectProtocol?
     /// The folder the note is in: relative picture paths resolve against it.
     var noteDirectory: URL?
     /// The vault root: picture paths with a leading `/` resolve against it.
@@ -122,6 +125,25 @@ final class MarkdownEditorController: NSObject {
     init(provider: MarkdownLayoutProvider = CoreMarkdownProvider()) {
         self.provider = provider
         super.init()
+        fontObserver = NotificationCenter.default.addObserver(
+            forName: FontSettings.didChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            // The queue is .main, so this runs on the main actor the class is isolated to.
+            MainActor.assumeIsolated { self?.fontsDidChange() }
+        }
+    }
+
+    deinit {
+        if let fontObserver {
+            NotificationCenter.default.removeObserver(fontObserver)
+        }
+    }
+
+    /// A text, code or math face changed in Settings. The math figures are cached as images drawn with the old
+    /// math family, so they are dropped and render again; then the whole note restyles with the new faces.
+    private func fontsDidChange() {
+        figureCache.reset()
+        restyleAll()
     }
 
     private func makeTextView() -> EditorTextView {
@@ -149,8 +171,7 @@ final class MarkdownEditorController: NSObject {
             self?.restyleAll()
         }
         view.onLayout = { [weak self] in
-            self?.syncFigureViews()
-            self?.syncImageViews()
+            self?.textViewDidLayout()
         }
         figureObserver = figureCache.observeChanges { [weak self] in self?.figuresDidRender() }
         imageObserver = imageCache.observeChanges { [weak self] in self?.imagesDidRender() }
@@ -274,9 +295,29 @@ final class MarkdownEditorController: NSObject {
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
     }
 
+    /// The text column width the figures and pictures were last styled for. A change (rotation, a split view,
+    /// the first layout) re-fits them, and the room they reserve, so the styling is redone.
+    private var styledColumnWidth: CGFloat = 0
+
+    /// The text view laid out: the views follow the text. A column that changed width since the last styling
+    /// restyles first (the fitted sizes and the reserved room depend on the width); the restyle runs after the
+    /// layout pass, never inside it.
+    private func textViewDidLayout() {
+        let width = textView.textContainer.size.width
+        if width != styledColumnWidth, width > 0 {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.textView.textContainer.size.width != self.styledColumnWidth else { return }
+                self.restyleAll()
+            }
+        }
+        syncFigureViews()
+        syncImageViews()
+    }
+
     /// Styles `lines` with the caret as last recorded. Undo registration is off while styling, so a
     /// style change never becomes an undo step.
     private func style(_ lines: [Int]) {
+        styledColumnWidth = textView.textContainer.size.width
         refreshFigureLayout()
         refreshImageLayout()
         // A figure's lines always restyle with the touched ones: hidden when the caret leaves, shown again when it
@@ -350,15 +391,16 @@ final class MarkdownEditorController: NSObject {
 
     /// A render landed or failed: rebuild the layout, restyle the figures, and reposition their views.
     private func figuresDidRender() {
-        guard textView.window != nil else { return }
-        let before = figureLayout
-        refreshFigureLayout()
-        guard figureLayout != before else {
-            syncFigureViews()
-            return
-        }
-        restyleAll()
-        syncFigureViews()
+        restyleMedia()
+    }
+
+    /// A figure or picture landed: one styling pass over the figure and picture lines only (`style` adds them, and
+    /// rebuilds both layouts). A whole-note restyle per landing made opening a note with N figures cost N full passes.
+    /// Not during composition: the storage then holds the input method's marked text, which the layouts do not.
+    private func restyleMedia() {
+        guard textView.window != nil, textView.markedTextRange == nil else { return }
+        style([])
+        syncImageViews()
     }
 
     /// Creates, configures and positions the figure views: under their block, over their inline run. Views of
@@ -420,25 +462,30 @@ final class MarkdownEditorController: NSObject {
         )
         let caret = layouts.lineIndex(containing: styledCaret)
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
+        // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
+        // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
+        // would drop the picture until its new decode lands). Before the first layout the column is zero wide, so the
+        // screen bounds it (an upper bound).
+        let traits = textView.traitCollection
+        let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
+        let column = textView.textContainer.size.width > 0 ? textView.textContainer.size.width : UIScreen.main.bounds.width
+        var limit = 256
+        while CGFloat(limit) < column * scale {
+            limit *= 2
+        }
         imageLayout = ImageLayout.build(
             images: images, liveLine: showMarkers ? caret : nil,
             columnWidth: textView.textContainer.size.width,
             noteDirectory: folder, vaultRoot: vaultRoot,
-            lookup: { [weak self] in self?.imageCache.entry(for: $0) ?? .loading }
+            lookup: { [weak self] request in
+                self?.imageCache.entry(for: ImageCache.Request(url: request.url, maxPixel: limit)) ?? .loading
+            }
         )
     }
 
     /// A load landed or failed: rebuild the layout, restyle the pictures, and reposition their views.
     private func imagesDidRender() {
-        guard textView.window != nil else { return }
-        let before = imageLayout
-        refreshImageLayout()
-        guard imageLayout != before else {
-            syncImageViews()
-            return
-        }
-        restyleAll()
-        syncImageViews()
+        restyleMedia()
     }
 
     /// Creates, configures and positions the picture views: below their line, stacked in text order.
@@ -448,7 +495,9 @@ final class MarkdownEditorController: NSObject {
         let columnWidth = textView.textContainer.size.width
         guard columnWidth > 0 else { return }
         var seen: Set<Int> = []
-        var tops: [Int: CGFloat] = [:]
+        // Each line's pictures stack from the line's bottom, in text order; `stacked` is the room the pictures
+        // before it on the line reserve (loading ones included, as they hold their room while they load).
+        var stacked: [Int: CGFloat] = [:]
         for placed in imageLayout.placed {
             let key = placed.image.range.location
             seen.insert(key)
@@ -459,17 +508,14 @@ final class MarkdownEditorController: NSObject {
             case .loading: drawable = false
             }
             let line = layouts[placed.image.line]
-            let lineRange = NSRange(location: line.startUTF16, length: max(0, line.lenUTF16))
-            guard drawable, let rect = segmentFrame(for: lineRange) else {
+            let offset = stacked[placed.image.line, default: 0]
+            stacked[placed.image.line] = offset + placed.room
+            guard drawable, let bottom = lineBottom(of: line) else {
                 imageViews[key]?.removeFromSuperview()
                 imageViews.removeValue(forKey: key)
                 continue
             }
-            // The line's segment runs through its paragraph spacing, the room its pictures reserve:
-            // the first picture starts where that room does, not below it.
-            let reserved = imageLayout.spacing[placed.image.line] ?? 0
-            let top = tops[placed.image.line, default: rect.maxY - reserved]
-            tops[placed.image.line] = top + placed.room
+            let top = bottom + offset
             let view = imageViews[key] ?? {
                 let created = NoteImageView()
                 created.onTap = { [weak self] in self?.reveal(line: placed.image.line) }
@@ -498,7 +544,7 @@ final class MarkdownEditorController: NSObject {
             guard let segment = segmentFrame(for: placed.figure.range) else { return nil }
             let size = placed.displaySize
             let font = InkFont.ui(.text, size: scaledTextSize)
-            let lineHeight = scaledTextSize * MarkdownStyler.lineHeightMultiple
+            let lineHeight = MarkdownStyler.bodyLineHeight(size: scaledTextSize)
             let baseline = lineBaseline(at: placed.figure.range.location)
                 ?? segment.minY + (lineHeight + font.ascender + font.descender) / 2
             var below = size.height / 2 - font.xHeight / 2
@@ -507,11 +553,25 @@ final class MarkdownEditorController: NSObject {
             }
             return CGRect(x: segment.minX, y: baseline + below - size.height, width: size.width, height: size.height)
         }
-        let last = layouts[placed.figure.lines.upperBound]
-        let lineRange = NSRange(location: last.startUTF16, length: max(0, last.lenUTF16))
-        guard let rect = segmentFrame(for: lineRange) else { return nil }
+        // The room is the paragraph spacing after the block's last line: the figure starts where that line ends.
+        guard let bottom = lineBottom(of: layouts[placed.figure.lines.upperBound]) else { return nil }
         let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
-        return CGRect(x: inset.left, y: rect.maxY, width: columnWidth, height: height)
+        return CGRect(x: inset.left, y: bottom, width: columnWidth, height: height)
+    }
+
+    /// The bottom of a source line's text, in the text view's content space, without the paragraph spacing after
+    /// it: the room a figure or picture reserves starts exactly here. Read from the line's own fragment (its last
+    /// line fragment), not from a text segment, which may or may not run through the spacing. Nil while not laid out.
+    private func lineBottom(of line: LineLayout) -> CGFloat? {
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: line.startUTF16),
+              let end = content.location(start, offsetBy: max(1, line.lenUTF16)),
+              let range = NSTextRange(location: start, end: end) else { return nil }
+        manager.ensureLayout(for: range)
+        guard let fragment = manager.textLayoutFragment(for: start),
+              let last = fragment.textLineFragments.last else { return nil }
+        return textView.textContainerInset.top + fragment.layoutFragmentFrame.minY + last.typographicBounds.maxY
     }
 
     /// The text baseline of the line holding `location`, in the text view's space. Nil while it is not laid out.

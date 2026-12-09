@@ -5,7 +5,7 @@ Proven in the session that built it (24h → 30min target). Follow this literall
 ## 0. Preconditions (one-time, before the clock starts)
 
 - Warm caches: sccache + rust-cache in CI, shared target dir locally.
-- Tiered CI: fast tier (fmt, check, clippy, unit tests, ~4 min) gates the full matrix.
+- Tiered CI: fast tier (fmt, clippy, unit tests, ~4 min) gates the full matrix. The Apple job (one macOS runner) starts after it; label `skip-macos` on a PR skips the Apple job (see CONTRIBUTING.md for `macos` and `ios`).
 - `scripts/prune-agents.sh` runs on any disk-full stall.
 - This box is orchestrator + reviewer. CI (or a metal-capable machine) is the
   compiler. Never attempt full local builds; they cannot link without Xcode's
@@ -41,7 +41,7 @@ Proven in the session that built it (24h → 30min target). Follow this literall
   `rustfmt --check` output for `error`: format diffs print as `-`/`+` lines, so a
   grep-for-error check silently passes while CI fails. This exact mistake cost
   two CI round-trips.
-- Fast tier first (fmt → check → clippy → unit tests), full matrix only on green.
+- Fast tier first (fmt → clippy → unit tests), full matrix only on green.
 - Run `scripts/prune-agents.sh` between waves (dry-run default, `--apply` when
   free space is under the threshold) so disk never blocks the next crew.
 

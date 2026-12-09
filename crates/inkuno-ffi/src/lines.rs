@@ -23,6 +23,9 @@ pub enum LineKind {
     Table,
     /// A line of the front matter (`---` block at the top of the note).
     Meta,
+    /// The underline of a setext heading (`===` or `---` under a line of text): hidden off the caret,
+    /// like a marker. The text line above it is a `Heading`.
+    Setext,
 }
 
 impl From<Kind> for LineKind {
@@ -39,6 +42,7 @@ impl From<Kind> for LineKind {
             Kind::Rule => Self::Rule,
             Kind::Table => Self::Table,
             Kind::Meta => Self::Meta,
+            Kind::Setext => Self::Setext,
         }
     }
 }
@@ -211,6 +215,7 @@ pub fn classify_line(line: String, in_code: bool) -> LineInfo {
 pub fn document_layout(text: String) -> DocumentLayout {
     let blocks = md::blocks(&text);
     let meta = md::front_matter(&text);
+    let setext = md::setext_lines(&text);
     let mut lines = Vec::new();
     // The code block of each line, by its index in `blocks`.
     let mut in_block: Vec<Option<usize>> = Vec::new();
@@ -222,7 +227,7 @@ pub fn document_layout(text: String) -> DocumentLayout {
         let (kind, marker) = if at < meta {
             (Kind::Meta, 0)
         } else {
-            md::classify_in(line, open)
+            md::classify_marked(&setext, at, line, open)
         };
         let heading_level = match kind {
             Kind::Heading(level) => level,
@@ -251,7 +256,7 @@ pub fn document_layout(text: String) -> DocumentLayout {
             callout = None;
         }
         let hidden = match kind {
-            Kind::Heading(_) | Kind::Quote | Kind::Fence => 0..marker,
+            Kind::Heading(_) | Kind::Quote | Kind::Fence | Kind::Setext => 0..marker,
             Kind::Bullet | Kind::Task(_) => md::indent_len(line).min(marker)..marker,
             _ => 0..0,
         };
@@ -655,6 +660,48 @@ mod tests {
             ]
         );
         assert_eq!(document_layout(text.into()).lines[3].heading_level, 1);
+    }
+
+    #[test]
+    fn setext_text_is_a_heading_and_its_underline_is_hidden_markup() {
+        let text = "Setext level one\n================\n\nSetext level two\n----------------\n";
+        let layout = document_layout(text.into()).lines;
+        assert_eq!(
+            kinds(text),
+            [
+                LineKind::Heading { level: 1 },
+                LineKind::Setext,
+                LineKind::Para,
+                LineKind::Heading { level: 2 },
+                LineKind::Setext,
+                LineKind::Para,
+            ]
+        );
+        assert_eq!(layout[0].heading_level, 1);
+        assert_eq!(layout[0].marker_len_utf16, 0);
+        // The underline's whole text is its marker, hidden off the caret.
+        assert_eq!(layout[1].hidden_marker_start_utf16, 0);
+        assert_eq!(layout[1].hidden_marker_len_utf16, 16);
+        assert_eq!(layout[4].heading_level, 0);
+        assert_eq!(layout[4].hidden_marker_len_utf16, 16);
+        // The outline lists the same two headings.
+        let titles: Vec<(u8, String)> = headings(text.into())
+            .into_iter()
+            .map(|h| (h.level, h.title))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                (1, "Setext level one".to_string()),
+                (2, "Setext level two".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn setext_kind_maps_to_its_line_kind() {
+        assert_eq!(LineKind::from(Kind::Setext), LineKind::Setext);
+        assert_eq!(classify_line("===".into(), false).kind, LineKind::Para);
     }
 
     #[test]

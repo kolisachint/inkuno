@@ -65,11 +65,13 @@ pub enum Source {
 /// Em size of a formula in the viewer, in pixels: sharp when zoomed in.
 const FORMULA: f32 = 24.;
 
-/// What to read, in the theme's colors.
+/// What to read, in the theme's colors. The formulas' face is part of it too: a new choice of
+/// math font draws the figure again.
 #[derive(Clone, Hash, PartialEq)]
 struct Load {
     source: Source,
     look: figure::Look,
+    math: String,
 }
 
 impl Asset for Load {
@@ -314,6 +316,7 @@ impl Viewer {
         let load = Load {
             source: self.source.clone(),
             look: figure::look_of(&self.theme),
+            math: figure::math_font(),
         };
         // One read at a time: the one for a theme already left finishes before the next starts.
         if let Some(running) = self.waiting.clone().filter(|running| *running != load) {

@@ -214,5 +214,18 @@ final class EditorControllerTests: XCTestCase {
         controller.toggleHeading()
         XCTAssertEqual(view.textStorage.string, "one\ntwo")
     }
+
+    func testFontChangeRestylesTheNoteWithoutChangingItsText() {
+        let text = "# Title\n\nBody with $x^2$ and a line"
+        controller.update(text: text)
+
+        NotificationCenter.default.post(name: FontSettings.didChange, object: nil)
+        // The observer is delivered on the main queue: a block queued after the post runs once it has.
+        let done = expectation(description: "the font change is handled")
+        DispatchQueue.main.async { done.fulfill() }
+        wait(for: [done], timeout: 2)
+
+        XCTAssertEqual(view.textStorage.string, text)
+    }
 }
 

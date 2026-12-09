@@ -18,15 +18,17 @@ pub static FAMILIES: OnceLock<Vec<&'static str>> = OnceLock::new();
 const BUNDLED_TEXT: &str = "Inter";
 const BUNDLED_CODE: &str = "JetBrains Mono";
 
-/// The text face's chain, first installed wins: Hiragino Sans (macOS, proprietary, so never
-/// bundled), then the bundled Inter, then the system UI font. Inter is always registered, so
-/// `.SystemUIFont` is in practice never reached; it stays in the chain as the stated order.
-const TEXT_CHAIN: [&str; 3] = ["Hiragino Sans", BUNDLED_TEXT, ".SystemUIFont"];
+/// The text face's chain, first installed wins: the bundled Inter, then the system UI font. Inter
+/// is always registered, so `.SystemUIFont` is in practice never reached; it stays in the chain as
+/// the stated order. Hiragino Sans is not in the chain: it is chosen in the settings when installed.
+const TEXT_CHAIN: [&str; 2] = [BUNDLED_TEXT, ".SystemUIFont"];
 
-/// The code face's chain, first installed wins: PlemolJP Console NF (large, so never bundled),
-/// then the bundled JetBrains Mono. gpui has no name for the system monospace face to ask for,
-/// so the bundled face is the last resort, as before.
-const CODE_CHAIN: [&str; 2] = ["PlemolJP Console NF", BUNDLED_CODE];
+/// The code face's chain: the bundled JetBrains Mono, always registered. PlemolJP Console NF is not
+/// in the chain: it is chosen in the settings when installed (see `mono_draws_cjk`).
+const CODE_CHAIN: [&str; 1] = [BUNDLED_CODE];
+
+/// The Japanese monospace face that draws CJK characters itself, so code keeps it for them.
+const PLEMOL_CONSOLE: &str = "PlemolJP Console NF";
 
 /// Fonts (text, code) in use: the chosen ones, otherwise the defaults.
 static FONTS: RwLock<(&str, &str)> = RwLock::new((BUNDLED_TEXT, BUNDLED_CODE));
@@ -62,16 +64,21 @@ pub fn mono() -> &'static str {
     FONTS.read().unwrap().1
 }
 
-/// The bundled fonts have no CJK glyphs, and gpui draws a box for them in an italic or monospace run (the
-/// regular and bold sans find a system font): such characters take the upright sans. An installed
-/// Hiragino Sans or PlemolJP does have them; the check does not look at the face in use, and
-/// the upright sans draws them with either.
-/// Whether the code face in use draws CJK itself (PlemolJP is a Japanese monospace): then code keeps
-/// its face for such characters, so their columns stay aligned, instead of taking the upright sans.
+/// Whether the code face in use draws CJK itself: only PlemolJP Console NF does (a Japanese
+/// monospace), so code keeps its face for such characters and their columns stay aligned.
 pub fn mono_draws_cjk() -> bool {
-    mono() == CODE_CHAIN[0]
+    draws_cjk(mono())
 }
 
+/// Whether the code face `face` draws CJK itself (see `mono_draws_cjk`).
+fn draws_cjk(face: &str) -> bool {
+    face == PLEMOL_CONSOLE
+}
+
+/// The bundled fonts have no CJK glyphs, and gpui draws a box for them in an italic or monospace run (the
+/// regular and bold sans find a system font): such characters take the upright sans. An installed
+/// Hiragino Sans or PlemolJP Console NF does have them; the check does not look at the face in use,
+/// and the upright sans draws them with either.
 pub fn needs_system_font(c: char) -> bool {
     matches!(c, '\u{2E80}'..='\u{FFEF}' | '\u{20000}'..='\u{3FFFF}')
 }
@@ -109,13 +116,15 @@ pub fn pick_font(
 }
 
 /// Puts the settings' fonts in use: the chosen one when installed, else the first installed face
-/// of `TEXT_CHAIN` or `CODE_CHAIN`, else the bundled one (`BUNDLED_TEXT`, `BUNDLED_CODE`).
+/// of `TEXT_CHAIN` or `CODE_CHAIN`, else the bundled one (`BUNDLED_TEXT`, `BUNDLED_CODE`). The
+/// formulas' face is handed to `inkuno_figures` the same way (STIX Two Math when none is chosen).
 pub fn apply_fonts(prefs: &Prefs) {
     let installed = FAMILIES.get().map_or(&[][..], Vec::as_slice);
     *FONTS.write().unwrap() = (
         pick_font(&prefs.font, installed, &TEXT_CHAIN, BUNDLED_TEXT),
         pick_font(&prefs.mono, installed, &CODE_CHAIN, BUNDLED_CODE),
     );
+    inkuno_figures::set_math_font(&prefs.math);
 }
 
 /// Icons embedded in the binary (1.2 px strokes on a 16 px grid).
@@ -588,7 +597,8 @@ pub fn logo(t: Theme) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUNDLED_CODE, BUNDLED_TEXT, CODE_CHAIN, FONT_FILES, TEXT_CHAIN, logo_nib_color, pick_font,
+        BUNDLED_CODE, BUNDLED_TEXT, CODE_CHAIN, FONT_FILES, TEXT_CHAIN, draws_cjk, logo_nib_color,
+        pick_font,
     };
     use crate::theme::Theme;
     use gpui::{Hsla, WindowAppearance, rgb};
@@ -596,6 +606,8 @@ mod tests {
 
     /// The pick order of the default chains: the chosen face when installed, then the chain in
     /// its order, then the bundled face (which is what a machine with none of the chain gets).
+    /// The bundled faces come first: Hiragino Sans and PlemolJP Console NF are picked only when
+    /// the settings name them.
     #[test]
     fn font_pick_order() {
         let text = |chosen: &str, installed: &[&'static str]| {
@@ -604,28 +616,43 @@ mod tests {
         let code = |chosen: &str, installed: &[&'static str]| {
             pick_font(chosen, installed, &CODE_CHAIN, BUNDLED_CODE)
         };
-        // Nothing from the chains installed: the bundled faces, never the first name of a chain.
+        // Nothing from the chains installed: the bundled faces.
         assert_eq!(text("", &[]), "Inter");
         assert_eq!(text("", &["Arial"]), "Inter");
         assert_eq!(code("", &["Arial"]), "JetBrains Mono");
-        // Hiragino Sans and PlemolJP first when installed, Inter and JetBrains Mono behind them.
-        assert_eq!(text("", &["Inter", "Hiragino Sans"]), "Hiragino Sans");
+        // Installed but not chosen: the bundled faces still win, Hiragino Sans and PlemolJP included.
+        assert_eq!(text("", &["Hiragino Sans", "Inter"]), "Inter");
         assert_eq!(
-            code("", &["JetBrains Mono", "PlemolJP Console NF"]),
-            "PlemolJP Console NF"
+            code("", &["PlemolJP Console NF", "JetBrains Mono"]),
+            "JetBrains Mono"
         );
-        assert_eq!(code("", &["JetBrains Mono"]), "JetBrains Mono");
+        assert_eq!(code("", &["PlemolJP Console NF"]), "JetBrains Mono");
         // The system UI font comes after Inter: it is picked only when Inter is missing.
         assert_eq!(text("", &[".SystemUIFont"]), ".SystemUIFont");
         assert_eq!(text("", &[".SystemUIFont", "Inter"]), "Inter");
         // An explicit choice wins when installed, and falls back to the chain when not.
         assert_eq!(text("Arial", &["Arial", "Hiragino Sans", "Inter"]), "Arial");
         assert_eq!(
-            text("Georgia", &["Hiragino Sans", "Inter"]),
+            text("Hiragino Sans", &["Hiragino Sans", "Inter"]),
             "Hiragino Sans"
         );
+        assert_eq!(text("Georgia", &["Hiragino Sans", "Inter"]), "Inter");
         assert_eq!(code("Menlo", &["Menlo", "PlemolJP Console NF"]), "Menlo");
+        assert_eq!(
+            code("PlemolJP Console NF", &["PlemolJP Console NF"]),
+            "PlemolJP Console NF"
+        );
+        assert_eq!(code("Menlo", &["JetBrains Mono"]), "JetBrains Mono");
         assert_eq!(code(".SystemUIFont", &["JetBrains Mono"]), "JetBrains Mono");
+    }
+
+    /// Only the PlemolJP face keeps CJK in code: the other code faces take the upright sans for it.
+    #[test]
+    fn only_plemol_draws_cjk_in_code() {
+        assert!(draws_cjk("PlemolJP Console NF"));
+        assert!(!draws_cjk(BUNDLED_CODE));
+        assert!(!draws_cjk("Menlo"));
+        assert!(CODE_CHAIN.iter().all(|f| !draws_cjk(f)));
     }
 
     /// The nib keeps its charcoal on a light theme and turns to the text colour on a dark one,

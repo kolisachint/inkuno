@@ -367,3 +367,42 @@ pub(super) fn language_picker(j: &Journey, cx: &mut gpui::VisualTestContext) {
     });
     cx.run_until_parked();
 }
+
+/// Setext headings: a line over `===` or `---` is a heading of level 1 or 2, its underline is markup, and a
+/// `---` after a blank line stays a rule. An underline typed under a line already on screen restyles that line.
+pub(super) fn setext(j: &Journey, cx: &mut gpui::VisualTestContext) {
+    let shell = &j.shell;
+    let note = "Setext level one\n================\n\nSetext level two\n----------------\n\n---\n";
+    j.load(cx, note, 0);
+    let rows = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).heading_rows());
+    let found: Vec<(usize, u8)> = rows.iter().map(|r| (r.0, r.1)).collect();
+    assert_eq!(
+        found,
+        [(0, 1), (note.find("Setext level two").unwrap(), 2)],
+        "{rows:?}"
+    );
+    // The last line is the rule after a blank line (the first `---\n` is the tail of an underline).
+    assert_eq!(
+        j.kind(cx, note.rfind("---\n").unwrap()),
+        Some(markdown::Kind::Rule)
+    );
+    // A plain line, then an underline typed under it: the line above takes the heading at once.
+    j.load(cx, "Plain line\n", 0);
+    assert!(
+        shell
+            .read_with(cx, |s, cx| s.pane().editor.read(cx).heading_rows())
+            .is_empty()
+    );
+    shell.update(cx, |s, cx| {
+        s.pane()
+            .editor
+            .update(cx, |e, cx| e.absorb(&[(11..11, "===".to_string())], cx))
+    });
+    cx.run_until_parked();
+    let rows = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).heading_rows());
+    assert_eq!(
+        rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(),
+        [(0, 1)],
+        "{rows:?}"
+    );
+}

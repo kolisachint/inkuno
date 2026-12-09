@@ -121,8 +121,10 @@ final class FigureView: UIView {
         if !scrollView.isHidden {
             // Tight (inline math) keeps no gap below either: the image fills its frame, so the
             // formula's baseline lands where the editor placed it, on the text's.
+            // The image takes exactly the height the layout reserved: the scroll indicator sits in the bottom gap
+            // (4 pt below the image, 2 pt high), so it never shrinks the image.
             let bottomGap = tight ? 0 : FigureLayout.gap
-            let imageHeight = max(0, bounds.height - top - bottomGap - (indicator.isHidden ? 0 : 6))
+            let imageHeight = max(0, bounds.height - top - bottomGap)
             scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
             scrollView.contentSize = CGSize(width: contentWidth, height: imageHeight)
             if contentWidth > scrollView.bounds.width + 1 {

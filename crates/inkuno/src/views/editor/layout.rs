@@ -1081,8 +1081,31 @@ impl Editor {
         let at = |pos: usize| rows.partition_point(|r| r.start <= pos).saturating_sub(1);
         let mut dirty: Vec<Range<usize>> = Vec::new();
         if self.dmg.is_some() {
-            let lo = rows.partition_point(|r| r.start + r.len < p);
-            let hi = rows.partition_point(|r| r.start <= q + 1);
+            let mut lo = rows.partition_point(|r| r.start + r.len < p);
+            let mut hi = rows.partition_point(|r| r.start <= q + 1);
+            // A setext heading is its text lines and the underline below them. An edit that touches an
+            // underline, or writes one, changes the run above it too: that run is laid again, up to the
+            // first row that is not text.
+            let run = |k: Kind| matches!(k, Kind::Para | Kind::Heading(_) | Kind::Setext);
+            let written = self.dmg.is_some_and(|d| {
+                let (a, z) = (d.prefix, len.saturating_sub(d.suffix).max(d.prefix));
+                self.content
+                    .get(a..z)
+                    .is_some_and(|t| t.split('\n').any(|l| md::setext_level(l).is_some()))
+            });
+            let touched = rows[lo.min(n)..hi.min(n)]
+                .iter()
+                .any(|r| r.kind == Kind::Setext)
+                || rows.get(hi).is_some_and(|r| r.kind == Kind::Setext)
+                || written;
+            if touched {
+                while lo > 0 && run(rows[lo - 1].kind) {
+                    lo -= 1;
+                }
+                while hi < n && run(rows[hi].kind) {
+                    hi += 1;
+                }
+            }
             // Two rows more: a blank line's room (`collapsed`) depends on the line before it, and the
             // block after it on that room.
             dirty.push(lo.min(n - 1)..(hi + 2).max(lo + 1).min(n));
@@ -1546,6 +1569,8 @@ impl Editor {
             format!("#{r:02x}{g:02x}{b:02x}")
         };
         let look = figure::look_of(&t);
+        // The formulas' face is part of a figure's key: a new choice draws them again.
+        let math = figure::math_font();
         // A figure's key, and the key of its source alone.
         let key = |kind: u8, source: &str| {
             let (mut hasher, mut family) = (Fast::default(), Fast::default());
@@ -1557,6 +1582,7 @@ impl Editor {
                 &look.text,
                 &look.line,
                 &look.font,
+                &math,
                 t.size.to_bits(),
             )
                 .hash(&mut hasher);
@@ -1654,6 +1680,8 @@ impl Editor {
         let mut nesting: Nesting;
         // Front matter: its lines are written faded, monospaced, without being interpreted.
         let meta = md::front_matter(&self.content);
+        // Setext headings: the text lines above an underline are headings, the underline is markup.
+        let setext = md::setext_lines(&self.content);
         // Color of a `[!TYPE]` callout: its tint tells its type.
         let tint_of = |label: &str| {
             if let Some(c) = t.alert(label) {
@@ -1803,7 +1831,7 @@ impl Editor {
                 let (mut kind, mut marker) = if offset < meta {
                     (Kind::Meta, 0)
                 } else {
-                    md::classify_in(line, in_code)
+                    md::classify_marked(&setext, offset, line, in_code)
                 };
                 // Indented code: four columns (or a tab) after a blank line or at the start, or the next
                 // line of such a block. A list item's continuation is not code.
@@ -2122,6 +2150,8 @@ impl Editor {
                     Kind::Heading(3) => (px(18.), px(16.), 1.3),
                     Kind::Heading(4) => (px(16.), px(16.), 1.35),
                     Kind::Heading(_) => (px(15.), px(16.), 1.35),
+                    // A setext underline is markup: off the caret it takes no room.
+                    Kind::Setext if self.revealed != Some(offset) => (px(1.), px(0.), 1.),
                     Kind::Code | Kind::Fence | Kind::Meta => (px(13.), px(0.), 20. / 13.),
                     Kind::Table => (px(14.), px(0.), 20. / 14.),
                     _ => (px(15.), px(0.), 23. / 15.),
@@ -2518,6 +2548,8 @@ impl Editor {
                         // list item's prefix (hidden off-live: its lead draws the marker instead).
                         let cut = match kind {
                             Kind::Heading(_) => marker,
+                            // Off the caret the underline's whole source is hidden (its marker is all of it).
+                            Kind::Setext if !live => marker,
                             // A quote's markers are elided with its inner prefix (see `elided`); an alert's label is cut.
                             Kind::Quote => alert.as_ref().map_or(0, |a| a.2),
                             _ if item => prefix,

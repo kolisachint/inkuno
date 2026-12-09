@@ -135,14 +135,14 @@ workflow intentionally does not rebuild or overwrite them.
 
 ```bash
 gh workflow run release-binaries.yml --ref main -f tag=develop
-gh workflow run release.yml --ref main
 ```
 
 Standalone packaging workflows leave their output in Actions artifacts. They
-neither attach files to a release nor publish one. `release.yml` is the manual
-raw-archive builder for macOS + Linux; it has no publish step and no nightly.
-Both packaging workflows run the macOS `cargo test` gate before bundling, so a
-red mac test blocks artifacts and, through `release-native.yml`, publication.
+neither attach files to a release nor publish one. `release-binaries.yml` is the
+one manual builder (`-f tag=<branch or tag>`); the old `release.yml` built the
+same targets as raw archives and was removed as a duplicate. The packaging
+workflow runs the macOS `cargo test` gate before bundling, so a red mac test
+blocks artifacts and, through `release-native.yml`, publication.
 
 ## Dropped from the pipeline
 
@@ -168,9 +168,9 @@ public releases, failed uploads and retry. Neither suite publishes or modifies
 the real repository history. **Release checks** runs all three on relevant
 pushes and pull requests. Application CI is tiered: fast checks (fmt, check, Clippy,
 tests minus the end-to-end session) run on `ubuntu-latest` for every push and
-pull request, while the full suite runs on `ubuntu-latest` and `macos-latest`
-on `main`, nightly and manual dispatch, with the macOS leg running `cargo test`
-before any packaging.
+pull request, while the full suite runs on `ubuntu-latest` on `main`, nightly and manual
+dispatch. The macOS and iOS checks run in one `apple` job on `macos-26`. The
+release workflows keep their own macOS test before any packaging.
 
 These tests exercise orchestration, not a real macOS/Linux build or a live
 GitHub workflow. The first hosted run remains necessary to validate runner
@@ -239,7 +239,7 @@ slot (3-app limit).
    signing, team from `ios/Local.xcconfig`):
 
    ```sh
-   scripts/build-ios-core.sh release
+   scripts/build-ios-core.sh release --device-only
    (cd ios && xcodegen generate)
    xcodebuild archive -project ios/Inkuno.xcodeproj -scheme Inkuno \
      -configuration Release -destination 'generic/platform=iOS' \
@@ -260,11 +260,12 @@ slot (3-app limit).
 
 ### CI
 
-- **CI iOS** (`ci-ios.yml`) runs on pull requests and on pushes to `main` that
-  touch the iOS app, the Rust FFI and logic crates, or the core build script. It
-  runs `cargo test -p inkuno-ffi`, builds the simulator app without signing and
-  runs the unit tests on the newest iPhone simulator. A failed run uploads
-  `ios-test-results` (the `.xcresult` bundle).
+- **Apple** (the `apple` job in `ci.yml`, one `macos-26` runner) runs its iOS leg on
+  pull requests and on pushes to `main` that touch the iOS app, the Rust FFI and
+  logic crates, or the core build script. That leg runs `cargo test -p inkuno-ffi`,
+  builds the simulator app without signing and runs the unit tests on the newest
+  iPhone simulator. A failed run uploads `ios-test-results` (the `.xcresult`
+  bundle). Labels `macos`, `ios` and `skip-macos` steer it: see CONTRIBUTING.md.
 - **iOS release** (`release-ios.yml`) is paid-only (needs the Distribution
   certificate and ad-hoc profile below — not available on the free team). It
   runs on every tagged release as the `ios` job of `release-native.yml`, in

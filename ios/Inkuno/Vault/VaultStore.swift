@@ -27,6 +27,19 @@ enum VaultError: LocalizedError {
     }
 }
 
+/// The text of the note at `url`, read through file coordination. The coordinator can block until the read is
+/// granted, so this runs off the main thread (`VaultStore.readNoteInBackground`). Nonisolated: no store state.
+private func coordinatedNoteText(at url: URL) throws -> String {
+    var coordinationError: NSError?
+    var output: Result<String, Error>?
+    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+        output = Result { try String(decoding: Data(contentsOf: coordinated), as: UTF8.self) }
+    }
+    if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+    guard let output else { throw VaultError.coordination("no result") }
+    return try output.get()
+}
+
 /// The user's notes folder: a folder in the Files app, kept with a security-scoped bookmark.
 /// The folder is the same one the desktop app uses.
 ///
@@ -290,6 +303,19 @@ final class VaultStore {
         }
         let data = try coordinateRead(url) { try Data(contentsOf: $0) }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Reads a note's text off the main thread: the coordinated read can wait for iCloud, so the editor does not
+    /// block on it. The same result and errors as `readNote`; a placeholder starts its download and throws.
+    func readNoteInBackground(at url: URL) async throws -> String {
+        if !FileManager.default.fileExists(atPath: url.path),
+           FileManager.default.fileExists(atPath: Self.placeholderURL(for: url).path) {
+            startDownload(of: url)
+            throw VaultError.notDownloaded(url)
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try coordinatedNoteText(at: url)
+        }.value
     }
 
     /// Saves a note atomically (temporary file, then rename), through file coordination.

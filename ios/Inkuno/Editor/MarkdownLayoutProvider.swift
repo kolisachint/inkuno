@@ -16,6 +16,9 @@ enum LineKind: Equatable {
     case rule
     case table
     case meta
+    /// The underline of a setext heading (`===` or `---` under a text line). Its whole text is its marker:
+    /// hidden off the caret line, shown raw on it. The text line above it is a `.heading`.
+    case setext
 }
 
 /// One source line. `lenUTF16` counts the trailing "\n", so the lines tile the text: a text that ends

@@ -89,10 +89,13 @@ final class TokensTests: XCTestCase {
         XCTAssertNil(ThemePreference.system.colorScheme)
     }
 
-    func testTypeScaleAndHeadingRatios() {
-        XCTAssertEqual(InkType.headingSize(1, base: 16), 16 * 1.9, accuracy: 0.001)
-        XCTAssertEqual(InkType.headingSize(2, base: 16), 16 * 1.45, accuracy: 0.001)
-        XCTAssertEqual(InkType.headingSize(4, base: 16), 16, accuracy: 0.001)
+    func testTypeScaleIsTheDesktopsTokens() {
+        // docs/design/typography.md §1: sizes at a 15 point body, scaled by the note's text size.
+        XCTAssertEqual(InkType.headingSize(1, base: 15), 26, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(2, base: 15), 21.5, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(4, base: 15), 16, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(1, base: 16), 26 * 16 / 15, accuracy: 0.001)
+        XCTAssertEqual(NoteTextSize.defaultValue, .medium, "the desktop's 15 point default")
         XCTAssertEqual(NoteTextSize.allCases.map { $0.points }, [14, 15, 16, 18])
         XCTAssertEqual(PageWidth.allCases.map { $0.gutter }, [30, 22, 14])
     }

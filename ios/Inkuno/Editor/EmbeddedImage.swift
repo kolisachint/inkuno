@@ -10,8 +10,8 @@ struct ImageRun: Equatable {
 }
 
 /// An embedded picture of the note (`![alt](src)`, `![[src]]`, `<img src>`), found by the core
-/// (`notePictures`). Off the live line the source hides and the picture draws fitted to the text width
-/// (never upscaled past its natural size), centred, with its caption dimmed and centred below; on the live
+/// (`notePictures`). Off the live line the source hides and the picture draws fitted as desktop does (natural
+/// size below half the text width, the full width from half on), centred, with its caption dimmed and centred below; on the live
 /// line the source shows. Relative paths resolve against the note's folder, a leading `/` against the
 /// vault root; remote URLs are never fetched, and show the caption only.
 struct EmbeddedImage: Hashable {
@@ -168,13 +168,14 @@ struct ImageLayout: Equatable {
         return ImageLayout(placed: placed, spacing: spacing)
     }
 
-    /// The size a picture draws at in a column: its natural size when it fits, shrunk to the column
-    /// when it does not. Never upscaled past its natural size.
+    /// The size a picture draws at in a column, as desktop draws it (`fit` in crates/inkuno/src/views/editor/images.rs,
+    /// without `width=`/`height=` attributes): a picture narrower than half the column keeps its natural size, and
+    /// one at or above half fills the column, aspect kept. So a picture never draws wider than the column.
     static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
         guard natural.width > 0, natural.height > 0, columnWidth > 0 else {
             return .zero
         }
-        guard natural.width > columnWidth else {
+        guard natural.width >= columnWidth / 2 else {
             return natural
         }
         return CGSize(width: columnWidth, height: columnWidth * natural.height / natural.width)

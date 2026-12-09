@@ -33,7 +33,7 @@ extension Notification.Name {
 struct NoteView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = .standard
+    @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = NoteTextSize.defaultValue
     @AppStorage(AppearanceKey.pageWidth) private var pageWidth: PageWidth = .normal
     @AppStorage(AppearanceKey.showMarkdownOnLiveLine) private var showMarkdownOnLiveLine = true
 
@@ -113,7 +113,7 @@ struct NoteView: View {
                     .padding(.horizontal, pageWidth.gutter)
                     .padding(.top, 8)
                 if !loaded {
-                    Button("Try again", action: load)
+                    Button("Try again") { Task { await load() } }
                         .padding(.horizontal, pageWidth.gutter)
                 }
             }
@@ -204,7 +204,7 @@ struct NoteView: View {
             reloadFromDisk()
         }
         .onDisappear(perform: leave)
-        .task { load() }
+        .task { await load() }
         .sheet(isPresented: $showSlash) {
             SlashSheet { item in
                 showSlash = false
@@ -264,7 +264,9 @@ struct NoteView: View {
         let image: UIImage
     }
 
-    private func load() {
+    /// Reads the note off the main thread, then shows it: the editor stays empty and read-only until the text lands
+    /// (the coordinated read can wait on iCloud, so it must not block the push animation).
+    private func load() async {
         error = nil
         do {
             if createIfMissing {
@@ -273,7 +275,8 @@ struct NoteView: View {
             if !isScratch, vault.takeCreated(file) {
                 createdHere = true
             }
-            let content = try vault.readNote(at: file)
+            let content = try await vault.readNoteInBackground(at: file)
+            if loaded { return }
             adoptTitle(of: content)
             if linkOrigin == nil { linkOrigin = file }
             savedText = content

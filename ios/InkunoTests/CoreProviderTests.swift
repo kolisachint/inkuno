@@ -61,6 +61,20 @@ final class CoreProviderTests: XCTestCase {
         XCTAssertEqual(kinds("---\ntitle: Hi\n---\n# Hi"), [.meta, .meta, .meta, .heading])
     }
 
+    func testSetextTextIsAHeadingAndItsUnderlineIsHiddenMarkup() {
+        let text = "Setext level one\n================\n\nSetext level two\n----------------\n"
+        XCTAssertEqual(kinds(text), [.heading, .setext, .para, .heading, .setext, .para])
+        let layouts = provider.documentLayout(text)
+        XCTAssertEqual(layouts[0].headingLevel, 1)
+        XCTAssertEqual(layouts[0].markerLenUTF16, 0)
+        XCTAssertEqual(layouts[3].headingLevel, 2)
+        // The underline is hidden whole, from its start: its text is its marker.
+        XCTAssertEqual(layouts[1].hiddenMarker, 0..<16)
+        XCTAssertEqual(layouts[4].hiddenMarker, 0..<16)
+        // A rule after a blank line is still a rule.
+        XCTAssertEqual(kinds("text\n\n---"), [.para, .para, .rule])
+    }
+
     func testIndentedBulletKeepsItsIndentInTheMarker() {
         let layouts = provider.documentLayout("- a\n    - b")
         XCTAssertEqual(layouts[1].markerLenUTF16, 6)
