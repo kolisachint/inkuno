@@ -54,7 +54,8 @@ final class InkunoWalkTests: XCTestCase {
         allNotesChip(app).tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
-        expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
+        // The fixture notes push the Inbox row below the fold, and the lazy list has not built it yet: scroll to it first.
+        scrollToRow(app, "Inbox")
         shot("02-tree")
 
         // 03 A folder: pushed from the root, with its notes.
@@ -344,7 +345,8 @@ final class InkunoWalkTests: XCTestCase {
         shot("01-home")
 
         allNotesChip(app).tap()
-        expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
+        // The Inbox row sits below the fold with the fixture notes: scroll the tree to it.
+        scrollToRow(app, "Inbox")
         shot("02-tree")
 
         app.staticTexts["Inbox"].tap()
