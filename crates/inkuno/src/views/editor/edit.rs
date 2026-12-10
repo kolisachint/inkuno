@@ -115,7 +115,12 @@ impl Editor {
     }
 
     pub(super) fn changed(&mut self, cx: &mut Context<Self>) {
-        self.pending = crate::logic::pending::areas(&self.content).into();
+        // A pending change opens with a line `{--` or `{++`: a text with neither has none, and is not scanned.
+        self.pending = if self.content.contains("{--") || self.content.contains("{++") {
+            crate::logic::pending::areas(&self.content).into()
+        } else {
+            Vec::new().into()
+        };
         self.bar.swatches = false;
         // Typora-style: the edited line shows its source. A plain cursor move never calls
         // this, so keyboard navigation keeps the rendered markers hidden.

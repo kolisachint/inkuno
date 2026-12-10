@@ -43,7 +43,10 @@ pub(super) struct Laid {
     pub(super) cursor: usize,
     pub(super) revealed: Option<usize>,
     pub(super) span: Range<usize>,
-    pub(super) dollars: usize,
+    /// The lines reduced to `$$` (see `listed`).
+    pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading (see `md::setext_level`), by their bytes.
+    pub(super) rules: Vec<Range<usize>>,
     /// Length of the front matter.
     pub(super) meta: usize,
     /// Version of the footnote definitions the layout was made with.
@@ -66,8 +69,10 @@ pub(super) struct Region {
 /// What is kept from the previous layout, and what is redone.
 pub(super) struct Plan {
     pub(super) regions: Vec<Region>,
-    /// Count of lines reduced to `$$`, unchanged.
-    pub(super) dollars: usize,
+    /// The lines reduced to `$$` in the new text: the old ones, moved past the edit.
+    pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading, in the new text (see `Laid::rules`).
+    pub(super) rules: Vec<Range<usize>>,
     /// Reused lines following `after` (bytes of the old text) shift by `delta`.
     pub(super) after: usize,
     pub(super) delta: isize,
@@ -89,6 +94,48 @@ pub(super) fn reuse(
         *y = row.y + row.height;
         rows.push(row);
     }
+}
+
+/// The lines of `text` that `holds` for, by their bytes (without the line ending).
+fn listed(text: &str, holds: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for line in text.split('\n') {
+        if holds(line) {
+            out.push(at..at + line.len());
+        }
+        at += line.len() + 1;
+    }
+    out
+}
+
+/// `old`, the lines of the previous text that `holds` for (see `listed`), after an edit that replaced its
+/// bytes `p..q` by the bytes `p..q + delta` of `text`. The lines the edit does not reach move with it;
+/// the lines it reaches are read again from `text`.
+fn relisted(
+    old: &[Range<usize>],
+    text: &str,
+    (p, q, delta): (usize, usize, isize),
+    holds: impl Fn(&str) -> bool,
+) -> Vec<Range<usize>> {
+    let z = (q as isize + delta) as usize;
+    let mut out: Vec<Range<usize>> = old.iter().filter(|l| l.end < p).cloned().collect();
+    // From the start of the line of `p` to the end of the line of the new end of the edit.
+    let from = text[..p].rfind('\n').map_or(0, |i| i + 1);
+    let to = text[z..].find('\n').map_or(text.len(), |i| z + i);
+    let mut at = from;
+    for line in text[from..to].split('\n') {
+        if holds(line) {
+            out.push(at..at + line.len());
+        }
+        at += line.len() + 1;
+    }
+    out.extend(
+        old.iter()
+            .filter(|l| l.start > q)
+            .map(|l| (l.start as isize + delta) as usize..(l.end as isize + delta) as usize),
+    );
+    out
 }
 
 /// A very big table: its lines only get their cells near the screen.
@@ -398,9 +445,34 @@ pub(super) struct Row {
     /// (zero for none).
     pub(super) gutter: Pixels,
     pub(super) number: usize,
+    /// What paint reads from the text of the line, found the first time it paints it (see `Row::marks`).
+    pub(super) cache: std::cell::OnceCell<LineMarks>,
+}
+
+/// The marks of a line's text: its tags, highlights and comments, and the flags of its markers.
+#[derive(Default)]
+pub(super) struct LineMarks {
+    pub(super) tags: Vec<Range<usize>>,
+    pub(super) highlights: Vec<(Range<usize>, usize)>,
+    pub(super) comments: Vec<(Range<usize>, Range<usize>, Range<usize>)>,
+    pub(super) flags: Vec<u32>,
 }
 
 impl Row {
+    /// The marks of the line, whose text is `text`: read once, then kept with the line, which keeps its text
+    /// while it is laid out again unchanged.
+    pub(super) fn marks(&self, text: &str) -> &LineMarks {
+        self.cache.get_or_init(|| {
+            let table = self.kind == Kind::Table;
+            LineMarks {
+                tags: md::tags(text, table),
+                highlights: md::highlights(text, table),
+                comments: md::comments(text),
+                flags: md::flags(text, 0),
+            }
+        })
+    }
+
     /// The line's own source is not drawn: a folded diagram or formula, or the fence lines of a folded code block.
     pub(super) fn src_hidden(&self) -> bool {
         match self.fold {
@@ -1045,7 +1117,6 @@ impl Editor {
             || laid.width != f32::from(width).to_bits()
             || laid.room != f32::from(room).to_bits()
             || laid.size != self.theme.size.to_bits()
-            || laid.dollars > 0
             || self.marked.is_some()
             || self.loading
             || rows.is_empty()
@@ -1056,7 +1127,13 @@ impl Editor {
         // ponytail: the front matter changes the meaning of all its lines as soon as it opens or
         // closes; a keystroke inside it, or one that moves its end, therefore redoes the whole layout.
         // Treat it as a separate zone if long notes with front matter make you wait.
-        let meta = md::front_matter(&self.content);
+        // Only an edit at or after the old front matter leaves it as it was; a note that does not open
+        // with `---` has none, and reading that takes no scan.
+        let meta = match self.dmg {
+            Some(d) if laid.meta > 0 && d.prefix >= laid.meta => laid.meta,
+            _ if !self.content.starts_with("---") => 0,
+            _ => md::front_matter(&self.content),
+        };
         if meta != laid.meta || self.dmg.is_some_and(|d| d.prefix < meta) {
             return None;
         }
@@ -1077,6 +1154,39 @@ impl Editor {
             None if len == laid.len => (0, 0, 0),
             None => return None,
         };
+        // A `$$` line that the edit touches, before or after it, may open or close a formula and so change
+        // the others: those are laid out in full. The other formulas keep their place.
+        let rules = match self.dmg {
+            Some(_) => relisted(&laid.rules, &self.content, (p, q, delta), |l| {
+                md::setext_level(l).is_some()
+            }),
+            None => laid.rules.clone(),
+        };
+        let dollars = if self.dmg.is_some() {
+            let z = (q as isize + delta) as usize;
+            if laid.dollars.iter().any(|l| l.start <= q && l.end >= p) {
+                return None;
+            }
+            let dollars = relisted(&laid.dollars, &self.content, (p, q, delta), |l| {
+                l.trim() == "$$"
+            });
+            if dollars.iter().any(|l| l.start <= z && l.end >= p) {
+                return None;
+            }
+            dollars
+        } else {
+            laid.dollars.clone()
+        };
+        // A `$$` line in code or in the front matter counts for the formulas' rule but opens and closes
+        // nothing: the layout reads the rule from the list only when every `$$` line is a formula's delimiter.
+        let delimiters = laid.dollars.iter().all(|l| {
+            let i = rows.partition_point(|r| r.start < l.start);
+            rows.get(i)
+                .is_some_and(|r| r.start == l.start && r.kind == Kind::Para)
+        });
+        if !delimiters {
+            return None;
+        }
         let n = rows.len();
         let at = |pos: usize| rows.partition_point(|r| r.start <= pos).saturating_sub(1);
         let mut dirty: Vec<Range<usize>> = Vec::new();
@@ -1310,8 +1420,8 @@ impl Editor {
                 )
             });
             let check = block.is_some_and(|b| r.start < b.rows.start + grid::SAMPLE);
-            // The new text must change nothing in the context of the reused lines: no fence, no `$$`,
-            // and, in a very big table, only table lines.
+            // The new text must change nothing in the context of the reused lines: no fence, and, in a very big
+            // table, only table lines. A formula zone is whole: its blocks are widened with it (see `Fold`).
             if start > stop || stop > len || (stop < len && self.content.as_bytes()[stop] != b'\n')
             {
                 return None;
@@ -1321,7 +1431,7 @@ impl Editor {
             let mut nesting = Nesting::before(rows, r.start);
             for l in self.content[start..stop].split('\n') {
                 lines += 1;
-                if md::is_fence(l) || l.trim() == "$$" || (big.is_some() && !md::is_table_line(l)) {
+                if md::is_fence(l) || (big.is_some() && !md::is_table_line(l)) {
                     return None;
                 }
                 // An indented line may be code: after a blank line with no list above it, or in
@@ -1347,7 +1457,8 @@ impl Editor {
         }
         Some(Plan {
             regions,
-            dollars: laid.dollars,
+            dollars,
+            rules,
             after: if touched { q } else { usize::MAX },
             delta,
         })
@@ -1536,11 +1647,21 @@ impl Editor {
         } else {
             md::blocks_with(&self.content, set_aside)
         };
-        let mut dollars = match &plan {
-            Some(plan) => plan.dollars,
-            None => md::count_dollars(&self.content),
+        let incremental = plan.is_some();
+        let dollar_at = match &plan {
+            Some(plan) => plan.dollars.clone(),
+            None => listed(&self.content, |l| l.trim() == "$$"),
         };
-        let dollars0 = dollars;
+        let mut dollars = dollar_at.len();
+        // Whether a `$$` line that opens at `at` has one after it, which makes it a formula's opener: its
+        // count when laid out in full, the lines after it when incremental (see `plan`).
+        let followed = |at: usize, dollars: usize| {
+            if incremental {
+                dollar_at.last().is_some_and(|l| l.start > at)
+            } else {
+                dollars > 0
+            }
+        };
         // A font without `≠` composes it from a `=` and a misplaced bar: might as well
         // leave `!=`.
         let has_unequal = text_system
@@ -1679,9 +1800,23 @@ impl Editor {
         // row above it, set before the first line of the zone.
         let mut nesting: Nesting;
         // Front matter: its lines are written faded, monospaced, without being interpreted.
-        let meta = md::front_matter(&self.content);
+        // An incremental layout has the front matter of the last one (`plan` checked it).
+        let meta = match &plan {
+            Some(_) => self.laid.as_ref().map_or(0, |l| l.meta),
+            None => md::front_matter(&self.content),
+        };
         // Setext headings: the text lines above an underline are headings, the underline is markup.
-        let setext = md::setext_lines(&self.content);
+        // Without a line that could underline a heading, there is no setext heading: the pass over the
+        // whole text is skipped.
+        let rules = match &plan {
+            Some(plan) => plan.rules.clone(),
+            None => listed(&self.content, |l| md::setext_level(l).is_some()),
+        };
+        let setext = if rules.is_empty() {
+            Vec::new()
+        } else {
+            md::setext_lines(&self.content)
+        };
         // Color of a `[!TYPE]` callout: its tint tells its type.
         let tint_of = |label: &str| {
             if let Some(c) = t.alert(label) {
@@ -1705,7 +1840,6 @@ impl Editor {
         let mut loading = false;
         let mut big: Vec<BigBlock> = Vec::new();
         let text_len = self.content.len();
-        let incremental = plan.is_some();
         #[cfg(test)]
         {
             self.counts.0 += !incremental as usize;
@@ -1823,6 +1957,7 @@ impl Editor {
                         nesting: nesting.clone(),
                         gutter: px(0.),
                         number: 0,
+                        cache: Default::default(),
                     });
                     y += height;
                     offset += line.len() + 1;
@@ -1944,7 +2079,7 @@ impl Editor {
                             enlarge = drawing.is_some().then_some(Source::Formula(source, true));
                         }
                         // As for ```: a `$$` without a closing one opens nothing.
-                        None if dollars > 0 => {
+                        None if followed(offset, dollars) => {
                             block = Some((offset, String::new()));
                             let end = dollar_block_end(&self.content, offset + line.len());
                             fold_span = Some((offset..end, true));
@@ -2052,6 +2187,7 @@ impl Editor {
                                 nesting: nesting.clone(),
                                 gutter: px(0.),
                                 number: 0,
+                                cache: Default::default(),
                             });
                             y += height;
                         }
@@ -3087,6 +3223,7 @@ impl Editor {
                     nesting: nesting.clone(),
                     gutter: gutter_here,
                     number: 0,
+                    cache: Default::default(),
                 };
                 if row.kind == Kind::Code && !row.fold.whole() {
                     if code_wide.0 != code_key {
@@ -3183,7 +3320,8 @@ impl Editor {
             len: text_len,
             cursor,
             revealed: self.revealed,
-            dollars: dollars0,
+            dollars: dollar_at,
+            rules,
             meta,
             foot,
         });
@@ -3338,7 +3476,8 @@ impl Editor {
     /// view, table frames, clickable zones.
     pub(super) fn place(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
         // The file's line numbers: the index of the text, rebuilt only when the text moves.
-        if self.lines.0 != self.version {
+        // The gutter's index is only read while the numbers show; it is rebuilt then, if the text moved since.
+        if self.theme.line_numbers && self.lines.0 != self.version {
             let hidden = crate::logic::review::hidden(&self.pending);
             self.lines = (self.version, FileLines::new(&self.content, &hidden));
         }
@@ -5227,5 +5366,156 @@ mod tests {
             under <= second,
             "the second line is not under the text: {under} after {second}, text at {width:?}"
         );
+    }
+
+    /// The kind of the line starting at `start`, as the layout has it.
+    fn kind_at(
+        editor: &gpui::Entity<Editor>,
+        cx: &mut gpui::VisualTestContext,
+        start: usize,
+    ) -> Kind {
+        editor.read_with(cx, |e, _| {
+            e.rows.iter().find(|r| r.start == start).unwrap().kind
+        })
+    }
+
+    /// A display formula elsewhere in the note does not lay the whole note out again: a keystroke in a
+    /// paragraph beside it is laid out from its own lines.
+    #[gpui::test]
+    fn typing_beside_a_formula_is_laid_out_incrementally(cx: &mut gpui::TestAppContext) {
+        let text = "# Titre\n\nUn paragraphe.\n\n$$\na^2 + b^2 = c^2\n$$\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        let end = text.find("paragraphe.").unwrap() + "paragraphe.".len();
+        editor.update(cx, |e, cx| e.edit(end..end, "x", cx));
+        redraw(cx);
+        editor.update(cx, |e, cx| e.edit(end + 1..end + 1, "y", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full, "the formula forced a full layout");
+        assert_eq!(reused2, reused + 2, "two reused layouts");
+    }
+
+    /// The `$$` typed above a formula opens a block of its own, and the note is laid out in full.
+    #[gpui::test]
+    fn typing_a_formula_opener_lays_the_note_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "Un paragraphe.\n\nSuite.\n\n$$\na^2 + b^2 = c^2\n$$\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        let at = text.find("Suite.").unwrap();
+        editor.update(cx, |e, cx| e.edit(at..at, "$$\n", cx));
+        redraw(cx);
+        let (full2, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(
+            full2 > full,
+            "the typed `$$` changes the blocks after it: {full} then {full2}"
+        );
+    }
+
+    /// Removing the closing `$$` of a formula lays the note out in full: the opener left alone is no
+    /// longer a formula.
+    #[gpui::test]
+    fn removing_a_formula_closer_lays_the_note_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "Un paragraphe.\n\n$$\na^2 + b^2 = c^2\n$$\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        let closer = text.rfind("$$").unwrap();
+        editor.update(cx, |e, cx| e.edit(closer..closer + 3, "", cx));
+        redraw(cx);
+        let (full2, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(full2 > full, "a `$$` line was touched: {full} then {full2}");
+    }
+
+    /// A setext underline typed under a paragraph makes it a heading, and removing it makes the
+    /// paragraph again.
+    #[gpui::test]
+    fn a_setext_underline_follows_its_text(cx: &mut gpui::TestAppContext) {
+        let text = "Titre\n\nSuite\n";
+        let (editor, cx) = laid_out(cx, text);
+        let suite = starts(text)[2];
+        let end = text.len();
+        assert_eq!(kind_at(&editor, cx, suite), Kind::Para);
+        editor.update(cx, |e, cx| e.edit(end..end, "===\n", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, suite),
+            Kind::Heading(1),
+            "the underline makes a heading"
+        );
+        assert_eq!(
+            kind_at(&editor, cx, end),
+            Kind::Setext,
+            "the underline is markup"
+        );
+        editor.update(cx, |e, cx| e.edit(end..end + 4, "", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, suite),
+            Kind::Para,
+            "no underline, no heading"
+        );
+    }
+
+    /// A line typed above an existing rule turns the rule into an underline, and removing that line
+    /// turns it back into a rule.
+    #[gpui::test]
+    fn a_line_typed_above_a_rule_makes_it_an_underline(cx: &mut gpui::TestAppContext) {
+        let text = "Un\n\n---\n";
+        let (editor, cx) = laid_out(cx, text);
+        let rule = starts(text)[2];
+        assert_ne!(kind_at(&editor, cx, rule), Kind::Setext);
+        editor.update(cx, |e, cx| e.edit(3..3, "x", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, 0),
+            Kind::Heading(2),
+            "the line above the rule"
+        );
+        assert_eq!(kind_at(&editor, cx, rule + 1), Kind::Setext);
+        editor.update(cx, |e, cx| e.edit(3..4, "", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, 0),
+            Kind::Para,
+            "the line removed again"
+        );
+        assert_ne!(kind_at(&editor, cx, rule), Kind::Setext);
+    }
+
+    /// Front matter changes what its lines mean: a keystroke in the body after it is laid out from its own
+    /// lines, one in the front matter lays the note out in full.
+    #[gpui::test]
+    fn typing_after_the_front_matter_is_laid_out_incrementally(cx: &mut gpui::TestAppContext) {
+        let text = "---\ntitle: x\n---\n\nUn paragraphe.\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        let end = text.find("Fin.").unwrap() + "Fin.".len();
+        editor.update(cx, |e, cx| e.edit(end..end, "x", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full, "the body after the front matter");
+        assert_eq!(reused2, reused + 1);
+        let at = text.find("title").unwrap() + "title".len();
+        editor.update(cx, |e, cx| e.edit(at..at, "s", cx));
+        redraw(cx);
+        let (full3, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(full3 > full2, "the front matter is laid out in full");
+    }
+
+    /// The marks a line keeps are those its text gives, whatever it was read for.
+    #[gpui::test]
+    fn a_line_keeps_the_marks_of_its_text(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\nUn #tag et ==surligne== ici\n";
+        let (editor, cx) = laid_out(cx, text);
+        editor.read_with(cx, |e, _| {
+            let start = starts(text)[1];
+            let row = e.rows.iter().find(|r| r.start == start).unwrap();
+            let line = &e.text()[row.start..row.start + row.len];
+            let marks = row.marks(line);
+            assert_eq!(marks.tags, md::tags(line, false));
+            assert_eq!(marks.highlights, md::highlights(line, false));
+            assert_eq!(marks.highlights.len(), 1);
+            assert_eq!(marks.tags.len(), 1);
+        });
     }
 }
