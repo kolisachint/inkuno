@@ -77,7 +77,7 @@ fn text_size_and_theme_on_the_settings_page_write_the_preferences(cx: &mut TestA
     cx.run_until_parked();
     assert_eq!(
         shell.read_with(cx, |s, _| (s.prefs.theme.clone(), s.theme.bg)),
-        ("Dark".to_string(), Hsla::from(gpui::rgb(0x1c1c1e)))
+        ("Dark".to_string(), Hsla::from(gpui::rgb(0x1b1f1d)))
     );
     let at = cx
         .debug_bounds("theme-0")
