@@ -148,6 +148,7 @@ fn picture_formula_and_figure_enlarge_from_a_button(cx: &mut TestAppContext) {
     let (shell, cx) = cx.add_window_view(|window, cx| {
         Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let page = Page { shell };
     let window = |cx: &mut gpui::VisualTestContext| {
@@ -414,6 +415,7 @@ fn pointer_events_between_an_edit_and_the_layout_do_not_panic(cx: &mut TestAppCo
     let (shell, cx) = cx.add_window_view(|window, cx| {
         Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let page = Page { shell };
     let long = "- [ ] première tâche\n".to_string()

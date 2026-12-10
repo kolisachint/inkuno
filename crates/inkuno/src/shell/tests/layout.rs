@@ -15,6 +15,7 @@ fn layout_reuse_matches_full_layout(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let mut seed = std::env::var("INKUNO_FUZZ_SEED")
         .ok()

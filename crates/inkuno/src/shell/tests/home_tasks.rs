@@ -43,16 +43,16 @@ fn titles(shell: &Entity<Shell>, cx: &mut gpui::VisualTestContext, query: &str) 
 }
 
 #[gpui::test]
-fn home_is_the_empty_page_and_a_tick_on_home_writes_the_note(cx: &mut TestAppContext) {
+fn home_opens_in_the_empty_tab_and_a_tick_on_home_writes_the_note(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "home-tick");
     make_vault(&root);
     shell.update(cx, |s, cx| s.rescan(&root, cx));
     cx.run_until_parked();
-    // Nothing is open: the empty note shows no Home over it.
+    // Nothing is open: an empty note, with no Home over it.
     assert_eq!(shell.read_with(cx, |s, _| s.pane().path.clone()), None);
     assert!(cx.debug_bounds("home-page").is_none());
 
-    // Home opens in a tab of its own, named Home (the sidebar is hidden in tests: its action serves).
+    // Home opens in that tab, named Home (the sidebar is hidden in tests: its action serves).
     cx.dispatch_action(ShowHome);
     cx.run_until_parked();
     assert!(cx.debug_bounds("home-page").is_some());
