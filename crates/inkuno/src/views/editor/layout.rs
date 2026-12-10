@@ -445,9 +445,34 @@ pub(super) struct Row {
     /// (zero for none).
     pub(super) gutter: Pixels,
     pub(super) number: usize,
+    /// What paint reads from the text of the line, found the first time it paints it (see `Row::marks`).
+    pub(super) cache: std::cell::OnceCell<LineMarks>,
+}
+
+/// The marks of a line's text: its tags, highlights and comments, and the flags of its markers.
+#[derive(Default)]
+pub(super) struct LineMarks {
+    pub(super) tags: Vec<Range<usize>>,
+    pub(super) highlights: Vec<(Range<usize>, usize)>,
+    pub(super) comments: Vec<(Range<usize>, Range<usize>, Range<usize>)>,
+    pub(super) flags: Vec<u32>,
 }
 
 impl Row {
+    /// The marks of the line, whose text is `text`: read once, then kept with the line, which keeps its text
+    /// while it is laid out again unchanged.
+    pub(super) fn marks(&self, text: &str) -> &LineMarks {
+        self.cache.get_or_init(|| {
+            let table = self.kind == Kind::Table;
+            LineMarks {
+                tags: md::tags(text, table),
+                highlights: md::highlights(text, table),
+                comments: md::comments(text),
+                flags: md::flags(text, 0),
+            }
+        })
+    }
+
     /// The line's own source is not drawn: a folded diagram or formula, or the fence lines of a folded code block.
     pub(super) fn src_hidden(&self) -> bool {
         match self.fold {
@@ -1932,6 +1957,7 @@ impl Editor {
                         nesting: nesting.clone(),
                         gutter: px(0.),
                         number: 0,
+                        cache: Default::default(),
                     });
                     y += height;
                     offset += line.len() + 1;
@@ -2161,6 +2187,7 @@ impl Editor {
                                 nesting: nesting.clone(),
                                 gutter: px(0.),
                                 number: 0,
+                                cache: Default::default(),
                             });
                             y += height;
                         }
@@ -3196,6 +3223,7 @@ impl Editor {
                     nesting: nesting.clone(),
                     gutter: gutter_here,
                     number: 0,
+                    cache: Default::default(),
                 };
                 if row.kind == Kind::Code && !row.fold.whole() {
                     if code_wide.0 != code_key {
@@ -5471,5 +5499,22 @@ mod tests {
         redraw(cx);
         let (full3, _, _) = editor.read_with(cx, |e, _| e.layouts());
         assert!(full3 > full2, "the front matter is laid out in full");
+    }
+
+    /// The marks a line keeps are those its text gives, whatever it was read for.
+    #[gpui::test]
+    fn a_line_keeps_the_marks_of_its_text(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\nUn #tag et ==surligne== ici\n";
+        let (editor, cx) = laid_out(cx, text);
+        editor.read_with(cx, |e, _| {
+            let start = starts(text)[1];
+            let row = e.rows.iter().find(|r| r.start == start).unwrap();
+            let line = &e.text()[row.start..row.start + row.len];
+            let marks = row.marks(line);
+            assert_eq!(marks.tags, md::tags(line, false));
+            assert_eq!(marks.highlights, md::highlights(line, false));
+            assert_eq!(marks.highlights.len(), 1);
+            assert_eq!(marks.tags.len(), 1);
+        });
     }
 }

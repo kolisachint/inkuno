@@ -557,7 +557,12 @@ impl Editor {
                 // that the text and the line's height stay where they are. A tag cut by a wrap is one pill per line.
                 if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
                     let (pad, tall, lift) = (t.px(3.), row.lh * 0.78, row.lh * 0.11);
-                    for r in md::tags(&self.content[row.start..end], row.kind == Kind::Table) {
+                    for r in row
+                        .marks(&self.content[row.start..end])
+                        .tags
+                        .iter()
+                        .cloned()
+                    {
                         for (x, y, width) in spans_of(r) {
                             window.paint_quad(
                                 fill(
@@ -572,7 +577,7 @@ impl Editor {
                     if let Some(chip) = t.chip {
                         let scale = t.size / crate::logic::prefs::Prefs::SIZE;
                         let (pad, tall, lift) = (px(4. * scale), row.lh * 0.82, row.lh * 0.09);
-                        let flags = md::flags(&self.content[row.start..end], 0);
+                        let flags = &row.marks(&self.content[row.start..end]).flags;
                         let mut i = 0;
                         while i < flags.len() {
                             if flags[i] & md::CODE == 0 {
@@ -598,9 +603,7 @@ impl Editor {
                 }
                 // Highlighted text (`==text==`), under the selection; matches and comments go over it.
                 if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
-                    for (r, color) in
-                        md::highlights(&self.content[row.start..end], row.kind == Kind::Table)
-                    {
+                    for &(ref r, color) in &row.marks(&self.content[row.start..end]).highlights {
                         mark(
                             &(row.start + r.start..row.start + r.end),
                             t.highlight(color),
@@ -619,7 +622,12 @@ impl Editor {
                 // Text that carries a comment (v2 `.cm`): a yellow wash and a 1.5 px gold underline under each piece
                 // of it on the line. The comment is opened from its passage, the sidebar or the menu, not a margin dot.
                 if !matches!(row.kind, Kind::Code | Kind::Fence) {
-                    for (_, noted, _) in md::comments(&self.content[row.start..end]) {
+                    for (_, noted, _) in row
+                        .marks(&self.content[row.start..end])
+                        .comments
+                        .iter()
+                        .cloned()
+                    {
                         mark(
                             &(row.start + noted.start..row.start + noted.end),
                             crate::ui::widgets::passage_tint(t),
