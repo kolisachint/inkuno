@@ -145,7 +145,7 @@ mod tests {
     fn dark_and_light_differ_and_follow_the_logic_palette() {
         let dark = quiet_palette(true);
         let light = quiet_palette(false);
-        assert_eq!(dark.sheet, 0x1c1c1e);
+        assert_eq!(dark.sheet, 0x1b1f1d);
         assert_eq!(light.sheet, 0xffffff);
         assert_ne!(dark, light);
         assert_eq!(dark, Palette::from(&logic::DARK));
