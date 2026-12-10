@@ -122,6 +122,20 @@ pub fn toggle_task(note_text: &str, line: usize) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// Where line `line` (0-based) of the note starts, in bytes.
+pub fn line_start(note_text: &str, line: usize) -> usize {
+    note_text.split('\n').take(line).map(|l| l.len() + 1).sum()
+}
+
+/// The one-character edit that flips the box of task line `line`, as `toggle_task` flips it: its byte
+/// range in the note and what replaces it. An open note takes it as one undo step.
+pub fn toggle_edit(note_text: &str, line: usize) -> Option<(Range<usize>, &'static str)> {
+    let (_, text) = outside_code(note_text).find(|&(n, _)| n == line)?;
+    let p = parse(text)?;
+    let at = line_start(note_text, line) + p.box_at + 1;
+    Some((at..at + 1, if p.done { " " } else { "x" }))
+}
+
 /// Sorts tasks of notes for a list: the earlier due date first (overdue first), then the tasks
 /// with no date, then by priority, by path, and by line.
 pub fn sort_tasks(v: &mut [(String, Task)]) {

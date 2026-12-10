@@ -40,6 +40,9 @@ pub struct Prefs {
     /// in the config folder. Read when Inkuno starts, so a change takes effect at the next start. While a
     /// vault is open the scratch notes are in its `.inkuno/scratch` and this setting is not used.
     pub scratch: String,
+    /// The filters saved in the Tasks view, as (name, query), in the order they were saved: one
+    /// `filter=name<TAB>query` line each. A name is never empty and has no tab or line break.
+    pub filters: Vec<(String, String)>,
 }
 
 /// Which windows open when the app starts: every window of the last session, only the window of the
@@ -145,6 +148,7 @@ impl Prefs {
             launch: String::new(),
             open_folder: String::new(),
             scratch: String::new(),
+            filters: Vec::new(),
         };
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             match key {
@@ -181,6 +185,13 @@ impl Prefs {
                 "launch" => prefs.launch = value.into(),
                 "open_folder" => prefs.open_folder = value.into(),
                 "scratch" => prefs.scratch = value.into(),
+                "filter" => {
+                    if let Some((name, query)) = value.split_once('\t')
+                        && !name.is_empty()
+                    {
+                        prefs.filters.push((name.into(), query.into()));
+                    }
+                }
                 _ => {}
             }
         }
@@ -221,6 +232,9 @@ impl Prefs {
             if !value.is_empty() {
                 text.push_str(&format!("{key}={value}\n"));
             }
+        }
+        for (name, query) in &self.filters {
+            text.push_str(&format!("filter={name}\t{query}\n"));
         }
         text
     }
@@ -395,5 +409,30 @@ mod tests {
         assert_eq!(Prefs::parse("theme=Quiet Dark\n").theme, "Dark");
         assert_eq!(Prefs::parse("theme=Quiet Light\n").theme, "Light");
         assert_eq!(Prefs::parse("theme=Quiet\n").theme, "Quiet");
+    }
+}
+
+#[cfg(test)]
+mod saved_filter_tests {
+    use super::*;
+
+    #[test]
+    fn saved_filters_are_kept_in_order_and_read_back() {
+        let prefs = Prefs {
+            filters: vec![
+                ("p1".into(), "p1".into()),
+                ("Work".into(), "#Work & !no date".into()),
+            ],
+            ..Prefs::parse("")
+        };
+        let text = prefs.to_text();
+        assert!(text.contains("filter=Work\t#Work & !no date\n"));
+        assert_eq!(Prefs::parse(&text).filters, prefs.filters);
+        // A line without a query, or with an empty name, is not a filter.
+        assert!(
+            Prefs::parse("filter=nothing\nfilter=\tq\n")
+                .filters
+                .is_empty()
+        );
     }
 }
