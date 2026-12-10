@@ -3476,7 +3476,8 @@ impl Editor {
     /// view, table frames, clickable zones.
     pub(super) fn place(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
         // The file's line numbers: the index of the text, rebuilt only when the text moves.
-        if self.lines.0 != self.version {
+        // The gutter's index is only read while the numbers show; it is rebuilt then, if the text moved since.
+        if self.theme.line_numbers && self.lines.0 != self.version {
             let hidden = crate::logic::review::hidden(&self.pending);
             self.lines = (self.version, FileLines::new(&self.content, &hidden));
         }
