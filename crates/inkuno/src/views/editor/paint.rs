@@ -326,6 +326,13 @@ impl Editor {
                     )
                 }
                 Kind::Quote => {
+                    // A quote's code or table is a block of its own: its band (below) has the corners, not the box.
+                    let boxed = !matches!(row.held(), Kind::Code | Kind::Fence | Kind::Table);
+                    let (head, foot) = if boxed {
+                        (row.head, row.foot)
+                    } else {
+                        (false, false)
+                    };
                     // A callout is its tinted shape alone, lined up with the code blocks; a plain quote keeps a thin neutral bar.
                     if let Some(tint) = row.tint {
                         // 7 % of the tint, a 1 px line of 22 %, and the alert's icon on its first line (not live).
@@ -333,14 +340,14 @@ impl Editor {
                         let (y, h) = callout_span(row, top, CALLOUT_ROOM * s);
                         let one = px(1.);
                         let rim = gpui::Edges {
-                            top: if row.head { one } else { px(0.) },
+                            top: if head { one } else { px(0.) },
                             right: one,
-                            bottom: if row.foot { one } else { px(0.) },
+                            bottom: if foot { one } else { px(0.) },
                             left: one,
                         };
                         window.paint_quad(quad(
                             block(px(0.), y, w, h),
-                            corners(t.block_radius(), row),
+                            corners_of(t.block_radius(), head, foot),
                             tint.opacity(0.07),
                             rim,
                             // 22 % of the tint over the page, so the rim is not drawn darker over the fill.
@@ -357,7 +364,7 @@ impl Editor {
                                 .corner_radii(corners(px(1.5), row)),
                             );
                         }
-                        if row.head && !row.live {
+                        if head && !row.live {
                             let icon = px(16. * s);
                             let at = Bounds::new(
                                 point(o.x + px(14. * s), text_top + (row.lh - icon) / 2.),
@@ -386,6 +393,23 @@ impl Editor {
                             );
                         }
                     }
+                    // A quoted code block: its band from the quote's inset, as a block at top level.
+                    if matches!(row.held(), Kind::Code | Kind::Fence) && !row.fold.whole() {
+                        let s = t.size / crate::logic::prefs::Prefs::SIZE;
+                        let right = if row.tint.is_some() {
+                            px(14. * s)
+                        } else {
+                            px(0.)
+                        };
+                        let (y, h) = shape_span(row, top, t.px(3.));
+                        window.paint_quad(
+                            fill(
+                                block(row.inset, y, (w - row.inset - right).max(px(0.)), h),
+                                t.code_bg,
+                            )
+                            .corner_radii(corners(t.band(), row)),
+                        );
+                    }
                 }
                 Kind::Rule if !row.live => {
                     let mid = top + row.height / 2.;
@@ -410,7 +434,7 @@ impl Editor {
                 _ => {}
             }
             // A table wider than the page is cut at its edges.
-            let frame = (row.kind == Kind::Table)
+            let frame = (row.held() == Kind::Table)
                 .then(|| {
                     self.tables
                         .iter()
@@ -419,7 +443,7 @@ impl Editor {
                 })
                 .flatten();
             let (left, wide) = frame.map_or((o.x, w), |f| (f.left(), f.size.width));
-            let mask = (row.kind == Kind::Table).then(|| ContentMask {
+            let mask = (row.held() == Kind::Table).then(|| ContentMask {
                 bounds: Bounds::new(point(left - px(2.), top), size(wide + px(4.), row.height)),
             });
             if row.hidden() {
@@ -442,7 +466,7 @@ impl Editor {
                     // The table ends here when nothing but dash lines follows.
                     let ends = self.rows[i + 1..]
                         .iter()
-                        .take_while(|r| r.kind == Kind::Table)
+                        .take_while(|r| r.held() == Kind::Table)
                         .all(Row::hidden);
                     grid.paint_back(
                         Bounds::new(point(left, top), size(wide, row.height - row.gap)),
@@ -555,9 +579,12 @@ impl Editor {
                 };
                 // Tags are pills: the accent at 10 % behind the text, a little wider and shorter than the line, so
                 // that the text and the line's height stay where they are. A tag cut by a wrap is one pill per line.
-                if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
+                if !matches!(
+                    row.held(),
+                    Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule
+                ) {
                     let (pad, tall, lift) = (t.px(3.), row.lh * 0.78, row.lh * 0.11);
-                    for r in md::tags(&self.content[row.start..end], row.kind == Kind::Table) {
+                    for r in md::tags(&self.content[row.start..end], row.held() == Kind::Table) {
                         for (x, y, width) in spans_of(r) {
                             window.paint_quad(
                                 fill(
@@ -597,9 +624,12 @@ impl Editor {
                     }
                 }
                 // Highlighted text (`==text==`), under the selection; matches and comments go over it.
-                if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
+                if !matches!(
+                    row.held(),
+                    Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule
+                ) {
                     for (r, color) in
-                        md::highlights(&self.content[row.start..end], row.kind == Kind::Table)
+                        md::highlights(&self.content[row.start..end], row.held() == Kind::Table)
                     {
                         mark(
                             &(row.start + r.start..row.start + r.end),
@@ -618,7 +648,7 @@ impl Editor {
                 }
                 // Text that carries a comment (v2 `.cm`): a yellow wash and a 1.5 px gold underline under each piece
                 // of it on the line. The comment is opened from its passage, the sidebar or the menu, not a margin dot.
-                if !matches!(row.kind, Kind::Code | Kind::Fence) {
+                if !matches!(row.held(), Kind::Code | Kind::Fence) {
                     for (_, noted, _) in md::comments(&self.content[row.start..end]) {
                         mark(
                             &(row.start + noted.start..row.start + noted.end),
@@ -759,7 +789,7 @@ impl Editor {
                     if let Some(line) = row.shaped.line.as_ref().filter(|_| !row.src_hidden()) {
                         let at = lead.map_or(px(0.), |l| l.width);
                         // A code line scrolls under its gutter, which stays in view: its text is cut there.
-                        let mask = (row.kind == Kind::Code).then(|| ContentMask {
+                        let mask = (row.held() == Kind::Code).then(|| ContentMask {
                             bounds: Bounds::new(
                                 point(o.x + row.gutter, top),
                                 size(self.width - row.gutter, row.height),
@@ -850,7 +880,7 @@ impl Editor {
             }
             if let Some((image, s)) = &row.image {
                 let at = block(
-                    centred(w, s.width),
+                    row.inset + centred(w - row.inset, s.width),
                     o.y + row.image_top(),
                     s.width,
                     s.height,
@@ -889,17 +919,20 @@ impl Editor {
                     );
                     caption
                         .paint(
-                            point(o.x, o.y + row.image_top() + s.height.max(COPY_SIZE)),
+                            point(
+                                o.x + row.inset,
+                                o.y + row.image_top() + s.height.max(COPY_SIZE),
+                            ),
                             CAPTION,
                             TextAlign::Center,
-                            Some(w),
+                            Some(w - row.inset),
                             window,
                             cx,
                         )
                         .ok();
                 }
             } else if let Some(frame) = &row.frame {
-                let left = centred(w, frame.size.width);
+                let left = row.inset + centred(w - row.inset, frame.size.width);
                 let at = block(
                     left,
                     o.y + row.image_top(),
@@ -1420,9 +1453,14 @@ impl Editor {
 
 /// The corners a line of a block rounds: the top ones if it starts the block, the bottom ones if it ends it.
 fn corners(radius: Pixels, row: &Row) -> Corners<Pixels> {
+    corners_of(radius, row.head, row.foot)
+}
+
+/// `corners` for a line that starts (`head`) or ends (`foot`) its block.
+fn corners_of(radius: Pixels, head: bool, foot: bool) -> Corners<Pixels> {
     let (top, bottom) = (
-        if row.head { radius } else { px(0.) },
-        if row.foot { radius } else { px(0.) },
+        if head { radius } else { px(0.) },
+        if foot { radius } else { px(0.) },
     );
     Corners {
         top_left: top,
