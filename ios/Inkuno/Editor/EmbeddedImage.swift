@@ -168,16 +168,12 @@ struct ImageLayout: Equatable {
         return ImageLayout(placed: placed, spacing: spacing)
     }
 
-    /// The size a picture draws at in a column, as desktop draws it (`fit` in crates/inkuno/src/views/editor/images.rs,
-    /// without `width=`/`height=` attributes): a picture narrower than half the column keeps its natural size, and
-    /// one at or above half fills the column, aspect kept. So a picture never draws wider than the column.
+    /// The size a picture draws at in a column, as desktop draws it (core `image_display_size`): a picture
+    /// narrower than half the column keeps its natural size, and one at or above half fills the column.
     static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
-        guard natural.width > 0, natural.height > 0, columnWidth > 0 else {
-            return .zero
-        }
-        guard natural.width >= columnWidth / 2 else {
-            return natural
-        }
-        return CGSize(width: columnWidth, height: columnWidth * natural.height / natural.width)
+        let size = InkunoCore.imageDisplaySize(
+            naturalW: Double(natural.width), naturalH: Double(natural.height), textWidth: Double(columnWidth)
+        )
+        return CGSize(width: size.w, height: size.h)
     }
 }

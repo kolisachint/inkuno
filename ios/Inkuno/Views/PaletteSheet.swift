@@ -28,13 +28,19 @@ struct PaletteSheet: View {
     /// The pending changes of `currentNote`, read on load: the Accept/Reject all commands show only when it is not 0.
     @State private var pendingCount = 0
 
-    private var isCommandMode: Bool {
-        query.hasPrefix(">")
+    /// The query's mode and text (core `palette_query_mode`): commands after a leading ">", the `@` day
+    /// form, or a note search.
+    private var parsed: InkunoCore.PaletteQuery {
+        InkunoCore.paletteQueryMode(query: query)
     }
 
-    /// The query without the ">" prefix, trimmed.
+    private var isCommandMode: Bool {
+        parsed.mode == "commands"
+    }
+
+    /// The query's text without the ">" prefix, trimmed.
     private var needle: String {
-        (isCommandMode ? String(query.dropFirst()) : query).trimmingCharacters(in: .whitespaces)
+        parsed.text
     }
 
     private var recent: [VaultEntry] {
@@ -98,7 +104,7 @@ struct PaletteSheet: View {
                     } header: {
                         InkSectionTitle("Recent")
                     }
-                } else if needle.hasPrefix("@") {
+                } else if parsed.mode == "date" {
                     Section {
                         Button("Today's note") { openToday() }
                         ForEach(contentHits) { hit in

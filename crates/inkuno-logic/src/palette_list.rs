@@ -79,6 +79,41 @@ pub fn recent(mtimes: &[Option<i64>], limit: usize) -> Vec<usize> {
     order
 }
 
+/// What a palette query asks for: the notes it searches, the `>` commands, or the `@` day form of
+/// the phone's palette (its note of a day, `@today`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryMode {
+    Notes,
+    Commands,
+    Date,
+}
+
+/// A palette query read by `parse_query`: its mode, and its text with the spaces and tabs at both
+/// ends removed (the `>` of a command query is not in it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Query {
+    pub mode: QueryMode,
+    pub text: String,
+}
+
+/// The mode of a typed query. A query that starts with `>` (before any space) lists the commands;
+/// one whose trimmed text starts with `@` is the date form; anything else searches the notes.
+pub fn parse_query(typed: &str) -> Query {
+    let (mode, rest) = match typed.strip_prefix('>') {
+        Some(rest) => (QueryMode::Commands, rest),
+        None => (QueryMode::Notes, typed),
+    };
+    let text = rest.trim_matches([' ', '\t']);
+    let mode = match mode {
+        QueryMode::Notes if text.starts_with('@') => QueryMode::Date,
+        other => other,
+    };
+    Query {
+        mode,
+        text: text.to_string(),
+    }
+}
+
 /// Whether the palette offers to create the typed note: something is typed and no note has that
 /// name already (case aside).
 pub fn offers_create(query: &str, names: &[String]) -> bool {
@@ -95,6 +130,24 @@ pub fn note_file_stem(typed: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_query_is_a_command_a_day_or_a_note_search() {
+        let q = |typed: &str| parse_query(typed);
+        assert_eq!(q("> new fol").mode, QueryMode::Commands);
+        assert_eq!(q("> new fol").text, "new fol");
+        assert_eq!(q(">").text, "");
+        assert_eq!(q("  @today ").mode, QueryMode::Date);
+        assert_eq!(q("  @today ").text, "@today");
+        assert_eq!(q("Plan").mode, QueryMode::Notes);
+        assert_eq!(q(" \tPlan \t").text, "Plan");
+        assert_eq!(q("").mode, QueryMode::Notes);
+        // The space before `>` makes it a note search, as on the phone's palette.
+        assert_eq!(q(" >x").mode, QueryMode::Notes);
+        assert_eq!(q("a@b").mode, QueryMode::Notes);
+        // Only the first `>` marks the command mode: the rest is its text.
+        assert_eq!(q(">> x").text, "> x");
+    }
 
     fn titles(list: &[Command]) -> Vec<&'static str> {
         list.iter().map(|c| c.title).collect()

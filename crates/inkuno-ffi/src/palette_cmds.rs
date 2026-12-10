@@ -46,6 +46,29 @@ pub fn palette_commands(
         .collect()
 }
 
+/// A palette query as the phone reads it: `mode` is `notes` (search the notes), `commands` (the
+/// `>` commands) or `date` (the `@` day form), and `text` what the mode searches for.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct PaletteQuery {
+    pub mode: String,
+    pub text: String,
+}
+
+/// The mode and the text of the typed palette query (see `palette_list::parse_query`).
+#[uniffi::export]
+pub fn palette_query_mode(query: String) -> PaletteQuery {
+    let parsed = palette_list::parse_query(&query);
+    let mode = match parsed.mode {
+        palette_list::QueryMode::Notes => "notes",
+        palette_list::QueryMode::Commands => "commands",
+        palette_list::QueryMode::Date => "date",
+    };
+    PaletteQuery {
+        mode: mode.to_string(),
+        text: parsed.text,
+    }
+}
+
 /// Whether a command's label matches the typed query, as on the desktop: the label holds it, or
 /// each typed word starts one of its words (`new fol`: `New folder`). Accents and case aside.
 #[uniffi::export]
@@ -188,5 +211,17 @@ mod tests {
             note: None,
         };
         assert_eq!(revision_title(header), "Automatic version");
+    }
+
+    #[test]
+    fn the_query_mode_is_named_for_the_phone() {
+        let q = palette_query_mode("> Bold ".into());
+        assert_eq!((q.mode.as_str(), q.text.as_str()), ("commands", "Bold"));
+        let q = palette_query_mode("  @2026-11-24".into());
+        assert_eq!((q.mode.as_str(), q.text.as_str()), ("date", "@2026-11-24"));
+        let q = palette_query_mode("Week".into());
+        assert_eq!((q.mode.as_str(), q.text.as_str()), ("notes", "Week"));
+        let q = palette_query_mode("".into());
+        assert_eq!((q.mode.as_str(), q.text.as_str()), ("notes", ""));
     }
 }

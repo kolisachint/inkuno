@@ -342,11 +342,11 @@ enum HTMLTitle {
     /// How much of the head is read: the first 16 KB.
     static let headBytes = 16 * 1024
 
-    /// What the tree and the page title show: the `<title>` when there is one, else the file name.
+    /// What the tree and the page title show: the `<title>` when there is one, else the file name (core
+    /// `html_page_title`). An unreadable head counts as empty, so the file name stands.
     @MainActor
     static func displayTitle(for url: URL, vault: VaultStore) -> String {
-        let fallback = url.deletingPathExtension().lastPathComponent
-        guard let head = try? vault.readPageHead(at: url, limit: headBytes) else { return fallback }
-        return InkunoCore.htmlTitle(head: head) ?? fallback
+        let head = (try? vault.readPageHead(at: url, limit: headBytes)) ?? ""
+        return InkunoCore.htmlPageTitle(html: head, fileName: url.lastPathComponent)
     }
 }
