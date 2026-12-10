@@ -586,6 +586,20 @@ final class MarkdownEditorController: NSObject {
         return (textView.textContainerInset.left, visible, offset)
     }
 
+    /// Makes the layout of the source `lines` current, so their fragments hold the frames the figures read. Nothing is
+    /// laid out when the lines are not in the document.
+    private func ensureLayout(lines: ClosedRange<Int>) {
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              lines.upperBound < layouts.count else { return }
+        let first = layouts[lines.lowerBound]
+        let last = layouts[lines.upperBound]
+        guard let start = content.location(content.documentRange.location, offsetBy: first.startUTF16),
+              let end = content.location(content.documentRange.location, offsetBy: last.startUTF16 + max(1, last.lenUTF16)),
+              let range = NSTextRange(location: start, end: end) else { return }
+        manager.ensureLayout(for: range)
+    }
+
     /// The bottom of a source line's text, in the text view's content space, without the paragraph spacing after
     /// it: the room a figure or picture reserves starts exactly here. Read from the line's own fragment (its last
     /// line fragment), not from a text segment, which may or may not run through the spacing. Nil while not laid out.
@@ -605,8 +619,13 @@ final class MarkdownEditorController: NSObject {
     private func lineBaseline(at location: Int) -> CGFloat? {
         guard let manager = textView.textLayoutManager,
               let content = manager.textContentManager,
-              let at = content.location(content.documentRange.location, offsetBy: location),
-              let fragment = manager.textLayoutFragment(for: at),
+              let at = content.location(content.documentRange.location, offsetBy: location) else { return nil }
+        // The character's own layout is made current before its fragment's frame is read, as `lineBottom` does: a row
+        // restyled by a table scroll would otherwise hand back a frame from before the restyle.
+        if let next = content.location(at, offsetBy: 1), let range = NSTextRange(location: at, end: next) {
+            manager.ensureLayout(for: range)
+        }
+        guard let fragment = manager.textLayoutFragment(for: at),
               let paragraph = fragment.textElement?.elementRange else { return nil }
         let offset = content.offset(from: paragraph.location, to: at)
         guard let line = fragment.textLineFragments.first(where: { $0.characterRange.contains(offset) })
@@ -1076,7 +1095,12 @@ final class MarkdownEditorController: NSObject {
         let scrollable = max(0, widths.table - widths.visible)
         tableOffsets[start] = min(max(0, (tableOffsets[start] ?? 0) - dragged), scrollable)
         // Restyling the table's lines sets their new offset, and the text view redraws the fragments that show it.
-        style(Array(layouts.tableBlock(containing: start)))
+        let block = layouts.tableBlock(containing: start)
+        style(Array(block))
+        // The restyle invalidates the table's layout: its formulas are placed again once that layout is current, so
+        // they stay in their rows and do not read the frames from before the scroll.
+        ensureLayout(lines: block)
+        syncFigureViews()
         textView.setNeedsDisplay()
     }
 }
