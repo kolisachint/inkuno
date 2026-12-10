@@ -27,7 +27,6 @@ final class ConflictMergeTests: XCTestCase {
         XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
         XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week (plan).md")))
         XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25) tomorrow.md")))
-        XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
         XCTAssertNotNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25).md")))
     }
 
