@@ -221,6 +221,24 @@ final class VaultStore {
         return images
     }
 
+    /// Every folder under the vault, found recursively. Used by the Home folders list.
+    func allFolders() throws -> [VaultEntry] {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        var folders: [VaultEntry] = []
+        var pending = [root]
+        while let folder = pending.popLast() {
+            for entry in try entries(in: folder) {
+                switch entry.kind {
+                case .folder:
+                    folders.append(entry)
+                    pending.append(entry.url)
+                case .note, .page, .image: break
+                }
+            }
+        }
+        return folders
+    }
+
     /// The first `limit` bytes of a page, for its `<title>` (app-ui §25: the first 16 KB of the file).
     func readPageHead(at url: URL, limit: Int) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
