@@ -7,6 +7,8 @@ use super::*;
 #[gpui::test]
 #[ignore]
 fn paste_scale(cx: &mut TestAppContext) {
+    // Tests redo the whole layout on the side, to check it: not here, we measure.
+    unsafe { std::env::set_var("INKUNO_NO_COMPARE", "1") };
     let root = std::env::temp_dir().join(format!("inkuno-paste-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let _config = isolated_config(&root);
