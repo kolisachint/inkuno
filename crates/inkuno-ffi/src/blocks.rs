@@ -102,6 +102,22 @@ pub fn note_pictures(text: String, note_path: String) -> Vec<PictureInfo> {
         .collect()
 }
 
+/// A size in points: a width and a height.
+#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The size a picture of `natural_w` x `natural_h` draws at in a text column `text_width` points
+/// wide, when its markup gives no size: natural below half the column, full width from half, aspect
+/// kept (see `inkuno_logic::markdown::display_size`). `0 x 0` when a size or the column is not above zero.
+#[uniffi::export]
+pub fn image_display_size(natural_w: f64, natural_h: f64, text_width: f64) -> Size {
+    let (w, h) = md::display_size((natural_w, natural_h), text_width);
+    Size { w, h }
+}
+
 /// The vault-relative path of a picture's `src` (percent-decoded, as `PictureInfo.src`) in the note
 /// at `note_path`; `None` for a remote source or a path above the vault root.
 #[uniffi::export]
@@ -181,6 +197,30 @@ mod tests {
         month: 11,
         day: 24,
     };
+
+    #[test]
+    fn an_unsized_picture_is_natural_below_half_the_column_and_full_from_it() {
+        assert_eq!(
+            image_display_size(140.0, 70.0, 300.0),
+            Size { w: 140.0, h: 70.0 }
+        );
+        assert_eq!(
+            image_display_size(150.0, 75.0, 300.0),
+            Size { w: 300.0, h: 150.0 }
+        );
+        assert_eq!(
+            image_display_size(400.0, 200.0, 300.0),
+            Size { w: 300.0, h: 150.0 }
+        );
+        assert_eq!(
+            image_display_size(0.0, 200.0, 300.0),
+            Size { w: 0.0, h: 0.0 }
+        );
+        assert_eq!(
+            image_display_size(400.0, 200.0, 0.0),
+            Size { w: 0.0, h: 0.0 }
+        );
+    }
 
     #[test]
     fn figures_carry_utf16_offsets_and_lines() {
