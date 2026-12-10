@@ -201,10 +201,8 @@ struct HomeView: View {
             .padding(InkMetrics.cardPaddingH)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.card, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: InkRadius.card, style: .continuous)
-                    .stroke(InkColor.line, lineWidth: 1)
-            )
+            // The prototype's daily card is a white sheet lifted by a soft shadow, with no border.
+            .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, InkMetrics.cardMarginH)
