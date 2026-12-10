@@ -39,6 +39,8 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+Shift+C` | Copy the code block, else the note |
 | `Ctrl+click` | Open a \[\[link\]\], \#tag or URL |
 | `Ctrl+,` | Settings: appearance, editor, files, shortcuts, about |
+|  | Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also on an empty pane) |
+|  | Tasks: every open task of the vault, picked by a filter such as today \| overdue, p1 or \#Work; saved filters |
 | `F1` / `Ctrl+/` | This shortcuts page (also F1): every shortcut, changed here |
 | `Ctrl+Q` | Save and quit; stay open if saving fails |
 

@@ -9,6 +9,7 @@ mod comments;
 mod config;
 mod files;
 mod help;
+mod home;
 pub(crate) mod keymap;
 mod library;
 mod listing;
@@ -24,6 +25,8 @@ mod settings;
 mod settings_tab;
 mod sidebar;
 mod tabs;
+mod tasks;
+mod tasks_tab;
 mod toasts;
 mod versions;
 mod windows;
@@ -41,7 +44,7 @@ use crate::logic::{
     layout::{self, Node, Side, Zone},
     markdown,
     prefs::Prefs,
-    recall, session, wiki,
+    session, wiki,
 };
 use crate::platform::{self, clock::today, vault};
 use crate::ui::keys::{self, MOD};
@@ -148,6 +151,8 @@ struct Shell {
     menu_scroll: gpui::ScrollHandle,
     /// Open notes, most recent first.
     recent: Vec<PathBuf>,
+    /// The vault's tasks, for Home, the Tasks tab and the sidebar's count (`tasks.rs`).
+    tasks: tasks::TaskIndex,
     save_gen: usize,
     /// Icons of the vault's notes, files and folders (see `vault::load_icons`).
     icons: std::collections::HashMap<PathBuf, String>,
@@ -294,6 +299,7 @@ impl Shell {
             unreadable: Vec::new(),
             menu: None,
             recent: Vec::new(),
+            tasks: Default::default(),
             save_gen: 0,
             icons: Default::default(),
             icon_pick: None,

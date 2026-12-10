@@ -15,6 +15,7 @@
 - [Comments](comments.md)
 - [Assistant](assistant.md)
 - [Daily notes](daily-notes.md)
+- [Home and tasks](home-and-tasks.md)
 
 # Finding your way
 

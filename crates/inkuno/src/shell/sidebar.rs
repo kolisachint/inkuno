@@ -1465,6 +1465,30 @@ impl Shell {
                         ),
                 ),
             );
+        // Home and Tasks lead the list: the Tasks row counts the open tasks of the vault.
+        let open = self.open_task_count();
+        let home = nav_row(
+            "nav-home",
+            "note.svg",
+            tr("Home", "Accueil").to_string(),
+            String::new(),
+            self.pane().home.is_some(),
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_home(window, cx)));
+        let tasks = nav_row(
+            "nav-tasks",
+            "list-task.svg",
+            tr("Tasks", "Tâches").to_string(),
+            if open > 0 {
+                open.to_string()
+            } else {
+                String::new()
+            },
+            self.pane().tasks.is_some(),
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_tasks(None, window, cx)));
         div()
             .flex_none()
             .w_full()
@@ -1472,6 +1496,8 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(t.px(2.))
+            .child(home)
+            .child(tasks)
             .child(search)
             .child(today)
             .child(notes)

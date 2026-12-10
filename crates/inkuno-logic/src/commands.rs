@@ -433,6 +433,8 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
             "clock.svg",
             Go,
         ),
+        ("app::ShowHome", tr("Home", "Accueil"), "note.svg", Go),
+        ("app::ShowTasks", tr("Tasks", "Tâches"), "list-task.svg", Go),
         (
             "app::ToggleAssistant",
             tr("Assistant", "Assistant"),

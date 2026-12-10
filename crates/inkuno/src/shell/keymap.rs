@@ -69,6 +69,8 @@ pub(super) fn help_sections(bound: &[keys::Bind], changes: &keys::Changes) -> ke
                 k(&CopyAll, tr("Copy the code block, else the note", "Copier le bloc de code, sinon la note")),
                 t(&format!("{MOD}+{click}"), tr("Open a [[link]], #tag or URL", "Ouvrir un [[lien]], #tag ou URL")),
                 k(&OpenSettings, tr("Settings: appearance, editor, files, shortcuts, about", "Réglages : apparence, éditeur, fichiers, raccourcis, à propos")),
+                k(&ShowHome, tr("Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also on an empty pane)", "Accueil : la date, la note du jour et son avancement, les tâches du jour ou en retard, les notes ouvertes en dernier (aussi sur un volet vide)")),
+                k(&ShowTasks, tr("Tasks: every open task of the vault, picked by a filter such as today | overdue, p1 or #Work; saved filters", "Tâches : chaque tâche ouverte du coffre, choisie par un filtre comme today | overdue, p1 ou #Travail ; filtres enregistrés")),
                 k(&ToggleHelp, tr("This shortcuts page (also F1): every shortcut, changed here", "Cette page des raccourcis (aussi F1) : chaque raccourci, modifiable ici")),
                 k(&Quit, tr("Save and quit; stay open if saving fails", "Enregistrer et quitter ; rester ouvert si l’enregistrement échoue")),
             ],
