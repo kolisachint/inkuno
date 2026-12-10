@@ -38,6 +38,7 @@
 		<string>JetBrainsMono-Bold.ttf</string>
 		<string>JetBrainsMono-Italic[wght].ttf</string>
 		<string>JetBrainsMono-BoldItalic.ttf</string>
+		<string>SourceSerif4-Semibold.otf</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

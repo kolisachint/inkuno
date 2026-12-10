@@ -60,6 +60,8 @@ targets:
         buildPhase: resources
       - path: ../crates/inkuno-ui/assets/fonts/JetBrainsMono-BoldItalic.ttf
         buildPhase: resources
+      - path: ../crates/inkuno-ui/assets/fonts/SourceSerif4-Semibold.otf
+        buildPhase: resources
     info:
       path: Config/Info.plist
       properties:
@@ -81,6 +83,7 @@ targets:
           - JetBrainsMono-Bold.ttf
           - JetBrainsMono-Italic[wght].ttf
           - JetBrainsMono-BoldItalic.ttf
+          - SourceSerif4-Semibold.otf
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
