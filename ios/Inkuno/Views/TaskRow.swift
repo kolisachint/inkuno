@@ -1,0 +1,187 @@
+import InkunoCore
+import SwiftUI
+
+extension FoundTask {
+    /// A key that tells the tasks of a list apart: the note's path and the task's line.
+    var key: String { "\(path)#\(task.line)" }
+
+    /// The note's name without its folder or `.md`, as the list shows it under the task.
+    var noteName: String {
+        URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+    }
+}
+
+/// The box of a task: a ring coloured by priority (p1 red, p2 amber, p3 blue, none faint), filled with a check when done.
+struct TaskBoxMark: View {
+    let priority: Int
+    let done: Bool
+
+    var body: some View {
+        ZStack {
+            if done {
+                Circle().fill(InkColor.accent)
+                Image(systemName: "checkmark")
+                    .font(InkType.scaled(11, weight: .bold))
+                    .foregroundStyle(.white)
+            } else {
+                Circle().strokeBorder(ringColor, lineWidth: priority < 4 ? 1.5 : 1)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .accessibilityHidden(true)
+    }
+
+    private var ringColor: Color {
+        switch priority {
+        case 1: return InkColor.alertCaution
+        case 2: return InkColor.alertWarning
+        case 3: return InkColor.alertNote
+        default: return InkColor.faint
+        }
+    }
+}
+
+/// One task: its box ticks it; its text opens the note at the task's line. Shared by Home and the Tasks screen.
+struct TaskRow: View {
+    let found: FoundTask
+    /// The day the due chip is read against (`DayISO.of`).
+    let today: String
+    let onToggle: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button(action: onToggle) {
+                TaskBoxMark(priority: Int(found.task.priority), done: found.task.done)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(found.task.done ? "Done. Reopen" : "Mark done")
+            .accessibilityIdentifier("task.box")
+
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(found.task.title.isEmpty ? found.task.text : found.task.title)
+                        .font(InkType.rowTitle)
+                        .foregroundStyle(InkColor.ink)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        if let due = found.task.due {
+                            dueChip(due)
+                        }
+                        ForEach(found.task.tags, id: \.self) { tag in
+                            Text("#\(tag)")
+                                .font(InkType.caption)
+                                .foregroundStyle(InkColor.accent)
+                        }
+                    }
+                    Text(found.noteName)
+                        .font(InkType.caption)
+                        .foregroundStyle(InkColor.soft)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("task.open")
+
+            Image(systemName: "chevron.right")
+                .font(InkType.scaled(12, weight: .semibold))
+                .foregroundStyle(InkColor.faint)
+                .padding(.top, 14)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+    }
+
+    /// The due date as a chip: red when overdue, accent when today, plain otherwise.
+    private func dueChip(_ iso: String) -> some View {
+        let overdue = DueLabel.isOverdue(iso, today: today)
+        let isToday = iso == today
+        let ink: Color = overdue ? InkColor.red : (isToday ? InkColor.accent : InkColor.soft)
+        let wash: Color = overdue ? InkColor.red.opacity(0.12) : (isToday ? InkColor.accent.opacity(0.12) : InkColor.chip)
+        return Text(DueLabel.text(for: iso, today: today))
+            .font(InkType.caption.weight(.medium))
+            .foregroundStyle(ink)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(wash, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}
+
+/// A card of task rows. Empty text shows when the list has none.
+struct TaskList: View {
+    let tasks: [FoundTask]
+    let today: String
+    let emptyText: String
+    let onToggle: (FoundTask) -> Void
+    let onOpen: (FoundTask) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if tasks.isEmpty {
+                Text(emptyText)
+                    .font(InkType.caption)
+                    .foregroundStyle(InkColor.faint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(InkMetrics.cardPaddingH)
+            } else {
+                ForEach(tasks, id: \.key) { found in
+                    TaskRow(
+                        found: found,
+                        today: today,
+                        onToggle: { onToggle(found) },
+                        onOpen: { onOpen(found) }
+                    )
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.rowGroup, style: .continuous))
+        .padding(.horizontal, InkMetrics.cardMarginH)
+    }
+}
+
+/// Ticks a task from a list. The box is written, then a toast offers Undo, which flips the same line back.
+@MainActor
+enum TaskTicks {
+    /// Flips the box of `found` (refused when its line no longer holds that task), shows the toast, then runs `reload`.
+    static func tick(
+        _ found: FoundTask,
+        in vault: VaultStore,
+        notice: Binding<InkNotice?>,
+        reload: @escaping () async -> Void
+    ) async {
+        do {
+            let done = try await TaskBook.shared.flip(
+                path: found.path, line: found.task.line, expecting: found.task.text, in: vault
+            )
+            notice.wrappedValue = InkNotice(done ? "Task done" : "Task reopened", duration: 4, actionTitle: "Undo") {
+                Task { @MainActor in
+                    await undo(found, in: vault, notice: notice, reload: reload)
+                }
+            }
+            await reload()
+        } catch {
+            notice.wrappedValue = InkNotice(error.localizedDescription)
+        }
+    }
+
+    /// Flips the same line back. The text is not checked: the undo is the box, not the words.
+    static func undo(
+        _ found: FoundTask,
+        in vault: VaultStore,
+        notice: Binding<InkNotice?>,
+        reload: @escaping () async -> Void
+    ) async {
+        do {
+            try await TaskBook.shared.flip(path: found.path, line: found.task.line, expecting: nil, in: vault)
+            await reload()
+        } catch {
+            notice.wrappedValue = InkNotice(error.localizedDescription)
+        }
+    }
+}
