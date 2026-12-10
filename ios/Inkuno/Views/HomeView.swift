@@ -488,7 +488,7 @@ struct HomeView: View {
 
         noteCount = snapshots.count
         let paths = snapshots.map { $0.path }
-        let allFolders = (try? vault.allFolders()) ?? []
+        let allFolders = (try? vault.folderEntries()) ?? []
         var rows: [FolderRow] = []
         for entry in allFolders {
             guard let relative = vault.relativePath(of: entry.url) else { continue }

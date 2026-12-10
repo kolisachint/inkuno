@@ -222,7 +222,7 @@ final class VaultStore {
     }
 
     /// Every folder under the vault, found recursively. Used by the Home folders list.
-    func allFolders() throws -> [VaultEntry] {
+    func folderEntries() throws -> [VaultEntry] {
         guard let root = vaultURL else { throw VaultError.noVault }
         var folders: [VaultEntry] = []
         var pending = [root]
