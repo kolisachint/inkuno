@@ -42,6 +42,12 @@ impl Shell {
         if pane.settings.is_some() {
             return tr("Settings", "Réglages").to_string();
         }
+        if pane.home.is_some() {
+            return tr("Home", "Accueil").to_string();
+        }
+        if pane.tasks.is_some() {
+            return tr("Tasks", "Tâches").to_string();
+        }
         if let Some(listing) = &pane.listing {
             return match nav::tag_of(&listing.of) {
                 Some(tag) => format!("#{tag}"),

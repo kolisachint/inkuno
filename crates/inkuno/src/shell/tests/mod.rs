@@ -13,6 +13,7 @@ mod enlarge;
 mod feedback;
 mod find_bar;
 mod floating;
+mod home_tasks;
 mod image_tab;
 mod keyboard;
 mod keycaps;
