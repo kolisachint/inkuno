@@ -1102,7 +1102,13 @@ impl Editor {
         // ponytail: the front matter changes the meaning of all its lines as soon as it opens or
         // closes; a keystroke inside it, or one that moves its end, therefore redoes the whole layout.
         // Treat it as a separate zone if long notes with front matter make you wait.
-        let meta = md::front_matter(&self.content);
+        // Only an edit at or after the old front matter leaves it as it was; a note that does not open
+        // with `---` has none, and reading that takes no scan.
+        let meta = match self.dmg {
+            Some(d) if laid.meta > 0 && d.prefix >= laid.meta => laid.meta,
+            _ if !self.content.starts_with("---") => 0,
+            _ => md::front_matter(&self.content),
+        };
         if meta != laid.meta || self.dmg.is_some_and(|d| d.prefix < meta) {
             return None;
         }
@@ -1769,7 +1775,11 @@ impl Editor {
         // row above it, set before the first line of the zone.
         let mut nesting: Nesting;
         // Front matter: its lines are written faded, monospaced, without being interpreted.
-        let meta = md::front_matter(&self.content);
+        // An incremental layout has the front matter of the last one (`plan` checked it).
+        let meta = match &plan {
+            Some(_) => self.laid.as_ref().map_or(0, |l| l.meta),
+            None => md::front_matter(&self.content),
+        };
         // Setext headings: the text lines above an underline are headings, the underline is markup.
         // Without a line that could underline a heading, there is no setext heading: the pass over the
         // whole text is skipped.
@@ -5441,5 +5451,25 @@ mod tests {
             "the line removed again"
         );
         assert_ne!(kind_at(&editor, cx, rule), Kind::Setext);
+    }
+
+    /// Front matter changes what its lines mean: a keystroke in the body after it is laid out from its own
+    /// lines, one in the front matter lays the note out in full.
+    #[gpui::test]
+    fn typing_after_the_front_matter_is_laid_out_incrementally(cx: &mut gpui::TestAppContext) {
+        let text = "---\ntitle: x\n---\n\nUn paragraphe.\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        let end = text.find("Fin.").unwrap() + "Fin.".len();
+        editor.update(cx, |e, cx| e.edit(end..end, "x", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full, "the body after the front matter");
+        assert_eq!(reused2, reused + 1);
+        let at = text.find("title").unwrap() + "title".len();
+        editor.update(cx, |e, cx| e.edit(at..at, "s", cx));
+        redraw(cx);
+        let (full3, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(full3 > full2, "the front matter is laid out in full");
     }
 }
