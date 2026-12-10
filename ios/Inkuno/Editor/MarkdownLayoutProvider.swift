@@ -129,6 +129,18 @@ extension Array where Element == LineLayout {
 }
 
 extension Array where Element == LineLayout {
+    /// The table blocks of the text, as the ranges of their lines, in order (`tableBlock(containing:)` of each table line).
+    var tableBlocks: [ClosedRange<Int>] {
+        var blocks: [ClosedRange<Int>] = []
+        for index in indices where self[index].kind == .table {
+            let block = tableBlock(containing: index)
+            if block != blocks.last {
+                blocks.append(block)
+            }
+        }
+        return blocks
+    }
+
     /// The fenced code blocks of the text, as the ranges of their lines with both fences, in order.
     var codeBlocks: [ClosedRange<Int>] {
         var blocks: [ClosedRange<Int>] = []

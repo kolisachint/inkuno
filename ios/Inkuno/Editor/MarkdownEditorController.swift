@@ -380,6 +380,7 @@ final class MarkdownEditorController: NSObject {
         // The same caret and revealed lines the styling pass uses (`style`), so each figure's `live` matches the styler's.
         figureLayout = FigureLayout.build(
             figures: figures, caretLine: caret, revealedLines: revealedLines,
+            tables: layouts.tableBlocks, showMarkersOnCaretLine: showMarkers,
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
             bodySize: scaledTextSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
