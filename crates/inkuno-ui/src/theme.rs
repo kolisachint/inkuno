@@ -898,6 +898,29 @@ impl Theme {
         }]
     }
 
+    /// A floating card (the prototype's `--shadow-menu`): a faint near edge and a soft fall, deeper on a
+    /// dark ground.
+    pub fn menu(&self) -> Vec<BoxShadow> {
+        let dark = self.bg.l < 0.5;
+        let (near, far) = if dark { (0.30, 0.45) } else { (0.05, 0.10) };
+        vec![
+            BoxShadow {
+                color: hsla(0., 0., 0., near),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(3.),
+                spread_radius: px(0.),
+                inset: false,
+            },
+            BoxShadow {
+                color: hsla(0., 0., 0., far),
+                offset: point(px(0.), self.px(if dark { 10. } else { 8. })),
+                blur_radius: self.px(if dark { 28. } else { 24. }),
+                spread_radius: px(0.),
+                inset: false,
+            },
+        ]
+    }
+
     /// Quiet's sheet edge (v2 `--shadow-note`): a 1 px hairline and a 10 px fall on the left of the note. Fainter
     /// on a light ground than on a dark one (the sheet's luminance tells which).
     pub fn note_shadow(&self) -> Vec<BoxShadow> {

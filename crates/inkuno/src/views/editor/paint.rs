@@ -1028,7 +1028,7 @@ impl Editor {
             }
         }
         if self.content.is_empty() {
-            // The rest of the empty page (date, keys, notes to reread) is in `Shell::render_empty`.
+            // Only the placeholder: Home is a tab of its own, never drawn over a note.
             label(tr("Write here…", "Écrivez ici…"), t.soft, window)
                 .paint(
                     point(o.x + px(8.), o.y + px(3.)),

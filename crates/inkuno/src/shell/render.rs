@@ -778,12 +778,6 @@ impl Shell {
                 .children(self.palette.clone())
     }
 
-    /// The empty page: the Home page (`home.rs`), the day and the notes to pick up again, laid over
-    /// the note. It disappears at the first keystroke.
-    pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        self.home_page(cx).absolute().inset_0().into_any_element()
-    }
-
     pub(super) fn render_pane(
         &mut self,
         pane: usize,
@@ -857,7 +851,7 @@ impl Shell {
             .map(|file| (file.path.clone(), file.kind.clone()));
         let note = match file {
             _ if self.pane().settings.is_some() => note.child(self.render_settings(cx)),
-            _ if self.pane().home.is_some() => note.child(self.render_home_tab(cx)),
+            _ if self.pane().home.is_some() => note.child(self.render_home_tab(group, cx)),
             _ if self.pane().tasks.is_some() => note.child(self.render_tasks_tab(cx)),
             _ if listing.is_some() => note.children(listing),
             _ if let Some(figure) = self.pane().figure.clone() => {
@@ -893,19 +887,12 @@ impl Shell {
                 image.update(cx, |image, _| image.sync(t, &path));
                 note.child(image)
             }
-            None => {
-                let empty = self
-                    .pane()
-                    .editor
-                    .read(cx)
-                    .text()
-                    .is_empty()
-                    .then(|| self.render_empty(cx));
-                note.child(self.pane().editor.clone())
-                    .children(empty)
-                    .children(talk)
-                    .children(hint)
-            }
+            // A note, empty or not: its text, and the "Write here…" placeholder when it is empty
+            // (painted by the editor). Home is a tab of its own, never drawn over a note.
+            None => note
+                .child(self.pane().editor.clone())
+                .children(talk)
+                .children(hint),
         };
         // While a tab or a file from the tree is dragged, the area that would receive it is tinted:
         // the whole pane, or the half a new pane would take.

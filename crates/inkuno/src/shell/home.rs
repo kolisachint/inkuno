@@ -24,7 +24,10 @@ pub(super) struct HomeTab {
 /// Below this width the two columns of Home stack.
 const ONE_COLUMN: f32 = 720.;
 
-/// A card of Home: the sheet with its border, as the cards of the other views.
+/// Below this width the actions of Home drop their shortcut hints (`New note  Ctrl+N`).
+const HINTS_FROM: f32 = 560.;
+
+/// A card of Home: the sheet with its faint border, as the prototype's cards.
 fn card(t: Theme) -> Div {
     div()
         .w_full()
@@ -38,12 +41,14 @@ fn card(t: Theme) -> Div {
         .overflow_hidden()
 }
 
-/// A card's heading: its title, its count, and what sits at its right.
-fn card_head(t: Theme, title: &str, count: usize, right: Option<gpui::AnyElement>) -> Div {
+/// A card's heading: its title, its count (when it has one), and what sits at its right. The title
+/// gives way first: it truncates, and the count and the right side keep their room.
+fn card_head(t: Theme, title: &str, count: Option<usize>, right: Option<gpui::AnyElement>) -> Div {
     div()
         .flex()
         .items_center()
         .justify_between()
+        .gap(t.px(12.))
         .px(t.px(14.))
         .pt(t.px(12.))
         .pb(t.px(10.))
@@ -53,17 +58,20 @@ fn card_head(t: Theme, title: &str, count: usize, right: Option<gpui::AnyElement
         .child(
             div()
                 .flex()
+                .flex_1()
+                .min_w_0()
                 .items_center()
                 .gap(t.px(6.))
-                .child(title.to_string())
-                .child(
+                .child(div().min_w_0().truncate().child(title.to_string()))
+                .children(count.map(|count| {
                     div()
+                        .flex_none()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.dim)
-                        .child(count.to_string()),
-                ),
+                        .child(count.to_string())
+                })),
         )
-        .children(right)
+        .children(right.map(|right| div().flex_none().whitespace_nowrap().child(right)))
 }
 
 /// The progress ring of the daily note: a track, the done share in accent, and `done/total` in its middle.
@@ -140,6 +148,15 @@ fn ring(done: usize, total: usize, t: Theme) -> impl IntoElement {
         )
 }
 
+/// The shortcut hint of an action button, or nothing when the pane is too narrow for hints.
+fn shortcut(hints: bool, cx: &Context<Shell>, action: &dyn gpui::Action) -> String {
+    if hints {
+        keys::of(cx, action)
+    } else {
+        String::new()
+    }
+}
+
 /// A button of the actions row: an icon, its name, and its shortcut. A click runs `action`.
 fn action_button(
     id: &'static str,
@@ -159,7 +176,7 @@ fn action_button(
         .flex_none()
         .items_center()
         .gap(t.px(8.))
-        .rounded(t.sheet())
+        .rounded(t.tab())
         .border_1()
         .border_color(t.line)
         .bg(t.panel)
@@ -195,7 +212,8 @@ impl Shell {
         let tab = match self.panes.iter().position(|pane| pane.home.is_some()) {
             Some(tab) => tab,
             None => {
-                self.add_tab(window, cx);
+                // An empty note that is spare takes the Home tab (as a file opened in it would).
+                self.fresh_tab(window, cx);
                 let tab = self.active;
                 self.panes[tab].home = Some(HomeTab {
                     focus: cx.focus_handle(),
@@ -213,28 +231,49 @@ impl Shell {
         cx.notify();
     }
 
-    /// The Home tab of the active pane, drawn in place of its note.
-    pub(super) fn render_home_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        self.home_page(cx).into_any_element()
+    /// The Home tab of pane `group`, drawn in place of its note.
+    pub(super) fn render_home_tab(&self, group: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let page = self.home_page(self.group_width(group), cx);
+        // Its focus is the tab's: input (and the shortcuts) reach the window through the page.
+        match self.pane().home.as_ref() {
+            Some(home) => page.track_focus(&home.focus).into_any_element(),
+            None => page.into_any_element(),
+        }
     }
 
-    /// The Home page: the view of the day. Drawn in the Home tab, and on an empty pane (where it is
-    /// the first thing a new vault shows). Scrolls when it is taller than the pane.
-    pub(super) fn home_page(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The width of pane `group` on screen: its share of the panes' area (the whole area when it is
+    /// shown alone). Measured while drawing, so it is one frame behind; 0 until it is measured.
+    fn group_width(&self, group: usize) -> Pixels {
+        let area = self.pane_box.get().size.width;
+        if self.alone() == Some(group) {
+            return area;
+        }
+        self.layout
+            .rects()
+            .into_iter()
+            .find(|(g, _)| *g == group)
+            .map_or(area, |(_, rect)| area * rect.w)
+    }
+
+    /// The Home page: the view of the day, in the Home tab. Never drawn over a note. Scrolls when it
+    /// is taller than the pane. `width` is the pane's width: under `ONE_COLUMN` the cards stack.
+    pub(super) fn home_page(&self, width: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let today = today();
-        let width = self.pane_box.get().size.width;
         let narrow = width > px(0.) && width < px(ONE_COLUMN);
+        let hints = width <= px(0.) || width >= px(HINTS_FROM);
         let pad = if narrow { 22. } else { 48. };
 
         let eyebrow = div()
             .text_size(t.px(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.accent)
-            .child(task_view::weekday(today));
+            .child(task_view::full_date(today));
+        // The title is the bundled serif, as the prototype's `.home h1` (40 px, SemiBold, 1.1).
         let title = div()
             .mt(t.px(2.))
             .mb(t.px(18.))
+            .font_family(crate::ui::assets::serif())
             .text_size(t.px(40.))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(t.px(44.))
@@ -249,7 +288,7 @@ impl Shell {
                 "home-new",
                 "plus.svg",
                 tr("New note", "Nouvelle note"),
-                keys::of(cx, &NewNote),
+                shortcut(hints, cx, &NewNote),
                 || Box::new(NewNote),
                 t,
                 cx,
@@ -258,7 +297,7 @@ impl Shell {
                 "home-scratch",
                 "pencil.svg",
                 tr("Scratch", "Brouillon"),
-                keys::of(cx, &NewScratch),
+                shortcut(hints, cx, &NewScratch),
                 || Box::new(NewScratch),
                 t,
                 cx,
@@ -267,7 +306,7 @@ impl Shell {
                 "home-search",
                 "search.svg",
                 tr("Search", "Rechercher"),
-                keys::of(cx, &OpenPalette),
+                shortcut(hints, cx, &OpenPalette),
                 || Box::new(OpenPalette),
                 t,
                 cx,
@@ -333,10 +372,7 @@ impl Shell {
             .wiki_path(&name)
             .and_then(|path| self.notes.iter().find(|n| n.path == path));
         let (done, total) = note.map_or((0, 0), |n| task::task_counts(&n.body));
-        let (label, excerpt) = match note {
-            Some(n) => (self.vault_rel(&n.path), recall::first_line(&n.body)),
-            None => (format!("{name}.md"), String::new()),
-        };
+        let excerpt = note.map_or(String::new(), |n| recall::first_line(&n.body));
         let summary = if total > 0 {
             format!(
                 "{done} {} {total} {}",
@@ -356,6 +392,7 @@ impl Shell {
             .bg(t.panel)
             .border_1()
             .border_color(t.line)
+            .shadow(t.menu())
             .cursor_pointer()
             .hover(|s| s.border_color(t.accent.opacity(0.35)))
             .child(
@@ -377,15 +414,22 @@ impl Shell {
                             )
                             .child(
                                 div()
-                                    .truncate()
                                     .mt(t.px(1.))
                                     .text_size(t.px(12.))
                                     .text_color(t.soft)
-                                    .child(format!("{summary} · {label}")),
+                                    .child(summary),
+                            )
+                            .child(
+                                div()
+                                    .mt(t.px(1.))
+                                    .text_size(t.px(12.))
+                                    .text_color(t.dim)
+                                    .child(task_view::long_date(today)),
                             ),
                     ),
             )
-            .child(
+            // The start of the note's text, when it has some: no empty rule otherwise.
+            .children((!excerpt.is_empty()).then(|| {
                 div()
                     .mt(t.px(12.))
                     .pt(t.px(11.))
@@ -395,8 +439,8 @@ impl Shell {
                     .line_height(t.px(21.))
                     .text_color(t.soft)
                     .line_clamp(3)
-                    .child(excerpt),
-            )
+                    .child(excerpt)
+            }))
             .on_click(cx.listener(|this, _, window, cx| this.open_today(window, cx)))
     }
 
@@ -422,7 +466,7 @@ impl Shell {
         let mut body = card(t).child(card_head(
             t,
             tr("Today and overdue", "Aujourd'hui et en retard"),
-            total,
+            Some(total),
             Some(all_tasks.into_any_element()),
         ));
         if rows.is_empty() {
@@ -471,7 +515,7 @@ impl Shell {
             .filter_map(|path| self.notes.iter().find(|n| &n.path == path))
             .take(5)
             .collect();
-        let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), notes.len(), None));
+        let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
         if notes.is_empty() {
             body = body.child(
                 div()
@@ -558,14 +602,5 @@ impl Shell {
             );
         }
         body
-    }
-
-    /// A path of the vault as the cards name it: relative to the vault, `/` between folders.
-    fn vault_rel(&self, path: &Path) -> String {
-        let root = self.vault.as_deref().unwrap_or(Path::new(""));
-        path.strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .into_owned()
     }
 }

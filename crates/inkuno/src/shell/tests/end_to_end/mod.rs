@@ -86,6 +86,7 @@ fn end_to_end(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let j = Journey { shell, root };
     writing::run(&j, cx);

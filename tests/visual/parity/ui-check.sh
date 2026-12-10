@@ -213,7 +213,10 @@ STATES=(
   19-empty-pane
   20-toast
   21-line-revealed
+  22-home
   23-scratch-section
+  24-tasks
+  25-home-split
 )
 
 setup_01-default()        { open_note mixed; settle_note; key ctrl+b; }  # sidebar hidden at start: show it
@@ -241,6 +244,10 @@ setup_18-tabs-multiple()  { setup_01-default; open_note week-plan; open_note Alp
 setup_19-empty-pane()     { setup_01-default; key ctrl+backslash; key Escape; }
 setup_20-toast()          { setup_01-default; key ctrl+alt+s; sleep 0.5; key Return; sleep 0.4; }
 setup_21-line-revealed()  { setup_01-default; key ctrl+Home; key Down; key Down; key Down; key Down; }
+# Home, a tab of its own (the palette's Home command): an empty note has no Home over it.
+setup_22-home()          { setup_01-default; key ctrl+p; typ ">Home"; key Return; sleep 1; }
+setup_24-tasks()         { setup_01-default; key ctrl+p; typ ">Tasks"; key Return; sleep 1; }  # the Tasks tab
+setup_25-home-split()    { setup_01-default; key ctrl+backslash; sleep 1; click_at 150 72; sleep 1; click_at 150 72; sleep 1; }  # the sidebar Home row, in the split pane (a first click focuses the pane)
 setup_23-scratch-section() { setup_01-default; key ctrl+n; sleep 1; typ "Quick idea: try the outline in focus mode"; sleep 3; }  # a scratch note with text is listed in the sidebar section
 
 run_state() {
