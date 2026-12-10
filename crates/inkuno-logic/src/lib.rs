@@ -34,6 +34,7 @@ pub mod scratch;
 pub mod session;
 pub mod sidecar;
 pub mod slash;
+pub mod tasks;
 pub mod title;
 pub mod trash;
 pub mod wiki;
