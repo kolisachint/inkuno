@@ -87,11 +87,11 @@ enum ThemePreference: String, CaseIterable, Identifiable {
 }
 
 enum NoteTextSize: Int, CaseIterable, Identifiable {
-    case small = 14, medium = 15, standard = 16, large = 18
+    case small = 14, medium = 15, standard = 16, comfortable = 17, large = 18
 
-    /// The size of a note when nothing is stored: the desktop's 15 pt body (`docs/design/typography.md` §1).
-    /// A stored value is read as before, whatever its case.
-    static let defaultValue: NoteTextSize = .medium
+    /// The size of a note when nothing is stored: 17 pt, the iOS body size (the v2.3 iPhone prototype). A stored value
+    /// is read as before, whatever its case.
+    static let defaultValue: NoteTextSize = .comfortable
 
     var id: Int { rawValue }
     var points: CGFloat { CGFloat(rawValue) }

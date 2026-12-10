@@ -89,14 +89,22 @@ final class TokensTests: XCTestCase {
         XCTAssertNil(ThemePreference.system.colorScheme)
     }
 
-    func testTypeScaleIsTheDesktopsTokens() {
-        // docs/design/typography.md §1: sizes at a 15 point body, scaled by the note's text size.
-        XCTAssertEqual(InkType.headingSize(1, base: 15), 26, accuracy: 0.001)
-        XCTAssertEqual(InkType.headingSize(2, base: 15), 21.5, accuracy: 0.001)
-        XCTAssertEqual(InkType.headingSize(4, base: 15), 16, accuracy: 0.001)
-        XCTAssertEqual(InkType.headingSize(1, base: 16), 26 * 16 / 15, accuracy: 0.001)
-        XCTAssertEqual(NoteTextSize.defaultValue, .medium, "the desktop's 15 point default")
-        XCTAssertEqual(NoteTextSize.allCases.map { $0.points }, [14, 15, 16, 18])
+    func testTypeScaleIsTheV23Tokens() {
+        // The v2.3 type scale: sizes at a 16 point reference body, scaled by the note's text size over 16.
+        XCTAssertEqual(InkType.bodyPoints, 16)
+        XCTAssertEqual(InkType.bodyLine, 27)
+        XCTAssertEqual(InkType.headingSize(1, base: 16), 32, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(2, base: 16), 23, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(3, base: 16), 18, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(4, base: 16), 16, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingSize(1, base: 17), 32 * 17 / 16, accuracy: 0.001)
+        XCTAssertEqual(InkType.headingTracking, [-0.02, -0.01, 0, 0, 0, 0])
+        XCTAssertTrue(InkType.isSerifHeading(1) && InkType.isSerifHeading(2))
+        XCTAssertFalse(InkType.isSerifHeading(3))
+        XCTAssertEqual([InkType.codePoints, InkType.codeLine, InkType.tablePoints, InkType.tableLine], [14, 22, 15, 22])
+        XCTAssertEqual(InkType.metaPoints, 14)
+        XCTAssertEqual(NoteTextSize.defaultValue, .comfortable, "the iOS default note text, 17 points")
+        XCTAssertEqual(NoteTextSize.allCases.map { $0.points }, [14, 15, 16, 17, 18])
         XCTAssertEqual(PageWidth.allCases.map { $0.gutter }, [30, 22, 14])
     }
 
