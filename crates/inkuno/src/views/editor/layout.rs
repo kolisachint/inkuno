@@ -45,6 +45,8 @@ pub(super) struct Laid {
     pub(super) span: Range<usize>,
     /// The lines reduced to `$$` (see `listed`).
     pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading (see `md::setext_level`), by their bytes.
+    pub(super) rules: Vec<Range<usize>>,
     /// Length of the front matter.
     pub(super) meta: usize,
     /// Version of the footnote definitions the layout was made with.
@@ -69,6 +71,8 @@ pub(super) struct Plan {
     pub(super) regions: Vec<Region>,
     /// The lines reduced to `$$` in the new text: the old ones, moved past the edit.
     pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading, in the new text (see `Laid::rules`).
+    pub(super) rules: Vec<Range<usize>>,
     /// Reused lines following `after` (bytes of the old text) shift by `delta`.
     pub(super) after: usize,
     pub(super) delta: isize,
@@ -1121,6 +1125,12 @@ impl Editor {
         };
         // A `$$` line that the edit touches, before or after it, may open or close a formula and so change
         // the others: those are laid out in full. The other formulas keep their place.
+        let rules = match self.dmg {
+            Some(_) => relisted(&laid.rules, &self.content, (p, q, delta), |l| {
+                md::setext_level(l).is_some()
+            }),
+            None => laid.rules.clone(),
+        };
         let dollars = if self.dmg.is_some() {
             let z = (q as isize + delta) as usize;
             if laid.dollars.iter().any(|l| l.start <= q && l.end >= p) {
@@ -1417,6 +1427,7 @@ impl Editor {
         Some(Plan {
             regions,
             dollars,
+            rules,
             after: if touched { q } else { usize::MAX },
             delta,
         })
@@ -1760,7 +1771,17 @@ impl Editor {
         // Front matter: its lines are written faded, monospaced, without being interpreted.
         let meta = md::front_matter(&self.content);
         // Setext headings: the text lines above an underline are headings, the underline is markup.
-        let setext = md::setext_lines(&self.content);
+        // Without a line that could underline a heading, there is no setext heading: the pass over the
+        // whole text is skipped.
+        let rules = match &plan {
+            Some(plan) => plan.rules.clone(),
+            None => listed(&self.content, |l| md::setext_level(l).is_some()),
+        };
+        let setext = if rules.is_empty() {
+            Vec::new()
+        } else {
+            md::setext_lines(&self.content)
+        };
         // Color of a `[!TYPE]` callout: its tint tells its type.
         let tint_of = |label: &str| {
             if let Some(c) = t.alert(label) {
@@ -3262,6 +3283,7 @@ impl Editor {
             cursor,
             revealed: self.revealed,
             dollars: dollar_at,
+            rules,
             meta,
             foot,
         });
