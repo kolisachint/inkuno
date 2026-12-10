@@ -73,14 +73,12 @@ struct MarkdownStyler {
                 let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine) || fenceLive
                 // A figure block off the caret shows its figure, not its source: the source hides and the last
                 // line reserves the figure's room. On the caret the source shows and the figure previews below it.
-                if let figure = figureLayout.placed.map(\.figure).first(where: { $0.kind != .mathInline && $0.lines.contains(index) }) {
-                    let figureLive = figure.lines.contains(caretLine ?? -1)
-                        || !revealedLines.isDisjoint(with: figure.lines)
-                    if !figureLive {
-                        styleHiddenFigureBlock(figure, index: index, layouts: layouts, text: text, storage: storage)
-                        done.insert(index)
-                        continue
-                    }
+                // The layout decides liveness (`FigureLayout.isLive`), so the source hides exactly when the layout drew the figure.
+                if let placed = figureLayout.placed.first(where: { $0.figure.kind != .mathInline && $0.figure.lines.contains(index) }),
+                   !placed.live {
+                    styleHiddenFigureBlock(placed.figure, index: index, layouts: layouts, text: text, storage: storage)
+                    done.insert(index)
+                    continue
                 }
                 let calloutLine = callout(of: layouts[index])
                 let codeMark = block.map { block in
@@ -89,10 +87,14 @@ struct MarkdownStyler {
                                                                            revealedLines: revealedLines))
                 }
                 styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine, codeBlock: codeMark)
-                styleInlineFigure(at: index, layouts: layouts, text: text, storage: storage, caretLine: caretLine,
-                                  revealedLines: revealedLines)
+                styleInlineFigure(at: index, layouts: layouts, text: text, storage: storage)
                 if let first = figureLayout.placed.map(\.figure).first(where: { $0.kind != .mathInline && $0.lines.upperBound == index }),
                    let room = figureLayout.spacing[first.lines.lowerBound] {
+                    reserveFigureRoom(room, line: layouts[index], text: text, storage: storage)
+                }
+                // A live inline formula previews below its line: the line reserves the preview's room, as a block's last line does.
+                if figureLayout.placed.contains(where: { $0.live && $0.figure.kind == .mathInline && $0.figure.lines.lowerBound == index }),
+                   let room = figureLayout.spacing[index] {
                     reserveFigureRoom(room, line: layouts[index], text: text, storage: storage)
                 }
                 styleEmbeddedImages(at: index, layouts: layouts, text: text, storage: storage, caretLine: caretLine,
@@ -667,13 +669,11 @@ struct MarkdownStyler {
 
     /// An inline formula of `index` off the caret: its `$…$` source hides and its last character carries the
     /// figure's width as a kern, so the line keeps the figure's room. The line keeps its own height (`lineHeight`),
-    /// so the figure centres on it. On the caret the source shows as typed.
+    /// so the figure centres on it. A live run shows its source as typed (`PlacedFigure.live`).
     private func styleInlineFigure(at index: Int, layouts: [LineLayout], text: NSString,
-                                   storage: NSMutableAttributedString, caretLine: Int?, revealedLines: Set<Int>) {
+                                   storage: NSMutableAttributedString) {
         let line = layouts[index]
-        let live = index == caretLine && showMarkersOnCaretLine || revealedLines.contains(index)
-        guard !live else { return }
-        for placed in figureLayout.placed where placed.figure.kind == .mathInline && placed.figure.lines.lowerBound == index {
+        for placed in figureLayout.placed where placed.figure.kind == .mathInline && placed.figure.lines.lowerBound == index && !placed.live {
             let run = placed.figure.range
             guard run.location >= line.startUTF16,
                   NSMaxRange(run) <= line.startUTF16 + line.lenUTF16,

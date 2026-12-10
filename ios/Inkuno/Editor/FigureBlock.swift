@@ -70,7 +70,8 @@ struct PlacedFigure: Equatable {
     let displaySize: CGSize
     /// The render this size draws: ready, loading, or failed.
     let entry: FigureCache.Entry
-    /// The caret is in the figure's lines: the source shows above it as Preview.
+    /// The figure's source shows (`FigureLayout.isLive`): the caret is in its lines, or they are revealed. The
+    /// figure then previews below its lines (block figures and inline math alike), never over the source.
     let live: Bool
 
     /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
@@ -92,9 +93,11 @@ struct PlacedFigure: Equatable {
 struct FigureLayout: Equatable {
     /// The figures to draw, in text order.
     let placed: [PlacedFigure]
-    /// The room reserved after a block's last line, keyed by the block's first line.
+    /// The room reserved after a figure's last line, keyed by its first line: a block's, or a live inline formula's
+    /// preview under its line.
     let spacing: [Int: CGFloat]
-    /// The width an inline run reserves with a kern, keyed by the run's location.
+    /// The width an off-caret inline run reserves with a kern, keyed by the run's location. A live run reserves none:
+    /// its source shows as typed.
     let inlineWidths: [Int: CGFloat]
     /// The entry each placed figure draws, keyed by the figure.
     let entries: [FigureBlock: FigureCache.Entry]
@@ -126,9 +129,62 @@ struct FigureLayout: Equatable {
         return CGSize(width: pixels.width / pixelsPerPoint, height: pixels.height / pixelsPerPoint)
     }
 
+    /// Whether a figure's source shows: the caret is in its lines, or its lines are revealed (the block menu's Show
+    /// Markdown). The one rule for both the layout and the styler, so `PlacedFigure.live` always matches what the
+    /// styler hides. The "Show Markdown on the live line" setting does not gate it: a tap on a figure shows its
+    /// source for editing whatever the setting. Pure.
+    static func isLive(_ figure: FigureBlock, caretLine: Int?, revealedLines: Set<Int>) -> Bool {
+        if let caretLine, figure.lines.contains(caretLine) { return true }
+        return !revealedLines.isDisjoint(with: figure.lines)
+    }
+
+    /// Scales `size` down to `columnWidth` when it is wider, keeping its aspect; a size that fits is unchanged.
+    /// Inline math never overflows the text column this way. Pure.
+    static func capToColumn(_ size: CGSize, columnWidth: CGFloat) -> CGSize {
+        guard size.width > columnWidth, columnWidth > 0, size.width > 0 else { return size }
+        let scale = columnWidth / size.width
+        return CGSize(width: columnWidth, height: size.height * scale)
+    }
+
+    /// The size of an off-caret inline formula in its line: its natural height, capped at `maxInlineShare` of the
+    /// line, its width by aspect, then capped to the column. A render still loading takes the source's estimated
+    /// aspect at the line's height. Pure.
+    static func inlineSize(entry: FigureCache.Entry, source: String, lineHeight: CGFloat, columnWidth: CGFloat) -> CGSize {
+        var height = min(lineHeight, maxInlineShare * lineHeight)
+        var aspect = max(1, CGFloat(source.count) * 0.55)
+        if case .ready(_, let pixels) = entry {
+            if pixels.height > 0 {
+                height = min(naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint).height,
+                             maxInlineShare * lineHeight)
+            }
+            if pixels.height > 0, pixels.width > 0 {
+                aspect = pixels.width / pixels.height
+            }
+        }
+        return capToColumn(CGSize(width: height * aspect, height: height), columnWidth: columnWidth)
+    }
+
+    /// The size of a live inline formula's preview below its line: its natural size, capped to the column width.
+    /// Loading, it holds two lines' height at the source's estimated aspect. Pure.
+    static func inlinePreviewSize(entry: FigureCache.Entry, source: String, lineHeight: CGFloat,
+                                  columnWidth: CGFloat) -> CGSize {
+        if case .ready(_, let pixels) = entry {
+            let natural = naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint)
+            if natural.width > 0, natural.height > 0 {
+                return capToColumn(natural, columnWidth: columnWidth)
+            }
+        }
+        let height = 2 * lineHeight
+        let aspect = max(1, CGFloat(source.count) * 0.55)
+        return capToColumn(CGSize(width: height * aspect, height: height), columnWidth: columnWidth)
+    }
+
     /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing renders).
-    /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour.
-    static func build(figures: [FigureBlock], caretLine: Int?, columnWidth: CGFloat, scale: CGFloat,
+    /// `caretLine` is the caret's line and `revealedLines` the lines the block menu revealed; together they decide
+    /// each figure's `live` (`isLive`). `columnWidth` is the text width in points, `scale` the screen scale, `ink`
+    /// the text colour.
+    static func build(figures: [FigureBlock], caretLine: Int?, revealedLines: Set<Int> = [],
+                      columnWidth: CGFloat, scale: CGFloat,
                       dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
                       lookup: (FigureCache.Request) -> FigureCache.Entry) -> FigureLayout {
         var placed: [PlacedFigure] = []
@@ -136,7 +192,7 @@ struct FigureLayout: Equatable {
         var inlineWidths: [Int: CGFloat] = [:]
         var entries: [FigureBlock: FigureCache.Entry] = [:]
         for figure in figures {
-            let live = figure.lines.contains(caretLine ?? -1)
+            let live = isLive(figure, caretLine: caretLine, revealedLines: revealedLines)
             switch figure.kind {
             case .mermaid, .mathDisplay:
                 let sized = blockSize(
@@ -163,26 +219,25 @@ struct FigureLayout: Equatable {
                     continue
                 }
                 let lineHeight = MarkdownStyler.bodyLineHeight(size: bodySize)
-                let height: CGFloat
-                if case .ready(_, let pixels) = entry, pixels.height > 0 {
-                    height = min(naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint).height,
-                                 maxInlineShare * lineHeight)
+                if live {
+                    // The source shows in its line, so the formula previews below the line as a block does: the
+                    // line reserves the preview's room (the styler reads `spacing` on the run's line) and the view
+                    // sits under it. Nothing draws over the source.
+                    let size = inlinePreviewSize(entry: entry, source: figure.source, lineHeight: lineHeight,
+                                                 columnWidth: columnWidth)
+                    let height = size.height + headerHeight(entry: entry, live: true)
+                    spacing[figure.lines.lowerBound] = gap + height + gap
+                    placed.append(PlacedFigure(figure: figure, request: request,
+                                               displaySize: CGSize(width: size.width, height: height),
+                                               entry: entry, live: true))
                 } else {
-                    height = min(lineHeight, maxInlineShare * lineHeight)
+                    // Off the caret the run's source hides and the formula draws in its line, kerned to its width.
+                    let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
+                                          columnWidth: columnWidth)
+                    inlineWidths[figure.range.location] = size.width
+                    placed.append(PlacedFigure(figure: figure, request: request, displaySize: size,
+                                               entry: entry, live: false))
                 }
-                let aspect: CGFloat
-                if case .ready(_, let pixels) = entry, pixels.height > 0, pixels.width > 0 {
-                    aspect = pixels.width / pixels.height
-                } else {
-                    aspect = max(1, CGFloat(figure.source.count) * 0.55)
-                }
-                let width = height * aspect
-                if !live {
-                    inlineWidths[figure.range.location] = width
-                }
-                placed.append(PlacedFigure(figure: figure, request: request,
-                                           displaySize: CGSize(width: width, height: height),
-                                           entry: entry, live: live))
             }
         }
         return FigureLayout(placed: placed, spacing: spacing, inlineWidths: inlineWidths, entries: entries)

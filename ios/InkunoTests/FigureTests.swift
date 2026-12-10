@@ -236,6 +236,101 @@ final class FigureLayoutTests: XCTestCase {
         // The width keeps the formula's aspect: 504 : 144 is 3.5, so 24 pt high is 84 pt wide.
         XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
     }
+
+    func testLivenessIsCaretOrRevealedLines() {
+        let figure = FigureBlock(kind: .mathDisplay, source: "x", lines: 2...4, range: NSRange(location: 0, length: 1))
+        XCTAssertTrue(FigureLayout.isLive(figure, caretLine: 3, revealedLines: []))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: 5, revealedLines: []))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: nil, revealedLines: []))
+        XCTAssertTrue(FigureLayout.isLive(figure, caretLine: 0, revealedLines: [4]))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: 0, revealedLines: [1]))
+    }
+
+    func testBuildLivenessFollowsRevealedLines() {
+        let text = "$$\n\\int_0^1 x^2\n$$\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 305, height: 322)
+        )
+        func layout(caret: Int?, revealed: Set<Int>) -> FigureLayout {
+            FigureLayout.build(
+                figures: figures, caretLine: caret, revealedLines: revealed, columnWidth: 300, scale: 3, dark: false,
+                ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+            )
+        }
+        XCTAssertFalse(layout(caret: nil, revealed: []).placed[0].live)
+        // A revealed line shows the block's source with the caret anywhere, and the figure previews below it.
+        XCTAssertTrue(layout(caret: nil, revealed: [1]).placed[0].live)
+        XCTAssertTrue(layout(caret: 2, revealed: []).placed[0].live)
+        XCTAssertFalse(layout(caret: 7, revealed: []).placed[0].live)
+    }
+
+    func testLiveInlineFormulaPreviewsBelowItsLine() {
+        let text = "see $e$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 504, height: 144)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        XCTAssertTrue(layout.placed[0].live)
+        // The source shows in its line, so no width is kerned in.
+        XCTAssertTrue(layout.inlineWidths.isEmpty)
+        // The preview is the formula's natural size (84 x 24 pt, under the column), with the magnifier's band.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24 + FigureLayout.magnifierBand, accuracy: 0.01)
+        // The line reserves the preview's room below it, with the gaps.
+        XCTAssertEqual(layout.spacing[0] ?? -1, FigureLayout.gap + 24 + FigureLayout.magnifierBand + FigureLayout.gap,
+                       accuracy: 0.01)
+    }
+
+    func testCapToColumnKeepsAspectAndLeavesFittingSizes() {
+        XCTAssertEqual(
+            FigureLayout.capToColumn(CGSize(width: 400, height: 100), columnWidth: 300),
+            CGSize(width: 300, height: 75)
+        )
+        XCTAssertEqual(
+            FigureLayout.capToColumn(CGSize(width: 200, height: 100), columnWidth: 300),
+            CGSize(width: 200, height: 100)
+        )
+    }
+
+    func testWideInlineFormulaIsCappedToTheColumn() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        // 12000 x 600 px at six pixels to the point is a 2000 x 100 pt formula: far wider than a 300 pt column.
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 12000, height: 600)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        let size = layout.placed[0].displaySize
+        XCTAssertEqual(size.width, 300, accuracy: 0.01)
+        // The aspect is kept: 2000 : 100 is 20 : 1, so the height is a twentieth of the width.
+        XCTAssertEqual(size.height / size.width, 0.05, accuracy: 0.0001)
+        // The kern reserves the capped width, so the line keeps the room the image draws in.
+        XCTAssertEqual(layout.inlineWidths[figures[0].range.location] ?? -1, 300, accuracy: 0.01)
+    }
+
+    func testLivePreviewOfAWideFormulaFitsTheColumn() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 12000, height: 600)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300, accuracy: 0.01)
+    }
 }
 
 final class FigureStylerTests: XCTestCase {
@@ -311,6 +406,17 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertFalse(isHidden(storage, run.location))
         XCTAssertTrue(layout.inlineWidths.isEmpty)
         XCTAssertNil(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil))
+    }
+
+    func testLiveInlineFormulaShowsSourceAndReservesItsPreview() {
+        let text = "see $a+b$ here\n\nnext\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 60, height: 30))
+        let (storage, layouts, layout) = styled(text, caretLine: 0, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$a+b$")
+        XCTAssertFalse(isHidden(storage, run.location))
+        // The line reserves the preview's room below its source, the room the layout computed.
+        XCTAssertGreaterThan(layout.spacing[0] ?? 0, 0)
+        XCTAssertEqual(spacingAfter(storage, line: layouts[0]), layout.spacing[0] ?? -1, accuracy: 0.01)
     }
 
     func testFailedInlineStaysAsSource() {
@@ -398,12 +504,33 @@ final class FigureControllerTests: XCTestCase {
         let done = expectation(description: "render lands") // inline math renders once, no probe
         let token = controller.figureCache.observeChanges { done.fulfill() }
         defer { controller.figureCache.removeObserver(token) }
-        controller.update(text: "see $a+b$ here\n")
+        // The caret leaves the formula's line, so the formula draws over its run.
+        controller.update(text: "see $a+b$ here\n\nnext\n")
         wait(for: [done], timeout: 30)
+        controller.textView.selectedRange = NSRange(location: 16, length: 0)
+        controller.selectionChanged()
         let views = figureViews(of: controller)
         XCTAssertEqual(views.count, 1)
         XCTAssertGreaterThan(views[0].frame.width, 10)
         XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
+    }
+
+    func testLiveInlineFormulaPreviewsBelowItsLine() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "render lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "see $a+b$ here\n\nnext\n")
+        wait(for: [done], timeout: 30)
+        // The caret goes into the formula's source: the view is a preview below the line, never over the source.
+        controller.textView.selectedRange = NSRange(location: 6, length: 0)
+        controller.selectionChanged()
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        // The preview holds the magnifier's band above the formula, so it is taller than the band alone.
+        XCTAssertGreaterThan(views[0].frame.height, FigureLayout.magnifierBand)
+        XCTAssertLessThanOrEqual(views[0].frame.width, controller.textView.textContainer.size.width + 0.5)
     }
 }
 

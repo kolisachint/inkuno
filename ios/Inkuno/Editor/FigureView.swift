@@ -26,13 +26,19 @@ final class FigureView: UIView {
     private let showSource = UIButton(type: .system)
 
     private var contentWidth: CGFloat = 0
-    /// An inline formula draws tight in its line: no gaps, no caption, no magnifier.
+    /// An off-caret inline formula draws tight in its line: no gaps, no caption, no magnifier. A live one, and a
+    /// block figure, sit below their line with the gaps and the Preview caption.
     var tight = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
+        // Sideways only, and only while the image is wider than the column (`layoutSubviews`): a vertical drag over the
+        // figure scrolls the note, and a horizontal one scrolls the figure once it locks to that direction.
+        scrollView.alwaysBounceVertical = false
+        scrollView.alwaysBounceHorizontal = false
+        scrollView.isDirectionalLockEnabled = true
         scrollView.delegate = self
         addSubview(scrollView)
         scrollView.addSubview(imageView)
@@ -62,7 +68,11 @@ final class FigureView: UIView {
         indicator.addSubview(thumb)
         thumb.backgroundColor = UIColor.secondaryLabel
         thumb.layer.cornerRadius = 1
+        // The tap must not cancel touches: a cancelled touch would stop the magnifier and Show source buttons, which
+        // sit under it. The delegate hands the buttons' own taps to the buttons (`shouldReceive`).
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
         addGestureRecognizer(tap)
     }
 
@@ -126,8 +136,12 @@ final class FigureView: UIView {
             let bottomGap = tight ? 0 : FigureLayout.gap
             let imageHeight = max(0, bounds.height - top - bottomGap)
             scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
-            scrollView.contentSize = CGSize(width: contentWidth, height: imageHeight)
-            if contentWidth > scrollView.bounds.width + 1 {
+            // A wider image is the content, so it scrolls sideways at its display width; one that fits is centred and
+            // does not scroll (the scroll view is disabled, so the note's own pan is the only one over it).
+            let overflows = contentWidth > scrollView.bounds.width + 1
+            scrollView.isScrollEnabled = overflows
+            scrollView.contentSize = CGSize(width: max(contentWidth, scrollView.bounds.width), height: imageHeight)
+            if overflows {
                 indicator.isHidden = false
                 imageView.frame = CGRect(x: 0, y: 0, width: contentWidth, height: imageHeight)
             } else {
@@ -163,6 +177,14 @@ final class FigureView: UIView {
 
     @objc private func showSourceTapped() {
         onShowSource?()
+    }
+}
+
+extension FigureView: UIGestureRecognizerDelegate {
+    /// A touch on a button is the button's: the figure's tap ignores it, so the magnifier does not also reveal the source.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let view = touch.view else { return true }
+        return !(view.isDescendant(of: magnifier) || view.isDescendant(of: showSource))
     }
 }
 

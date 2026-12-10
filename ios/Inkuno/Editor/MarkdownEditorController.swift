@@ -25,7 +25,7 @@ final class MarkdownEditorController: NSObject {
     private var figures: [FigureBlock] = []
     /// The layout of the figures: what the styler hides and reserves, and what the views draw.
     private var figureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
-    /// The figure views under their blocks and over their runs, keyed by the figure's location.
+    /// The figure views under their blocks (or live formula lines) and over their off-caret runs, keyed by the figure's location.
     private var figureViews: [Int: FigureView] = [:]
     /// The lines that held figures on the last styling pass: restyled again, so no hidden source lingers.
     private var previousFigureLines: Set<Int> = []
@@ -377,8 +377,9 @@ final class MarkdownEditorController: NSObject {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         UIColor(InkColor.ink).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         let ink = FigureCache.Ink(red: UInt8(red * 255), green: UInt8(green * 255), blue: UInt8(blue * 255))
+        // The same caret and revealed lines the styling pass uses (`style`), so each figure's `live` matches the styler's.
         figureLayout = FigureLayout.build(
-            figures: figures, caretLine: showMarkers ? caret : nil,
+            figures: figures, caretLine: caret, revealedLines: revealedLines,
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
             bodySize: scaledTextSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
@@ -403,8 +404,9 @@ final class MarkdownEditorController: NSObject {
         syncImageViews()
     }
 
-    /// Creates, configures and positions the figure views: under their block, over their inline run. Views of
-    /// figures that are gone, or still loading, are removed.
+    /// Creates, configures and positions the figure views: under their block or live formula line (the room the
+    /// styler reserved), and over an off-caret formula's run. Views of figures that are gone, or still loading,
+    /// are removed.
     private func syncFigureViews() {
         let columnWidth = textView.textContainer.size.width
         guard columnWidth > 0 else { return }
@@ -432,7 +434,8 @@ final class MarkdownEditorController: NSObject {
                 figureViews[key] = created
                 return created
             }()
-            view.tight = placed.figure.kind == .mathInline
+            // An off-caret formula draws tight in its line; a live one previews below its line, as a block does.
+            view.tight = placed.figure.kind == .mathInline && !placed.live
             view.frame = frame
             view.configure(placed: placed, columnWidth: columnWidth)
         }
@@ -532,12 +535,12 @@ final class MarkdownEditorController: NSObject {
         }
     }
 
-    /// The frame of a figure's view, in the text view's content space: under the block's last line, or centred
-    /// over the inline run. Nil while the text is not laid out there yet.
+    /// The frame of a figure's view, in the text view's content space: over the inline run when off the caret, else
+    /// under the figure's last line (a block's, or a live formula's preview). Nil while the text is not laid out there yet.
     private func frameForFigure(_ placed: PlacedFigure) -> CGRect? {
         let inset = textView.textContainerInset
         let columnWidth = textView.textContainer.size.width
-        if placed.figure.kind == .mathInline {
+        if placed.figure.kind == .mathInline && !placed.live {
             // Anchors at the run's start; the hidden source lays out as nothing. The formula's own
             // baseline (the core's `baselinePx`, carried on the image) sits on the line's text baseline,
             // so a superscript rises above the text instead of lifting the whole formula.
