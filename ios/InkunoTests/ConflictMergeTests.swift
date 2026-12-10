@@ -5,12 +5,12 @@ import XCTest
 
 /// The conflict-copy naming rule, the missing-note tolerance and the clean merge (v4-ios row 8).
 final class ConflictMergeTests: XCTestCase {
-    // MARK: Naming (mirrors `shell/notes.rs` `conflict_path` / `free_conflict_path`)
+    // MARK: Naming (the core's `conflict_target`, tested in Rust; these are call-through checks)
 
     func testConflictCopyMapsToItsNote() {
         let copy = URL(fileURLWithPath: "/vault/Projects/Week plan (conflict 2026-11-25).md")
         XCTAssertEqual(
-            ConflictMerge.target(ofConflictCopy: copy)?.path,
+            VaultEntry.conflictTarget(ofConflictCopy: copy)?.path,
             "/vault/Projects/Week plan.md"
         )
     }
@@ -18,17 +18,17 @@ final class ConflictMergeTests: XCTestCase {
     func testNumberedConflictCopyMapsToItsNote() {
         let copy = URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25) 2.md")
         XCTAssertEqual(
-            ConflictMerge.target(ofConflictCopy: copy)?.path,
+            VaultEntry.conflictTarget(ofConflictCopy: copy)?.path,
             "/vault/Week plan.md"
         )
     }
 
     func testOrdinaryNoteIsNoConflictCopy() {
-        XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
-        XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week (plan).md")))
-        XCTAssertNil(ConflictMerge.target(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25) tomorrow.md")))
-        XCTAssertFalse(ConflictMerge.isConflictCopy(URL(fileURLWithPath: "/vault/Week plan.md")))
-        XCTAssertTrue(ConflictMerge.isConflictCopy(URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25).md")))
+        XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
+        XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week (plan).md")))
+        XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25) tomorrow.md")))
+        XCTAssertNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan.md")))
+        XCTAssertNotNil(VaultEntry.conflictTarget(ofConflictCopy: URL(fileURLWithPath: "/vault/Week plan (conflict 2026-11-25).md")))
     }
 
     // MARK: Missing-note tolerance
