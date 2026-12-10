@@ -27,23 +27,50 @@ const ONE_COLUMN: f32 = 720.;
 /// Below this width the actions of Home drop their shortcut hints (`New note  Ctrl+N`).
 const HINTS_FROM: f32 = 560.;
 
-/// A card of Home: the sheet with its border, as the cards of the other views.
+/// The radius of a Home card (the prototype's `.hcard`, 14 px).
+fn card_radius(t: Theme) -> gpui::Pixels {
+    t.px(14.)
+}
+
+/// The lift of the daily note card, as the prototype's `--shadow-menu` (a faint near edge, a soft fall).
+fn lift(t: Theme) -> Vec<gpui::BoxShadow> {
+    let dark = t.bg.l < 0.5;
+    let (near, far) = if dark { (0.30, 0.45) } else { (0.05, 0.10) };
+    vec![
+        gpui::BoxShadow {
+            color: gpui::hsla(0., 0., 0., near),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(0.),
+            inset: false,
+        },
+        gpui::BoxShadow {
+            color: gpui::hsla(0., 0., 0., far),
+            offset: point(px(0.), t.px(if dark { 10. } else { 8. })),
+            blur_radius: t.px(if dark { 28. } else { 24. }),
+            spread_radius: px(0.),
+            inset: false,
+        },
+    ]
+}
+
+/// A card of Home: the sheet with its faint border, as the prototype's cards.
 fn card(t: Theme) -> Div {
     div()
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
-        .rounded(t.card())
+        .rounded(card_radius(t))
         .bg(t.panel)
         .border_1()
         .border_color(t.line)
         .overflow_hidden()
 }
 
-/// A card's heading: its title, its count, and what sits at its right. The title gives way first: it
-/// truncates, and the count and the right side keep their room.
-fn card_head(t: Theme, title: &str, count: usize, right: Option<gpui::AnyElement>) -> Div {
+/// A card's heading: its title, its count (when it has one), and what sits at its right. The title
+/// gives way first: it truncates, and the count and the right side keep their room.
+fn card_head(t: Theme, title: &str, count: Option<usize>, right: Option<gpui::AnyElement>) -> Div {
     div()
         .flex()
         .items_center()
@@ -63,13 +90,13 @@ fn card_head(t: Theme, title: &str, count: usize, right: Option<gpui::AnyElement
                 .items_center()
                 .gap(t.px(6.))
                 .child(div().min_w_0().truncate().child(title.to_string()))
-                .child(
+                .children(count.map(|count| {
                     div()
                         .flex_none()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.dim)
-                        .child(count.to_string()),
-                ),
+                        .child(count.to_string())
+                })),
         )
         .children(right.map(|right| div().flex_none().whitespace_nowrap().child(right)))
 }
@@ -176,7 +203,7 @@ fn action_button(
         .flex_none()
         .items_center()
         .gap(t.px(8.))
-        .rounded(t.sheet())
+        .rounded(t.px(9.))
         .border_1()
         .border_color(t.line)
         .bg(t.panel)
@@ -212,7 +239,8 @@ impl Shell {
         let tab = match self.panes.iter().position(|pane| pane.home.is_some()) {
             Some(tab) => tab,
             None => {
-                self.add_tab(window, cx);
+                // An empty note that is spare takes the Home tab (as a file opened in it would).
+                self.fresh_tab(window, cx);
                 let tab = self.active;
                 self.panes[tab].home = Some(HomeTab {
                     focus: cx.focus_handle(),
@@ -267,10 +295,12 @@ impl Shell {
             .text_size(t.px(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.accent)
-            .child(task_view::weekday(today));
+            .child(task_view::full_date(today));
+        // The title is the bundled serif, as the prototype's `.home h1` (40 px, SemiBold, 1.1).
         let title = div()
             .mt(t.px(2.))
             .mb(t.px(18.))
+            .font_family(crate::ui::assets::serif())
             .text_size(t.px(40.))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(t.px(44.))
@@ -385,10 +415,11 @@ impl Shell {
             .w_full()
             .min_w_0()
             .p(t.px(16.))
-            .rounded(t.card())
+            .rounded(card_radius(t))
             .bg(t.panel)
             .border_1()
             .border_color(t.line)
+            .shadow(lift(t))
             .cursor_pointer()
             .hover(|s| s.border_color(t.accent.opacity(0.35)))
             .child(
@@ -462,7 +493,7 @@ impl Shell {
         let mut body = card(t).child(card_head(
             t,
             tr("Today and overdue", "Aujourd'hui et en retard"),
-            total,
+            Some(total),
             Some(all_tasks.into_any_element()),
         ));
         if rows.is_empty() {
@@ -511,7 +542,7 @@ impl Shell {
             .filter_map(|path| self.notes.iter().find(|n| &n.path == path))
             .take(5)
             .collect();
-        let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), notes.len(), None));
+        let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
         if notes.is_empty() {
             body = body.child(
                 div()
