@@ -29,6 +29,7 @@ mod palette;
 mod palette_cmds;
 mod search;
 mod tables;
+mod tasks;
 mod text;
 mod titles;
 mod vault;
@@ -56,6 +57,9 @@ pub use palette::Palette;
 pub use palette_cmds::PaletteCommandInfo;
 pub use search::SnippetLine;
 pub use tables::{GridPipe, GridRow, GridSpan, TableGrid};
+pub use tasks::{
+    FilterPreset, FilterResult, FoundTask, NoteTasksInput, TaskChip, TaskGroup, TaskItem,
+};
 pub use titles::{follows_title, follows_title_at_load, h1_of, title_of};
 pub use vault::{ClassifiedEntry, EntryKind, RawDirItem};
 pub use wiki::{LinkAnchor, LinkTarget, NoteRelink};
