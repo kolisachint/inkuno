@@ -706,11 +706,15 @@ struct MarkdownStyler {
                 .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
             paragraph.firstLineHeadIndent = Self.tablePadding
             paragraph.headIndent = Self.tablePadding
-            // The row's height is its line plus the padding above and below, so the rows of the grid are not cramped.
-            let height = lineHeight(layouts[row.index]) + 2 * Self.tableRowPadding
+            // The row's text keeps its own line height, so it sits centred in the line. The padding above and below is
+            // paragraph spacing, which the row's fragment covers: a taller line height would push the text to one edge,
+            // since the extra leading lands above the glyphs.
+            let height = lineHeight(layouts[row.index])
             paragraph.lineHeightMultiple = 0
             paragraph.minimumLineHeight = height
             paragraph.maximumLineHeight = height
+            paragraph.paragraphSpacingBefore = Self.tableRowPadding
+            paragraph.paragraphSpacing = Self.tableRowPadding
             storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
             // The leading pipe with its spaces, the spaces before the trailing pipe, and the inline syntax take no room.
             let widths = cellWidths[position] ?? [:]
