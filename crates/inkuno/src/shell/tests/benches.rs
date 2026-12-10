@@ -178,6 +178,7 @@ fn profile_typing(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     // `INKUNO_PROFILE_LINES=n`: length of the note (5000 by default).
+    // `INKUNO_PROFILE_MATH=1`: a display formula (`$$` block) at the end of the note, typing stays above it.
     let lines = std::env::var("INKUNO_PROFILE_LINES")
         .ok()
         .and_then(|n| n.parse().ok())
@@ -199,16 +200,26 @@ fn profile_typing(cx: &mut TestAppContext) {
             })
             .collect()
     };
+    let math = if std::env::var("INKUNO_PROFILE_MATH").is_ok() {
+        "\n$$\na^2 + b^2 = c^2\n$$\n"
+    } else {
+        ""
+    };
     shell.update(cx, |s, cx| {
-        s.pane()
-            .editor
-            .update(cx, |e, cx| e.load(format!("# Grosse\n\n{big}"), 100, cx))
+        s.pane().editor.update(cx, |e, cx| {
+            e.load(format!("# Grosse\n\n{big}{math}"), 100, cx)
+        })
     });
     cx.run_until_parked();
+    let start = Instant::now();
     for _ in 0..300 {
         cx.simulate_input("a");
         cx.run_until_parked();
     }
+    println!(
+        "         300 keystrokes in a row: {:?} per keystroke",
+        start.elapsed() / 300
+    );
     println!(
         "layouts (full, reused, in a big table): {:?}",
         shell.read_with(cx, |s, cx| s.pane().editor.read(cx).layouts())
