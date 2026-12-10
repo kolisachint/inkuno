@@ -166,12 +166,9 @@ mod tests {
         let filter = parse_filter("today | overdue, p1").unwrap();
         let groups = run(&filter, &notes, (2026, 11, 22));
         assert_eq!(groups.len(), 2);
-        let titles = |g: &Group| -> Vec<&str> {
-            g.rows
-                .iter()
-                .map(|r| r.task.title.as_str())
-                .collect::<Vec<_>>()
-        };
+        fn titles(g: &Group) -> Vec<&str> {
+            g.rows.iter().map(|r| r.task.title.as_str()).collect()
+        }
         // Overdue first, then today's by priority; the done task is never picked.
         assert_eq!(titles(&groups[0]), ["late", "today too", "today"]);
         assert_eq!(groups[1].query, "p1");
