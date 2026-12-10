@@ -58,8 +58,8 @@ final class InkunoWalkTests: XCTestCase {
         scrollToRow(app, "Inbox")
         shot("02-tree")
 
-        // 03 A folder: pushed from the root, with its notes.
-        app.staticTexts["Ideas"].tap()
+        // 03 A folder: pushed from the root, with its notes. The tree was scrolled down to Inbox: back up to Ideas.
+        scrollToRow(app, "Ideas").tap()
         expect(app.navigationBars["Ideas"], "folder title")
         expect(app.staticTexts["Garden"], "folder shows Garden")
         shot("03-folder")
