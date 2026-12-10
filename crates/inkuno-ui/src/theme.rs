@@ -121,8 +121,12 @@ pub struct Theme {
     pub hover: Hsla,
     /// The same, a little stronger, while the pointer is down (`.active`).
     pub pressed: Hsla,
-    /// The neutral pill of a selected sidebar row: the text at 7.2 % (Quiet; the others keep `selection`).
+    /// The neutral pill of a selected row in the review and the tabs: the text at 7.2 % (Quiet; the others keep
+    /// `selection`). The sidebar's selected row is `accent_soft`.
     pub pill: Hsla,
+    /// The accent tint: the fill of a selected sidebar row in Quiet (the accent at 10 % to 13 %, `palette`
+    /// `tint`), so its icon and name are the accent's.
+    pub accent_soft: Hsla,
     /// Background of a line the agent added to a note, pending (`pending.rs`): a green wash, quiet.
     pub added: Hsla,
     /// Background of a line the agent removed, pending: a red wash, quiet. Its text is `soft`.
@@ -561,6 +565,10 @@ struct Extras {
     caution: u32,
 }
 
+/// The dark alerts of the derived themes. The built-in Dark's tip is a greener tint now, but the
+/// themes derived from a dark base keep the set they were always drawn with.
+const DERIVED_DARK_ALERTS: [u32; 5] = [0x6ea6ff, 0x58c48a, 0xa98bff, 0xe0a23c, 0xff7b72];
+
 /// The Quiet extras of the built-in theme `name`, when it is Dark or Light: the raw values of
 /// `inkuno_logic::palette`.
 fn fixed_extras(name: &str) -> Option<Extras> {
@@ -625,7 +633,7 @@ fn derived_extras(seeds: [u32; 7], dark: bool) -> Extras {
     };
     let syntax = [soft, accent, code(0.33), code(0.6), text, text];
     let alerts = if dark {
-        palette::DARK_SEEDS.alerts
+        DERIVED_DARK_ALERTS
     } else {
         palette::LIGHT_SEEDS.alerts
     };
@@ -705,6 +713,9 @@ impl Theme {
             },
         };
         let [bg, text, dim, accent, code_bg, panel, border] = seeds.map(|c| Hsla::from(rgb(c)));
+        // Dark and Light paint the tokens `inkuno_logic::palette` records for them, not the ones
+        // their contrast rules would derive (a soft grey, the selection and the washes are set there).
+        let pinned = fixed.as_ref().map(|_| palette::quiet(bg.l < 0.5));
         // Every theme has the Quiet look: Dark and Light their own extras, the others derived
         // from their seeds, and the ones their file sets on top.
         let derived = fixed.is_none();
@@ -737,7 +748,10 @@ impl Theme {
             .chain([&code_bg, &ground])
             .fold(text, |c, b| legible(c, *b));
         // The faintest grey between text and background that still reads on the page, the panel and code.
-        let soft = faintest(text, bg, [bg, panel, code_bg, ground]);
+        let soft = pinned.map_or_else(
+            || faintest(text, bg, [bg, panel, code_bg, ground]),
+            |p| Hsla::from(rgb(p.soft)),
+        );
         // Links and tags are written in the accent: it must read like text, selected too, on the ground
         // and in an open pill.
         let accent_read = read_accent(accent, bg, ground, &picked);
@@ -804,11 +818,18 @@ impl Theme {
             accent: accent_read,
             link,
             syntax,
-            line: reach(reach(dim, bg, 3.), code_bg, 3.),
-            selection: accent.opacity(share),
-            hover: text.opacity(palette::HOVER_ALPHA),
-            pressed: text.opacity(palette::PRESSED_ALPHA),
-            pill: text.opacity(palette::PILL_ALPHA),
+            line: pinned.map_or_else(
+                || reach(reach(dim, bg, 3.), code_bg, 3.),
+                |p| Hsla::from(rgb(p.line)),
+            ),
+            selection: pinned.map_or(accent.opacity(share), |p| {
+                Hsla::from(rgb(p.selection)).opacity(p.selection_alpha as f32)
+            }),
+            hover: text.opacity(pinned.map_or(palette::HOVER_ALPHA, |p| p.hover_alpha as f32)),
+            pressed: text
+                .opacity(pinned.map_or(palette::PRESSED_ALPHA, |p| p.pressed_alpha as f32)),
+            pill: text.opacity(pinned.map_or(palette::PILL_ALPHA, |p| p.pill_alpha as f32)),
+            accent_soft: pinned.map_or_else(|| accent.opacity(0.12), |p| Hsla::from(rgb(p.tint))),
             added: pending_wash(GREEN, bg, [text, soft]),
             removed: pending_wash(RED, bg, [text, soft]),
             comment_wash: yellow.opacity(wash),
@@ -1549,6 +1570,20 @@ mod tests {
             same(t.pressed, (p.ink, p.pressed_alpha), name);
             same(t.pill, (p.ink, p.pill_alpha), name);
             same(t.line, opaque(p.line), name);
+            let alerts = t.alerts.expect("Quiet sets its alerts");
+            for (i, want) in [
+                p.alert_note,
+                p.alert_tip,
+                p.alert_important,
+                p.alert_warning,
+                p.alert_caution,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                same(alerts[i], opaque(want), name);
+            }
+            same(t.accent_soft, opaque(p.tint), name);
             same(t.code_bg, opaque(p.code_background), name);
             same(t.code_line, opaque(p.code_line), name);
             same(t.gutter, opaque(p.gutter), name);

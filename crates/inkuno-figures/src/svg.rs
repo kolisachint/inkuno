@@ -58,7 +58,7 @@ pub const MAX_PIXELS: f32 = 16e6;
 /// Without them the test database holds only the system's, and where the runner has no such
 /// face (Linux CI: no Helvetica) the metrics — and the line wrapping — differ from macOS.
 #[cfg(test)]
-const TEST_FONT_FILES: [&[u8]; 14] = [
+const TEST_FONT_FILES: [&[u8]; 13] = [
     include_bytes!("../../inkuno-ui/assets/fonts/Inter-Regular.otf"),
     include_bytes!("../../inkuno-ui/assets/fonts/Inter-Italic.otf"),
     include_bytes!("../../inkuno-ui/assets/fonts/Inter-Bold.otf"),
@@ -71,8 +71,7 @@ const TEST_FONT_FILES: [&[u8]; 14] = [
     include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-Italic[wght].ttf"),
     include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../inkuno-ui/assets/fonts/JetBrainsMono-BoldItalic.ttf"),
-    include_bytes!("../../inkuno-ui/assets/fonts/IBMPlexSerif-SemiBold.ttf"),
-    include_bytes!("../../inkuno-ui/assets/fonts/IBMPlexSerif-SemiBoldItalic.ttf"),
+    include_bytes!("../../inkuno-ui/assets/fonts/SourceSerif4-Semibold.otf"),
 ];
 
 /// System fonts and the app's; a missing font (Helvetica, Arial on

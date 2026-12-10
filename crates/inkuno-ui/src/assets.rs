@@ -1,5 +1,5 @@
-//! What ships inside the binary: the Inter and JetBrains Mono text faces, the Plex serif
-//! (bundled but unused: no code draws with it), and the icons (16 px SVG drawn as code).
+//! What ships inside the binary: the Inter and JetBrains Mono text faces, the Source Serif 4
+//! SemiBold serif (`serif()`), and the icons (16 px SVG drawn as code).
 
 use std::{
     borrow::Cow,
@@ -38,8 +38,9 @@ static FONTS: RwLock<(&str, &str)> = RwLock::new((BUNDLED_TEXT, BUNDLED_CODE));
 /// anything. gpui 0.2 cannot pick a weight from a variable font, so Inter ships as eight static
 /// cuts (regular, medium, semibold and bold, each with its italic); JetBrains Mono pairs its
 /// staged variable regulars with static bolds (one family either way, so bold and semibold keep
-/// working). Plex Sans and Plex Mono are no longer bundled nor in the font chains below.
-pub const FONT_FILES: [&[u8]; 14] = [
+/// working). Plex Sans and Plex Mono are no longer bundled nor in the font chains below. Source
+/// Serif 4 SemiBold (SIL OFL, `LICENSE-Source-Serif.txt`) is the serif, `BUNDLED_SERIF`.
+pub const FONT_FILES: [&[u8]; 13] = [
     include_bytes!("../assets/fonts/Inter-Regular.otf"),
     include_bytes!("../assets/fonts/Inter-Italic.otf"),
     include_bytes!("../assets/fonts/Inter-Bold.otf"),
@@ -52,8 +53,7 @@ pub const FONT_FILES: [&[u8]; 14] = [
     include_bytes!("../assets/fonts/JetBrainsMono-Italic[wght].ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
-    include_bytes!("../assets/fonts/IBMPlexSerif-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/IBMPlexSerif-SemiBoldItalic.ttf"),
+    include_bytes!("../assets/fonts/SourceSerif4-Semibold.otf"),
 ];
 
 pub fn sans() -> &'static str {
@@ -62,6 +62,14 @@ pub fn sans() -> &'static str {
 
 pub fn mono() -> &'static str {
     FONTS.read().unwrap().1
+}
+
+/// The bundled serif's family name: Source Serif 4, SemiBold (`SourceSerif4-Semibold.otf`).
+pub const BUNDLED_SERIF: &str = "Source Serif 4";
+
+/// The serif face: the bundled Source Serif 4 SemiBold.
+pub fn serif() -> &'static str {
+    BUNDLED_SERIF
 }
 
 /// Whether the code face in use draws CJK itself: only PlemolJP Console NF does (a Japanese
@@ -676,11 +684,11 @@ mod tests {
     }
 
     /// The bundled text and code faces are real font files: Inter (static cuts), JetBrains
-    /// Mono (variable regulars, static bolds) and the Plex serif. Fourteen non-trivial files,
-    /// TrueType (`00 01 00 00`) or CFF-flavoured OpenType (`OTTO`).
+    /// Mono (variable regulars, static bolds) and the Source Serif 4 serif. Thirteen non-trivial
+    /// files, TrueType (`00 01 00 00`) or CFF-flavoured OpenType (`OTTO`).
     #[test]
     fn bundled_fonts_are_real_fonts() {
-        assert_eq!(FONT_FILES.len(), 14);
+        assert_eq!(FONT_FILES.len(), 13);
         for (i, f) in FONT_FILES.iter().enumerate() {
             assert!(
                 f.len() > 100_000,

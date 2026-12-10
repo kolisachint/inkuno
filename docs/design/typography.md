@@ -9,8 +9,8 @@
 |------|------|---------------|------------------------|
 | Body (paragraph, list item, task, quote line) | Inter Regular | 15 | 23/15 (≈1.53) |
 | Block gap | — | 9 px above each body block (paragraph, list item, quote or callout line) | — |
-| H1 | Inter Bold (700) | 26 | 1.25 |
-| H2 | Inter SemiBold (600) | 21.5 | 1.3 |
+| H1 | Source Serif 4 SemiBold (600) | 26 | 1.25 |
+| H2 | Source Serif 4 SemiBold (600) | 21.5 | 1.3 |
 | H3 | Inter SemiBold (600) | 18 | 1.3 |
 | H4 | Inter SemiBold (600) | 16 | 1.35 |
 | H5 / H6 | Inter Medium (500), soft colour | 15 | 1.35 |
@@ -83,9 +83,10 @@ exposes them through `math_font_names` and `set_math_font` in `inkuno-ffi`.
   The iOS core exports the same choice (`set_math_font`, `math_font_names` in `inkuno-ffi`).
 - Plex Sans and Plex Mono are no longer bundled nor in any chain; they match only for people who
   have them installed and choose them.
-- Plex Serif is bundled but unused: `IBMPlexSerif-SemiBold.ttf` and
-  `IBMPlexSerif-SemiBoldItalic.ttf` are in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`),
-  and no code selects them. See §5, question 5.
+- The serif is Source Serif 4 SemiBold (SIL OFL, `SourceSerif4-Semibold.otf`, licence in
+  `LICENSE-Source-Serif.txt`), in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`) and in the iOS
+  resources. Its family is `assets::serif()` (`BUNDLED_SERIF`, "Source Serif 4"). H1 and H2 are
+  set in it in this table; the heading layout code still draws them in `sans()`. See §5, question 5.
 - Page widths are Narrow 560 / **Normal 800** / Wide 960 / Full
   (`crates/inkuno-ui/src/theme.rs:47-56`), width follows zoom
   (`Page::measure`, `crates/inkuno-ui/src/theme.rs:44-54`), default Normal
@@ -173,7 +174,6 @@ Landed per the user's final call (option (a) in `app-ui.md` §14): Normal is now
    still TBD beyond that routing.
 4. **Weight tokens** (`semibold` headings? medium UI?) ship with the
    `theme.rs` flip, not here.
-5. **Plex Serif (bundled, unused).** `IBMPlexSerif-SemiBold.ttf` and its italic ship in the
-   binary (`crates/inkuno-ui/src/assets.rs:35-36`), but titles draw with `sans()`. Owner to
-   decide: wire the serif to titles, or drop the two files, and their license notice, from
-   the binary and `crates/inkuno-ui/assets/fonts/`.
+5. **Serif for H1/H2.** The IBM Plex Serif files were replaced by Source Serif 4 SemiBold
+   (`assets::serif()`), bundled in the binary and the iOS app. The heading layout still draws
+   with `sans()`: wiring `serif()` into the headings is the next step.
