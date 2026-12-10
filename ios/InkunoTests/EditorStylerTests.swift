@@ -198,8 +198,10 @@ final class EditorStylerTests: XCTestCase {
         let widestKern = storage.attribute(.kern, at: widest, effectiveRange: nil) as? CGFloat ?? 0
         let narrowKern = storage.attribute(.kern, at: narrow, effectiveRange: nil) as? CGFloat ?? 0
         let face = font(storage, location(of: "ab", in: text))
-        let widestCell = (" ab " as NSString).size(withAttributes: [.font: face]).width
-        let narrowCell = (" 1 " as NSString).size(withAttributes: [.font: face]).width
+        // Each cell as drawn, in its own row's face (the header is semibold): the leading space after the outer pipe
+        // is hidden, so a cell is its text and the space before its pipe.
+        let widestCell = storage.attributedSubstring(from: NSRange(location: location(of: "ab", in: text), length: 3)).size().width
+        let narrowCell = storage.attributedSubstring(from: NSRange(location: location(of: "1", in: text), length: 2)).size().width
 
         XCTAssertGreaterThan(narrowKern, widestKern)
         XCTAssertEqual(widestCell + widestKern, narrowCell + narrowKern, accuracy: 0.01)
