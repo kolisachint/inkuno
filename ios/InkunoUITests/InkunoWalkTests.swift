@@ -36,18 +36,22 @@ final class InkunoWalkTests: XCTestCase {
         let vault = try makeVaultCopy()
         let app = launchApp(arguments: ["-InkunoVaultPath", vault.path], theme: .light)
 
-        // 01 Home: the stack root, with the write card, the four tiles and the search and settings buttons.
-        expect(app.navigationBars["Inkuno"], "home title")
-        expect(app.buttons["home.write"], "home write card")
-        for tile in ["today", "newNote", "search", "notes"] {
-            expect(app.buttons["home.tile.\(tile)"], "home tile \(tile)")
-        }
-        expect(app.buttons["Search"], "home search button")
+        // 01 Home: the Today screen, with the daily note card, the due tasks, the dock, and the tasks and settings buttons.
+        expect(app.navigationBars["Today"], "home title")
+        expect(app.buttons["home.today"], "home daily note card")
+        expect(app.buttons["home.dock.search"], "home dock search")
+        expect(app.buttons["home.dock.newNote"], "home dock new note")
         expect(app.buttons["Settings"], "home settings button")
         shot("01-home")
 
+        // 01b Tasks: the checklist button opens the Tasks screen with the default filter.
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title")
+        expect(app.textFields["tasks.filter"], "tasks filter field")
+        goBack(app)
+
         // 02 Tree: the root of the vault, with folders then notes.
-        app.buttons["home.tile.notes"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch.tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
         expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
@@ -162,8 +166,8 @@ final class InkunoWalkTests: XCTestCase {
 
         // 14 Palette: search a name from home.
         goBack(app)
-        expect(app.buttons["home.write"], "back on home")
-        app.buttons["home.tile.search"].tap()
+        expect(app.buttons["home.today"], "back on home")
+        app.buttons["home.dock.search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
@@ -191,7 +195,7 @@ final class InkunoWalkTests: XCTestCase {
         app.launchArguments = ["-InkunoVaultPath", vault.path]
         app.launch()
         appearance = .dark
-        expect(app.buttons["home.write"], "home after the relaunch in Dark")
+        expect(app.buttons["home.today"], "home after the relaunch in Dark")
         app.buttons["Settings"].tap()
         expect(app.navigationBars["Settings"], "settings title")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Dark"].isSelected, "Dark is the saved theme")
