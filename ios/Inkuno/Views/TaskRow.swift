@@ -144,3 +144,44 @@ struct TaskList: View {
         .padding(.horizontal, InkMetrics.cardMarginH)
     }
 }
+
+/// Ticks a task from a list. The box is written, then a toast offers Undo, which flips the same line back.
+@MainActor
+enum TaskTicks {
+    /// Flips the box of `found` (refused when its line no longer holds that task), shows the toast, then runs `reload`.
+    static func tick(
+        _ found: FoundTask,
+        in vault: VaultStore,
+        notice: Binding<InkNotice?>,
+        reload: @escaping () async -> Void
+    ) async {
+        do {
+            let done = try await TaskBook.shared.flip(
+                path: found.path, line: found.task.line, expecting: found.task.text, in: vault
+            )
+            notice.wrappedValue = InkNotice(done ? "Task done" : "Task reopened", duration: 4, actionTitle: "Undo") {
+                Task { @MainActor in
+                    await undo(found, in: vault, notice: notice, reload: reload)
+                }
+            }
+            await reload()
+        } catch {
+            notice.wrappedValue = InkNotice(error.localizedDescription)
+        }
+    }
+
+    /// Flips the same line back. The text is not checked: the undo is the box, not the words.
+    static func undo(
+        _ found: FoundTask,
+        in vault: VaultStore,
+        notice: Binding<InkNotice?>,
+        reload: @escaping () async -> Void
+    ) async {
+        do {
+            try await TaskBook.shared.flip(path: found.path, line: found.task.line, expecting: nil, in: vault)
+            await reload()
+        } catch {
+            notice.wrappedValue = InkNotice(error.localizedDescription)
+        }
+    }
+}

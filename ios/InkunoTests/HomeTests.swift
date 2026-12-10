@@ -1,19 +1,8 @@
 import XCTest
 @testable import Inkuno
 
-/// The Home tile subtitles follow the prototype (`docs/design/prototypes/v3-ios.html` `:636-644`).
+/// The Home helpers (`HomeView`'s statics) and the recall dates, as the prototype shows them (`docs/design/prototypes/v2.3-ios.html`).
 final class HomeTests: XCTestCase {
-    func testTodayShowsTheNoteTitleOrNotWrittenYet() {
-        XCTAssertEqual(HomeView.todaySubtitle(todayTitle: "2026-11-24"), "2026-11-24")
-        XCTAssertEqual(HomeView.todaySubtitle(todayTitle: nil), "Not written yet")
-    }
-
-    func testNotesShowsTheCount() {
-        XCTAssertEqual(HomeView.notesSubtitle(count: 0), "0 notes")
-        XCTAssertEqual(HomeView.notesSubtitle(count: 1), "1 note")
-        XCTAssertEqual(HomeView.notesSubtitle(count: 7), "7 notes")
-    }
-
     /// A recall card shows the note's date as day and month, as the prototype does ("21 October").
     func testRecallShowsTheDayAndMonth() {
         var parts = DateComponents()
@@ -25,5 +14,15 @@ final class HomeTests: XCTestCase {
 
         XCTAssertEqual(HomeView.recallDate(days: 35, now: now), "21 October")
         XCTAssertEqual(HomeView.recallDate(days: 0, now: now), "25 November")
+    }
+
+    func testFolderNameIsTheParentFolderOfTheNote() {
+        XCTAssertEqual(HomeView.folderName(ofPath: "Projects/Inkuno/plan.md"), "Projects/Inkuno")
+        XCTAssertEqual(HomeView.folderName(ofPath: "Inbox.md"), "Notes")
+    }
+
+    func testDailySummaryCountsTheTasks() {
+        XCTAssertEqual(HomeView.dailySummary(done: 0, total: 0), "No tasks yet")
+        XCTAssertEqual(HomeView.dailySummary(done: 2, total: 5), "2 of 5 tasks done")
     }
 }
