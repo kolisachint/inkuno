@@ -69,8 +69,10 @@ struct HomeView: View {
             .padding(.bottom, 104)
         }
         .background(InkColor.ground)
+        // The big title is the serif one in the content, under the date eyebrow (the prototype's Home header); the
+        // navigation bar keeps the small title.
         .navigationTitle("Today")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             try? vault.rebuildIndex()
             await reload()
@@ -144,13 +146,21 @@ struct HomeView: View {
 
     // MARK: Parts
 
+    /// The header: the date eyebrow in the accent colour, above the big serif "Today" title, as the prototype sets them.
     private var eyebrow: some View {
-        Text(Self.weekdayLine(.now))
-            .font(InkType.scaled(15, weight: .semibold))
-            .foregroundStyle(InkColor.accent)
-            .padding(.horizontal, InkMetrics.cardMarginH + 4)
-            .padding(.top, 4)
-            .accessibilityIdentifier("home.eyebrow")
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Self.weekdayLine(.now))
+                .font(InkType.scaled(15, weight: .semibold))
+                .foregroundStyle(InkColor.accent)
+                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+                .padding(.top, 4)
+                .accessibilityIdentifier("home.eyebrow")
+            Text("Today")
+                .font(InkType.serif(34, style: .largeTitle))
+                .foregroundStyle(InkColor.ink)
+                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 
     private var dailyCard: some View {

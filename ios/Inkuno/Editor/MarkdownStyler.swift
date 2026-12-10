@@ -24,6 +24,10 @@ struct MarkdownStyler {
     }
     /// The space between a table's border and its text, on each side: the prototype's cell padding.
     static let tablePadding: CGFloat = 10
+    /// The space above and below a table row's text, added to its line height: a row is a padded band, not a bare line.
+    static let tableRowPadding: CGFloat = 6
+    /// The height of a collapsed table line (the delimiter row `| --- |`): a sliver, so the grid has no blank row.
+    static let collapsedLineHeight: CGFloat = 0.01
 
     let provider: MarkdownLayoutProvider
     /// Note text size in points: the Settings size (14 to 18, 17 by default) scaled for Dynamic Type by the editor
@@ -160,6 +164,10 @@ struct MarkdownStyler {
         let lineRange = NSRange(location: line.startUTF16, length: line.lenUTF16)
         guard NSMaxRange(lineRange) <= text.length else { return }
         storage.setAttributes(baseAttributes(for: line, callout: callout?.mark), range: lineRange)
+        // A plain quote line carries the mark of its bar, which `MarkdownLayoutFragment` draws at the left edge.
+        if line.kind == .quote, callout == nil {
+            storage.addAttribute(.inkQuote, value: NSNumber(value: true), range: lineRange)
+        }
         // The underline of a setext heading is all markup: off the caret its line takes no room, as the desktop's does.
         if line.kind == .setext, !live,
            let base = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle,
@@ -456,6 +464,11 @@ struct MarkdownStyler {
         if callout != nil {
             paragraph.headIndent = CalloutMark.padding
         }
+        // A quote's text starts past its bar (`MarkdownLayoutFragment.quotePadding`), on every line of the quote.
+        if line.kind == .quote, callout == nil {
+            paragraph.firstLineHeadIndent = MarkdownLayoutFragment.quotePadding
+            paragraph.headIndent = MarkdownLayoutFragment.quotePadding
+        }
         // A code line keeps its text off the block's edges (`MarkdownLayoutFragment` draws the fill).
         if line.kind == .fence || line.kind == .code {
             paragraph.firstLineHeadIndent = MarkdownLayoutFragment.codePadding
@@ -620,9 +633,15 @@ struct MarkdownStyler {
         for (position, row) in rows.enumerated() {
             let cells = grid.rows[position]
             if cells.isDelimiter {
-                // A collapsed line takes no height: the whole line, its break too.
+                // A collapsed line takes no height: the whole line, its break too. Its paragraph style is replaced, so the
+                // table line's own height (`lineHeight`) and its spacing do not keep a blank row in the grid.
                 let whole = NSRange(location: row.start, length: min(row.length + 1, storage.length - row.start))
                 storage.addAttributes(hiddenAttributes, range: whole)
+                let collapsed = NSMutableParagraphStyle()
+                collapsed.lineHeightMultiple = 0
+                collapsed.minimumLineHeight = Self.collapsedLineHeight
+                collapsed.maximumLineHeight = Self.collapsedLineHeight
+                storage.addAttribute(.paragraphStyle, value: collapsed, range: whole)
                 continue
             }
             for span in cells.hiddenUtf16 {
@@ -687,6 +706,11 @@ struct MarkdownStyler {
                 .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
             paragraph.firstLineHeadIndent = Self.tablePadding
             paragraph.headIndent = Self.tablePadding
+            // The row's height is its line plus the padding above and below, so the rows of the grid are not cramped.
+            let height = lineHeight(layouts[row.index]) + 2 * Self.tableRowPadding
+            paragraph.lineHeightMultiple = 0
+            paragraph.minimumLineHeight = height
+            paragraph.maximumLineHeight = height
             storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
             // The leading pipe with its spaces, the spaces before the trailing pipe, and the inline syntax take no room.
             let widths = cellWidths[position] ?? [:]

@@ -35,6 +35,8 @@ extension NSAttributedString.Key {
     static let inkComment = NSAttributedString.Key("inkuno.comment")
     /// On every character of a fenced code block's lines, fences included: a `CodeBlockMark`.
     static let inkCodeBlock = NSAttributedString.Key("inkuno.codeBlock")
+    /// On every character of a plain quote line (not a callout's): an `NSNumber` (true). The line gets a bar at its left edge.
+    static let inkQuote = NSAttributedString.Key("inkuno.quote")
 }
 
 /// A line of a fenced code block, fences included. `MarkdownLayoutFragment` draws the block's fill from it: the first
@@ -155,6 +157,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     static let fencePadding: CGFloat = 10
     /// The corner radius of a code block's fill.
     static let codeCornerRadius: CGFloat = 8
+    /// The width of a quote's bar at the left edge, and the space between the bar and the quote's text.
+    static let quoteBarWidth: CGFloat = 3
+    static let quotePadding: CGFloat = 16
     /// The side of a code block's copy button, its inset from the block's fill, and the side of its
     /// tap area: the icon is small, but the tap lands anywhere in the 44 pt square around its centre.
     static let copyButtonSize: CGFloat = 26
@@ -191,6 +196,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
             let width = max(mark.width, containerWidth) + 2
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: width, height: layoutFragmentFrame.height))
         }
+        if text.attribute(.inkQuote, at: 0, effectiveRange: nil) != nil {
+            bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: Self.quoteBarWidth, height: layoutFragmentFrame.height))
+        }
         if text.attribute(.inkCallout, at: 0, effectiveRange: nil) != nil || text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) != nil {
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: containerWidth, height: layoutFragmentFrame.height))
         }
@@ -212,6 +220,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         context.saveGState()
         if let callout = text.attribute(.inkCallout, at: 0, effectiveRange: nil) as? CalloutMark {
             drawCallout(callout, origin: renderingOrigin)
+        }
+        if text.attribute(.inkQuote, at: 0, effectiveRange: nil) != nil {
+            drawQuoteBar(origin: renderingOrigin)
         }
         let codeBlock = text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) as? CodeBlockMark
         if let codeBlock {
@@ -288,6 +299,14 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         UIBezierPath(rect: box).fill()
         colour.setFill()
         UIBezierPath(rect: CGRect(x: box.minX, y: box.minY, width: 3, height: box.height)).fill()
+    }
+
+    /// A plain quote line's bar: a rounded 3 pt bar at the container's left edge, in the soft line colour.
+    private func drawQuoteBar(origin: CGPoint) {
+        let colour = UIColor(InkColor.line).resolvedColor(with: UITraitCollection.current)
+        let bar = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: Self.quoteBarWidth, height: layoutFragmentFrame.height)
+        colour.setFill()
+        UIBezierPath(roundedRect: bar, cornerRadius: Self.quoteBarWidth / 2).fill()
     }
 
     /// A code block's fill over the width of the text container, from its first line to its last: the block's

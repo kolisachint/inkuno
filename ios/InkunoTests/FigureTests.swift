@@ -144,6 +144,29 @@ final class FigureLayoutTests: XCTestCase {
         )
     }
 
+    func testLiveFormulasPreviewAtTheirInlineSideBySide() {
+        let provider = CoreMarkdownProvider()
+        let text = "$a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 2)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        // The preview is the formula's inline size (60x30 px is a 10x5 pt natural formula), not its display size.
+        XCTAssertEqual(layout.placed.count, 2)
+        XCTAssertEqual(layout.placed[0].displaySize.width, 10, accuracy: 0.01)
+        // The second formula sits after the first in the line's preview row, past the gap.
+        XCTAssertEqual(layout.placed[0].previewX, 0, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewX, 10 + FigureLayout.gap, accuracy: 0.01)
+        // The row reserves the tallest preview's room: the formula's 5 pt and the magnifier's band, between the gaps.
+        XCTAssertEqual(layout.spacing[0] ?? 0, 2 * FigureLayout.gap + 5 + FigureLayout.magnifierBand, accuracy: 0.01)
+    }
+
     func testBuildHidesNothingLive() {
         let provider = CoreMarkdownProvider()
         let text = "$a+b$\n"

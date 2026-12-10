@@ -255,6 +255,41 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertFalse(isHidden(storage, location(of: "b", in: text)))
     }
 
+    func testTheCollapsedDelimiterRowTakesNoHeight() {
+        let text = "| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: nil)
+        let delimiter = paragraphStyle(storage, location(of: "| -", in: text))
+
+        XCTAssertEqual(delimiter.minimumLineHeight, MarkdownStyler.collapsedLineHeight)
+        XCTAssertEqual(delimiter.maximumLineHeight, MarkdownStyler.collapsedLineHeight)
+        XCTAssertEqual(delimiter.paragraphSpacing, 0)
+        XCTAssertEqual(delimiter.paragraphSpacingBefore, 0)
+    }
+
+    func testTableRowsArePaddedAboveAndBelow() {
+        let text = "| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: nil)
+        // The table line at the reference size 16, plus the padding above and below each row's text.
+        let line = InkType.tableLine * 16 / InkType.bodyPoints
+        let header = paragraphStyle(storage, location(of: "a", in: text))
+        let body = paragraphStyle(storage, location(of: "1", in: text))
+
+        XCTAssertEqual(header.minimumLineHeight, line + 2 * MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(body.minimumLineHeight, header.minimumLineHeight, accuracy: 0.01)
+        XCTAssertEqual(body.maximumLineHeight, body.minimumLineHeight, accuracy: 0.01)
+    }
+
+    func testAPlainQuoteLineCarriesItsBarAndIndentsItsText() {
+        let text = "> quoted\n\nafter"
+        let storage = styled(text, caretLine: nil)
+        let at = location(of: "quoted", in: text)
+
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: at, effectiveRange: nil))
+        XCTAssertNil(storage.attribute(.inkQuote, at: location(of: "after", in: text), effectiveRange: nil))
+        XCTAssertEqual(paragraphStyle(storage, at).firstLineHeadIndent, MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(paragraphStyle(storage, at).headIndent, MarkdownLayoutFragment.quotePadding)
+    }
+
     func testTableHasNoRowMarkWhileTheCaretIsOnIt() {
         let text = "| a | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: 1)
