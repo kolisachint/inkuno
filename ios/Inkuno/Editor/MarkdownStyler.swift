@@ -389,7 +389,7 @@ struct MarkdownStyler {
         case .fence, .code:
             return FontSpec(size: InkType.codePoints * scale, mono: true)
         case .table:
-            return FontSpec(size: InkType.tablePoints * scale, mono: true)
+            return FontSpec(size: InkType.tablePoints * scale)
         case .meta:
             return FontSpec(size: InkType.metaPoints * scale)
         default:
@@ -546,15 +546,20 @@ struct MarkdownStyler {
 
     // MARK: Tables
 
-    /// A table block off the caret line, drawn as a grid (`InkunoCore.tableGrid` reads it). The delimiter row
-    /// (`| --- |`) collapses, and the outer pipes are hidden, with the spaces that follow the leading pipe. Each inner
-    /// pipe is clear and keeps one character of width; its kern pads the cell before it to the widest cell of its
-    /// column, so the columns line up in the table's monospace font. The header row is semibold. Each row carries a
-    /// `TableRowMark` that `MarkdownLayoutFragment` draws the background, the rules and the border from.
-    // ponytail: the padding counts display columns (a wide character takes two), so a smaller inline code span or a
-    // glyph whose advance is not one or two columns misaligns its column. A table wider than the text scrolls sideways
-    // inside its box, by the offset the controller keeps; cells are not editable in v1 (the caret on the table shows
-    // its raw Markdown).
+    /// A table block off the caret line, drawn as a grid (`InkunoCore.tableGrid` reads its rows and pipes). The delimiter
+    /// row (`| --- |`) collapses, and the outer pipes are hidden, with the spaces that follow the leading pipe. The table
+    /// is set in the text face, so its columns are measured, not counted: after the inline styling and the header's
+    /// semibold, each cell's visible width is measured (hidden markers take no room), the widest cell of each column
+    /// sets the column, and each inner pipe is clear with a kern that pads its cell to the column plus a gap of
+    /// `2 * tablePadding`. The table's width (`ruleWidth`) is its columns, the gaps between them and the padding at both
+    /// edges. Each row carries a `TableRowMark` that `MarkdownLayoutFragment` draws the background, the rules and the
+    /// border from.
+    // ponytail: columns are keyed by a cell's index in its row (the index of the pipe after it, as the core reads the
+    // pipes), so rows with and without a leading outer pipe in one table misalign. Widths come from the storage's runs,
+    // so kerning across a run boundary (bold, code) can differ by a fraction of a point. Numbers are proportional, not
+    // tabular, and a column is not right-aligned: a column aligns at its cells' starts. A table wider than the text
+    // scrolls sideways inside its box, by the offset the controller keeps; cells are not editable in v1 (the caret on the
+    // table shows its raw Markdown).
     private func styleTable(_ block: ClosedRange<Int>, layouts: [LineLayout], text: NSString, storage: NSMutableAttributedString) {
         /// A row's line and its UTF-16 start and length in the storage, without the line break.
         var rows: [(index: Int, start: Int, length: Int)] = []
@@ -574,24 +579,77 @@ struct MarkdownStyler {
         let grid = InkunoCore.tableGrid(rows: lineTexts)
 
         let tableFont = lineFont(layouts[block.lowerBound]).font()
-        let advance = ("0" as NSString).size(withAttributes: [.font: tableFont]).width
+        let pipeWidth = ("|" as NSString).size(withAttributes: [.font: tableFont]).width
+        let gap = 2 * Self.tablePadding
         let clear = UIColor.clear
         let hiddenAttributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
             .foregroundColor: clear,
         ]
-        let ruleWidth = CGFloat(grid.ruleColumns) * advance + 2 * Self.tablePadding
         let header = grid.header.map { rows[Int($0)].index }
         let lastBody = grid.rows.indices.last { !grid.rows[$0].isDelimiter }.map { rows[$0].index }
-        for (row, cells) in zip(rows, grid.rows) {
-            let lineRange = NSRange(location: row.start, length: row.length)
-            // The whole line, its break too.
-            let whole = NSRange(location: row.start, length: min(row.length + 1, storage.length - row.start))
+
+        // First the syntax hides and the header takes its face, so every cell is measured as it is drawn.
+        for (position, row) in rows.enumerated() {
+            let cells = grid.rows[position]
             if cells.isDelimiter {
-                // A collapsed line takes no height.
+                // A collapsed line takes no height: the whole line, its break too.
+                let whole = NSRange(location: row.start, length: min(row.length + 1, storage.length - row.start))
                 storage.addAttributes(hiddenAttributes, range: whole)
                 continue
             }
+            for span in cells.hiddenUtf16 {
+                storage.addAttributes(hiddenAttributes,
+                                      range: NSRange(location: row.start + Int(span.startUtf16), length: Int(span.lenUtf16)))
+            }
+            if row.index == header {
+                // Semibold in the text face, keeping each run's size and the hidden markers hidden.
+                let lineRange = NSRange(location: row.start, length: row.length)
+                var runs: [(NSRange, UIFont)] = []
+                storage.enumerateAttribute(.font, in: lineRange) { value, range, _ in
+                    if let font = value as? UIFont, font.pointSize >= 0.1 { runs.append((range, font)) }
+                }
+                for (range, font) in runs {
+                    storage.addAttribute(.font, value: InkFont.ui(.text, size: font.pointSize, weight: .semibold), range: range)
+                }
+            }
+        }
+
+        // Then each cell is measured. A cell is the text between two pipes, the first before the first pipe and the last
+        // after the last; an outer pipe at the row's edge leaves its edge cell out. A cell is keyed by its index in the row.
+        var cellWidths: [Int: [Int: CGFloat]] = [:]
+        var columns: [Int: CGFloat] = [:]
+        for (position, row) in rows.enumerated() {
+            let cells = grid.rows[position]
+            if cells.isDelimiter { continue }
+            let bars = cells.pipes.map { Int($0.atUtf16) }
+            let leadingOuter = cells.pipes.first?.outer == true
+            let trailingOuter = cells.pipes.last?.outer == true
+            var ranges: [(key: Int, range: NSRange)] = []
+            var start = 0
+            for (key, bar) in bars.enumerated() {
+                ranges.append((key, NSRange(location: start, length: bar - start)))
+                start = bar + 1
+            }
+            ranges.append((bars.count, NSRange(location: start, length: row.length - start)))
+            var widths: [Int: CGFloat] = [:]
+            for (key, range) in ranges {
+                if (key == 0 && leadingOuter) || (key == bars.count && trailingOuter) { continue }
+                let width = visibleWidth(NSRange(location: row.start + range.location, length: range.length), in: storage)
+                widths[key] = width
+                columns[key] = max(columns[key] ?? 0, width)
+            }
+            cellWidths[position] = widths
+        }
+        // The padding at both edges, the columns, and a gap between each pair of columns.
+        let ruleWidth = 2 * Self.tablePadding + columns.values.reduce(CGFloat(0), +) + gap * CGFloat(max(columns.count - 1, 0))
+
+        for (position, row) in rows.enumerated() {
+            let cells = grid.rows[position]
+            if cells.isDelimiter { continue }
+            let lineRange = NSRange(location: row.start, length: row.length)
+            // The whole line, its break too.
+            let whole = NSRange(location: row.start, length: min(row.length + 1, storage.length - row.start))
             let mark = TableRowMark(isHeader: row.index == header,
                                     isLast: row.index == lastBody,
                                     width: ruleWidth,
@@ -603,35 +661,31 @@ struct MarkdownStyler {
             paragraph.firstLineHeadIndent = Self.tablePadding
             paragraph.headIndent = Self.tablePadding
             storage.addAttribute(.paragraphStyle, value: paragraph, range: whole)
-            if row.index == header {
-                // Semibold, keeping each run's size and the hidden markers hidden.
-                var runs: [(NSRange, UIFont)] = []
-                storage.enumerateAttribute(.font, in: lineRange) { value, range, _ in
-                    if let font = value as? UIFont, font.pointSize >= 0.1 { runs.append((range, font)) }
-                }
-                for (range, font) in runs {
-                    storage.addAttribute(.font, value: InkFont.ui(.code, size: font.pointSize, weight: .semibold), range: range)
-                }
-            }
             // The leading pipe with its spaces, the spaces before the trailing pipe, and the inline syntax take no room.
-            for span in cells.hiddenUtf16 {
-                storage.addAttributes(hiddenAttributes,
-                                      range: NSRange(location: row.start + Int(span.startUtf16), length: Int(span.lenUtf16)))
-            }
-            for pipe in cells.pipes {
+            let widths = cellWidths[position] ?? [:]
+            for (key, pipe) in cells.pipes.enumerated() {
                 let range = NSRange(location: row.start + Int(pipe.atUtf16), length: 1)
                 if pipe.outer {
                     storage.addAttributes(hiddenAttributes, range: range)
                     continue
                 }
-                // The pipe after a cell takes the cell's padding.
-                var attributes: [NSAttributedString.Key: Any] = [.font: tableFont, .foregroundColor: clear]
-                if pipe.padColumns > 0 {
-                    attributes[.kern] = CGFloat(pipe.padColumns) * advance
-                }
+                // The pipe after a cell takes the cell's padding: its advance is the column plus the gap, less the cell.
+                let kern = (columns[key] ?? 0) + gap - (widths[key] ?? 0) - pipeWidth
+                let attributes: [NSAttributedString.Key: Any] = [.font: tableFont, .foregroundColor: clear, .kern: kern]
                 storage.addAttributes(attributes, range: range)
             }
         }
+    }
+
+    /// The width of the shown text of `range`: its runs whose font is not a hidden marker's, laid out as one line.
+    private func visibleWidth(_ range: NSRange, in storage: NSMutableAttributedString) -> CGFloat {
+        guard range.length > 0 else { return 0 }
+        let shown = NSMutableAttributedString()
+        storage.enumerateAttributes(in: range) { attributes, run, _ in
+            guard let font = attributes[.font] as? UIFont, font.pointSize >= 0.1 else { return }
+            shown.append(storage.attributedSubstring(from: run))
+        }
+        return shown.size().width
     }
 
     // MARK: Figures

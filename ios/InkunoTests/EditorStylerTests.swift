@@ -188,14 +188,21 @@ final class EditorStylerTests: XCTestCase {
     }
 
     func testTableColumnsArePaddedToTheirWidestCell() {
-        // The first column is 4 wide ("ab"), so the narrower "1" below gets the padding: a kern on the pipe after it.
+        // The first column's widest cell is " ab ", so the narrower " 1 " below takes the difference in its pipe's kern:
+        // each cell with its pipe reaches the same column edge.
         let text = "| ab | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: nil)
         let widest = (text as NSString).range(of: "| b").location
         let narrow = (text as NSString).range(of: "| two").location
+        let widestKern = storage.attribute(.kern, at: widest, effectiveRange: nil) as? CGFloat ?? 0
+        let narrowKern = storage.attribute(.kern, at: narrow, effectiveRange: nil) as? CGFloat ?? 0
+        let face = font(storage, location(of: "ab", in: text))
+        let widestCell = (" ab " as NSString).size(withAttributes: [.font: face]).width
+        let narrowCell = (" 1 " as NSString).size(withAttributes: [.font: face]).width
 
-        XCTAssertNil(storage.attribute(.kern, at: widest, effectiveRange: nil) as? CGFloat)
-        XCTAssertGreaterThan(storage.attribute(.kern, at: narrow, effectiveRange: nil) as? CGFloat ?? 0, 0)
+        XCTAssertGreaterThan(narrowKern, widestKern)
+        XCTAssertEqual(widestCell + widestKern, narrowCell + narrowKern, accuracy: 0.01)
+        XCTAssertFalse(face.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), "the table is set in the text face")
     }
 
     func testTheCaretOnATableShowsItsRawMarkdown() {
