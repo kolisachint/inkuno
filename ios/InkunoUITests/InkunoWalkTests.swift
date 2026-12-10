@@ -51,7 +51,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
 
         // 02 Tree: the root of the vault, with folders then notes.
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch.tap()
+        allNotesChip(app).tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
         expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
@@ -215,13 +215,13 @@ final class InkunoWalkTests: XCTestCase {
         // 19 Back to home in Dark.
         goBack(app)
         goBack(app)
-        expect(app.buttons["home.write"], "home again")
+        expect(app.buttons["home.today"], "home again")
         shot("19-home")
 
         // 20 Blank note: leaving a blank new note drops it, and the Notes tile count follows.
-        let notesTile = app.buttons["home.tile.notes"]
+        let notesTile = allNotesChip(app)
         let notesLabel = notesTile.label
-        app.buttons["home.tile.newNote"].tap()
+        app.buttons["home.dock.newNote"].tap()
         expect(app.textViews["editor.text"], "new note editor")
         // The note must finish loading, or leaving drops nothing and the count sticks.
         let panel = app.buttons["Panel"]
@@ -233,11 +233,16 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         // The pop, the leave's discard and the recount all land after the tap: poll for the count.
         let settled = Date().addingTimeInterval(10)
-        while app.buttons["home.tile.notes"].label != notesLabel, Date() < settled {
+        while allNotesChip(app).label != notesLabel, Date() < settled {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertEqual(app.buttons["home.tile.notes"].label, notesLabel, "the dropped blank note leaves the count")
+        XCTAssertEqual(allNotesChip(app).label, notesLabel, "the dropped blank note leaves the count")
         shot("20-home")
+    }
+
+    /// The "All notes" chip of Home's folders, with its count in its label ("All notes 3").
+    private func allNotesChip(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch
     }
 
     /// The main screens in Dark, from the start (the app's theme setting, not the system's).
@@ -245,10 +250,10 @@ final class InkunoWalkTests: XCTestCase {
         appearance = .dark
         let app = try launch(theme: .dark)
 
-        expect(app.buttons["home.write"], "home write card")
+        expect(app.buttons["home.today"], "home write card")
         shot("01-home")
 
-        app.buttons["home.tile.notes"].tap()
+        allNotesChip(app).tap()
         expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
         shot("02-tree")
 
@@ -273,7 +278,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         goBack(app)
 
-        app.buttons["home.tile.search"].tap()
+        app.buttons["home.dock.search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
