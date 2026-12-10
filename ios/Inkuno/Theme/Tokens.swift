@@ -226,6 +226,21 @@ final class InkFontResolver {
 /// UIFonts for the two roles. Sizes are passed as given: callers scale them for Dynamic Type
 /// (`InkType.scaledSize` for the editor, `InkType.scaled` for SwiftUI).
 enum InkFont {
+    /// The PostScript name of the bundled Source Serif 4 SemiBold (`crates/inkuno-ui/assets/fonts`, listed in
+    /// `ios/project.yml` and `UIAppFonts`). The serif face is only ever drawn semibold, for the H1 and H2 titles.
+    static let serifFace = "SourceSerif4-Semibold"
+
+    /// The serif face at `size` points: the bundled Source Serif 4 SemiBold, else the system serif design, else the
+    /// system semibold. Sizes are passed as given, as for `ui`.
+    static func serif(size: CGFloat) -> UIFont {
+        if let font = UIFont(name: serifFace, size: size) {
+            return font
+        }
+        let base = UIFont.systemFont(ofSize: size, weight: .semibold)
+        guard let descriptor = base.fontDescriptor.withDesign(.serif) else { return base }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+
     static func ui(_ role: InkFontRole, size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont {
         guard let family = InkFontResolver.shared.family(for: role) else {
             let base = role == .code
@@ -311,53 +326,68 @@ enum InkType {
     /// Section headers are 13pt, uppercase, with .04em tracking.
     static let sectionTracking: CGFloat = 0.52
 
-    // The note editor's type scale: the desktop's tokens, exactly (`docs/design/typography.md` §1, decided
-    // 2026-12-08). Sizes and line heights are for a body of `bodyPoints`; a note at text size `t` scales them
-    // by `t / bodyPoints`. The desktop lays them out in `crates/inkuno/src/views/editor/layout.rs`.
+    // The note editor's type scale: the owner-approved v2.3 scale, shared with the desktop (`crates/inkuno/src/views/editor/layout.rs`).
+    // Sizes and line heights are for a reference body of `bodyPoints` (16); a note at text size `t` scales them by
+    // `t / bodyPoints`. The iPhone's default note text is 17 pt (`NoteTextSize.defaultValue`), so its tokens are 17/16 of these.
 
-    /// The body size the tokens are drawn for, in points: the desktop's default text size.
-    static let bodyPoints: CGFloat = 15
-    /// The body line height at `bodyPoints`: 23 on 15 (desktop `_ => (15, 23 / 15)`).
-    static let bodyLine: CGFloat = 23
-    /// Heading sizes at `bodyPoints`, H1 to H6 (desktop `Kind::Heading`).
-    static let headingPoints: [CGFloat] = [26, 21.5, 18, 16, 15, 15]
-    /// Heading line heights as a multiple of their size, H1 to H6.
-    static let headingLeading: [CGFloat] = [1.25, 1.3, 1.3, 1.35, 1.35, 1.35]
+    /// The body size the tokens are drawn for, in points: the reference body of the type scale.
+    static let bodyPoints: CGFloat = 16
+    /// The body line height at `bodyPoints`: 1.68 on 16, rounded to 27.
+    static let bodyLine: CGFloat = 27
+    /// Heading sizes at `bodyPoints`, H1 to H6. H1 and H2 are Source Serif 4 SemiBold; H3 to H6 are Inter SemiBold.
+    static let headingPoints: [CGFloat] = [32, 23, 18, 16, 15, 15]
+    /// Heading line heights as a multiple of their size, H1 to H6. H1 is 1.2 and H2 1.3 (the scale); H3 to H6 keep the
+    /// leading the editor had, as the scale does not set one.
+    static let headingLeading: [CGFloat] = [1.2, 1.3, 1.3, 1.35, 1.35, 1.35]
+    /// Heading letter-spacing in em, H1 to H6: H1 -0.02em, H2 -0.01em, the rest none. The styler applies it as a kern of
+    /// `size * em` on the heading's line.
+    static let headingTracking: [CGFloat] = [-0.02, -0.01, 0, 0, 0, 0]
     /// The room above a heading at `bodyPoints`, H1 to H6: the desktop's title pads (`layout.rs`, the `pad` of each
     /// `Kind::Heading`, v2's `.b.k-h`, `.n1`, `.n3`).
     static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
-    /// Code blocks: size and line at `bodyPoints` (desktop `Kind::Code | Kind::Fence`, 13 on 20). Inline code is the body size.
-    static let codePoints: CGFloat = 13
-    static let codeLine: CGFloat = 20
-    /// Table cells: size and line at `bodyPoints` (desktop `Kind::Table`, 14 on 20).
-    static let tablePoints: CGFloat = 14
-    static let tableLine: CGFloat = 20
-    /// Front matter: size and line at `bodyPoints` (desktop `Kind::Meta`, 13 on 20).
-    static let metaPoints: CGFloat = 13
-    static let metaLine: CGFloat = 20
-    /// The gap above each body block at `bodyPoints` (desktop `BLOCK_GAP`, `editor/mod.rs`).
+    /// Code blocks: size and line at `bodyPoints` (14 on 22). Inline code is the body size.
+    static let codePoints: CGFloat = 14
+    static let codeLine: CGFloat = 22
+    /// Table cells: size and line at `bodyPoints` (15 on 22), in the text face.
+    static let tablePoints: CGFloat = 15
+    static let tableLine: CGFloat = 22
+    /// Front matter: size and line at `bodyPoints` (14 on 22).
+    static let metaPoints: CGFloat = 14
+    static let metaLine: CGFloat = 22
+    /// The gap above each body block at `bodyPoints` (the desktop's `BLOCK_GAP`, `editor/mod.rs`).
     static let blockGap: CGFloat = 9
     /// The gap above the line after a table at `bodyPoints` (desktop `TABLE_GAP`, `editor/table.rs`, not scaled there).
     static let tableGap: CGFloat = 18
 
-    /// Markdown heading size for `level` (1 to 6) for a note whose body is `base` points: the desktop's token
-    /// (26, 21.5, 18, 16, 15, 15 at `bodyPoints`) scaled by `base / bodyPoints`.
+    /// Markdown heading size for `level` (1 to 6) for a note whose body is `base` points: the type scale's token
+    /// (32, 23, 18, 16, 15, 15 at `bodyPoints`) scaled by `base / bodyPoints`.
     static func headingSize(_ level: Int, base: CGFloat = InkType.bodyPoints) -> CGFloat {
         headingPoints[min(max(level, 1), 6) - 1] * base / bodyPoints
     }
 
-    /// Markdown heading in SwiftUI at `base` points (the desktop body size by default).
-    static func heading(_ level: Int, base: CGFloat = InkType.bodyPoints) -> Font {
-        let size = headingSize(level, base: base)
-        return scaled(size, weight: headingWeight(level))
+    /// Whether a heading of `level` is set in the serif face (H1 and H2). H3 to H6 are Inter.
+    static func isSerifHeading(_ level: Int) -> Bool {
+        min(max(level, 1), 6) <= 2
     }
 
-    private static func headingWeight(_ level: Int) -> Font.Weight {
-        switch level {
-        case 1: return .bold
-        case 5, 6: return .medium
-        default: return .semibold
+    /// Markdown heading in SwiftUI at `base` points (the reference body size by default). H1 and H2 are the bundled
+    /// serif, SemiBold; H3 to H6 are Inter SemiBold. The letter-spacing is not applied here (the editor applies it).
+    static func heading(_ level: Int, base: CGFloat = InkType.bodyPoints) -> Font {
+        let size = headingSize(level, base: base)
+        if isSerifHeading(level) {
+            return serif(size, style: nearestTextStyle(size))
         }
+        return scaled(size, weight: .semibold)
+    }
+
+    /// The serif face at `size` for SwiftUI, scaled with Dynamic Type relative to `style` when the bundled face is
+    /// there; else the system serif of that text style.
+    static func serif(_ size: CGFloat, style: Font.TextStyle? = nil) -> Font {
+        let textStyle = style ?? nearestTextStyle(size)
+        if UIFont(name: InkFont.serifFace, size: size) != nil {
+            return Font.custom(InkFont.serifFace, size: size, relativeTo: textStyle)
+        }
+        return Font.system(textStyle, design: .serif, weight: .semibold)
     }
 }
 
