@@ -33,6 +33,14 @@ pub fn html_title(head: String) -> Option<String> {
     html::html_title(&head)
 }
 
+/// The name an HTML page shows in the tree and its tab: its `html_title` from `html` (the head, the
+/// first 16 KB; empty when unreadable), else its file name without the extension. `file_name` is the
+/// name with its extension, as the vault lists it.
+#[uniffi::export]
+pub fn html_page_title(html: String, file_name: String) -> String {
+    html::page_title(&html, &file_name)
+}
+
 /// Where the navigation to `url` (as the webview gives it) goes from a page served from the folder
 /// `root` (an absolute file path). `is_user_link` is a main-frame link the person tapped: only that
 /// one asks before Safari, or opens an image. The path's `.` and `..` are resolved as text, so a
@@ -75,6 +83,15 @@ mod tests {
             Some("A & B")
         );
         assert_eq!(html_title("<h1>No</h1>".into()), None);
+    }
+
+    #[test]
+    fn a_page_is_named_by_its_title_else_its_file() {
+        assert_eq!(
+            html_page_title("<title>Launch metrics</title>".into(), "x.html".into()),
+            "Launch metrics"
+        );
+        assert_eq!(html_page_title("".into(), "Launch.html".into()), "Launch");
     }
 
     #[test]

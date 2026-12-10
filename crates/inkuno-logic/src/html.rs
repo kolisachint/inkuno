@@ -1,5 +1,7 @@
 //! The title of an HTML page: its `<title>`, read from the head of the file.
 
+use crate::entries::{self, Kind};
+
 /// The longest title kept, in characters: a tab's label stays short.
 const MAX_CHARS: usize = 80;
 
@@ -18,6 +20,12 @@ pub fn html_title(head: &str) -> Option<String> {
         .take(MAX_CHARS)
         .collect();
     (!title.is_empty()).then_some(title)
+}
+
+/// The name a page shows in the tree and its tab: its `html_title`, else its file name without the
+/// extension (`Launch.html` is `Launch`). `file_name` is the name with its extension.
+pub fn page_title(head: &str, file_name: &str) -> String {
+    html_title(head).unwrap_or_else(|| entries::title(file_name, Kind::Page))
 }
 
 /// The byte range of the text of the first `<title>` element, found by a scan that skips comments and
@@ -114,7 +122,15 @@ fn entity(text: &str) -> Option<(char, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::html_title;
+    use super::{html_title, page_title};
+
+    #[test]
+    fn a_page_without_a_title_is_named_by_its_file() {
+        assert_eq!(page_title("<title>A &amp; B</title>", "x.html"), "A & B");
+        assert_eq!(page_title("<h1>No</h1>", "Launch.html"), "Launch");
+        assert_eq!(page_title("<title> </title>", "a.b.htm"), "a.b");
+        assert_eq!(page_title("", "Notes"), "Notes");
+    }
 
     #[test]
     fn the_title_is_the_text_of_the_title_element() {
