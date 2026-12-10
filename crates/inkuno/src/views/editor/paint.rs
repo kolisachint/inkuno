@@ -460,7 +460,7 @@ impl Editor {
             }
             window.with_content_mask(mask, |window| {
                 // In a table, the header background goes under the selection.
-                let table_top = point(o.x - row.dx, top);
+                let table_top = point(o.x + row.inset - row.dx, top);
                 // In a pending change the header keeps the wash, not its own band.
                 if let (Some(grid), None) = (&row.grid, wash) {
                     // The table ends here when nothing but dash lines follows.
@@ -521,7 +521,7 @@ impl Editor {
                                 range.end.min(end) - row.start,
                                 row.lh,
                             ) {
-                                rect(x - row.dx, y, w, row.lh, all);
+                                rect(x + row.inset - row.dx, y, w, row.lh, all);
                             }
                         } else if a.y == b.y {
                             rect(a.x, a.y, b.x - a.x + tail, row.lh, all);
@@ -569,7 +569,7 @@ impl Editor {
                     if let Some(grid) = &row.grid {
                         grid.spans(r.start, r.end, row.lh)
                             .into_iter()
-                            .map(|(x, y, w)| (x - row.dx, y, w))
+                            .map(|(x, y, w)| (x + row.inset - row.dx, y, w))
                             .collect()
                     } else if a.y == b.y {
                         vec![(a.x, a.y, b.x - a.x)]

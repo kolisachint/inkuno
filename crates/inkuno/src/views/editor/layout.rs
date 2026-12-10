@@ -433,6 +433,12 @@ impl Row {
 
     /// Position on screen, relative to the left edge of the page.
     pub(super) fn pos(&self, i: usize) -> Point<Pixels> {
+        // A table in a quote is drawn from the quote's inset; its text lines start at the page's edge.
+        let inset = if self.grid.is_some() {
+            self.inset
+        } else {
+            px(0.)
+        };
         let p = match &self.grid {
             Some(grid) => grid.pos(i.min(self.len), self.lh),
             None => match &self.shaped.lead {
@@ -456,7 +462,7 @@ impl Row {
                 }
             },
         };
-        point(p.x - self.dx, p.y)
+        point(p.x + inset - self.dx, p.y)
     }
 
     /// Text byte → displayed text byte.
@@ -501,7 +507,7 @@ impl Row {
     pub(super) fn index_at(&self, p: Point<Pixels>) -> usize {
         let p = point(p.x + self.dx, p.y);
         if let Some(grid) = &self.grid {
-            return grid.index_at(p, self.lh);
+            return grid.index_at(point(p.x - self.inset, p.y), self.lh);
         }
         if let Some(lead) = &self.shaped.lead {
             // On the marker (first visual line, left of the title), or in the title shifted by it.
