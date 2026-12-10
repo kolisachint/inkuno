@@ -17,8 +17,8 @@ struct MarkdownStyler {
     static let hiddenFontSize: CGFloat = 0.01
     /// Line height of a line hidden off the caret whole (a setext underline): a point, so the line keeps a row.
     static let hiddenLineHeight: CGFloat = 1
-    /// The body line height for a body of `size` points: the desktop's 23 on 15 (`InkType.bodyLine`), scaled. Absolute,
-    /// not a multiple of the font, so a line is as tall here as on the desktop (`docs/design/typography.md` §1).
+    /// The body line height for a body of `size` points: 27 on the reference 16 (`InkType.bodyLine`), scaled. Absolute,
+    /// not a multiple of the font, so a line is as tall here as on the desktop (the v2.3 type scale).
     static func bodyLineHeight(size: CGFloat) -> CGFloat {
         size * InkType.bodyLine / InkType.bodyPoints
     }
@@ -26,7 +26,7 @@ struct MarkdownStyler {
     static let tablePadding: CGFloat = 10
 
     let provider: MarkdownLayoutProvider
-    /// Note text size in points: the Settings size (14, 15, 16 or 18) scaled for Dynamic Type by the editor
+    /// Note text size in points: the Settings size (14 to 18, 17 by default) scaled for Dynamic Type by the editor
     /// (`InkType.scaledSize`). Headings, code, tables, line spacing and the callout label all derive from it.
     let textSize: CGFloat
     /// The Settings toggle "Show Markdown on the live line".
@@ -377,9 +377,15 @@ struct MarkdownStyler {
         var weight: UIFont.Weight = .regular
         var mono = false
         var italic = false
+        /// H1 and H2: the bundled serif (SemiBold). Inline code in a heading stays mono; a bold run keeps the serif.
+        var serif = false
 
         func font() -> UIFont {
-            InkFont.ui(mono ? .code : .text, size: size, weight: weight, italic: italic)
+            if serif && !mono {
+                let font = InkFont.serif(size: size)
+                return italic ? InkFont.italicized(font) : font
+            }
+            return InkFont.ui(mono ? .code : .text, size: size, weight: weight, italic: italic)
         }
     }
 
@@ -387,9 +393,9 @@ struct MarkdownStyler {
         let scale = textSize / InkType.bodyPoints
         switch line.kind {
         case .heading:
-            let size = InkType.headingSize(line.headingLevel, base: textSize)
-            let weight: UIFont.Weight = line.headingLevel == 1 ? .bold : (line.headingLevel >= 5 ? .medium : .semibold)
-            return FontSpec(size: size, weight: weight)
+            let level = min(max(line.headingLevel, 1), 6)
+            let size = InkType.headingSize(level, base: textSize)
+            return FontSpec(size: size, weight: .semibold, serif: InkType.isSerifHeading(level))
         case .fence, .code:
             return FontSpec(size: InkType.codePoints * scale, mono: true)
         case .table:
@@ -401,8 +407,8 @@ struct MarkdownStyler {
         }
     }
 
-    /// The absolute line height of a line at the desktop's tokens (`InkType`): a heading's size times its leading, a
-    /// code, table or front matter line its fixed 20, a body line 23 (scaled). Absolute, so the line is the same
+    /// The absolute line height of a line at the type scale (`InkType`): a heading's size times its leading, a
+    /// code, table or front matter line its fixed 22, a body line 27 (scaled). Absolute, so the line is the same
     /// height on the desktop; the line's text is centred by the font's own leading.
     private func lineHeight(_ line: LineLayout) -> CGFloat {
         let scale = textSize / InkType.bodyPoints
@@ -427,8 +433,8 @@ struct MarkdownStyler {
 
     private func lineColor(_ line: LineLayout, callout: Bool = false) -> UIColor {
         if callout { return color(InkColor.ink) }
-        // Headings five and six are soft (the desktop's `soft` token for H5 and H6).
-        if line.headingLevel >= 5 { return color(InkColor.soft) }
+        // Heading six is soft (the type scale's H6 colour, the desktop's `soft` token).
+        if line.headingLevel == 6 { return color(InkColor.soft) }
         switch line.kind {
         case .quote, .meta, .task(checked: true): return color(InkColor.soft)
         case .rule: return color(InkColor.faint)
@@ -460,6 +466,14 @@ struct MarkdownStyler {
             .foregroundColor: lineColor(line, callout: callout != nil),
             .paragraphStyle: paragraph,
         ]
+        // A heading's letter-spacing: its em from the type scale, as a kern in points on its size (H1 -0.02em, H2 -0.01em).
+        if line.kind == .heading {
+            let level = min(max(line.headingLevel, 1), 6)
+            let tracking = InkType.headingTracking[level - 1]
+            if tracking != 0 {
+                attributes[.kern] = lineFont(line).size * tracking
+            }
+        }
         if let callout {
             attributes[.inkCallout] = callout
         }
