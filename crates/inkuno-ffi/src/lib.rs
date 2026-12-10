@@ -29,6 +29,7 @@ mod palette;
 mod palette_cmds;
 mod search;
 mod tables;
+mod tasks;
 mod text;
 mod titles;
 mod vault;
