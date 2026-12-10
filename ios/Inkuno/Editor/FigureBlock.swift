@@ -73,6 +73,9 @@ struct PlacedFigure: Equatable {
     /// The figure's source shows (`FigureLayout.isLive`): the caret is in its lines, or they are revealed. The
     /// figure then previews below its lines (block figures and inline math alike), never over the source.
     let live: Bool
+    /// A live inline formula's preview: its x in the line's preview row, from the column's left edge. Formulas of one line
+    /// preview side by side (`FigureLayout.build`); a block figure's is 0.
+    var previewX: CGFloat = 0
 
     /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
     var largeRequest: FigureCache.Request {
@@ -194,6 +197,9 @@ struct FigureLayout: Equatable {
         var spacing: [Int: CGFloat] = [:]
         var inlineWidths: [Int: CGFloat] = [:]
         var entries: [FigureBlock: FigureCache.Entry] = [:]
+        // The live previews of each line: the width its row has taken, and the row's height (the tallest preview).
+        var previewRuns: [Int: CGFloat] = [:]
+        var previewHeights: [Int: CGFloat] = [:]
         for figure in figures {
             let table: ClosedRange<Int>? = figure.kind == .mathInline
                 ? tables.first(where: { $0.contains(figure.lines.lowerBound) }) : nil
@@ -238,14 +244,19 @@ struct FigureLayout: Equatable {
                 if live {
                     // The source shows in its line, so the formula previews below the line as a block does: the
                     // line reserves the preview's room (the styler reads `spacing` on the run's line) and the view
-                    // sits under it. Nothing draws over the source.
-                    let size = inlinePreviewSize(entry: entry, source: figure.source, lineHeight: lineHeight,
-                                                 columnWidth: columnWidth)
+                    // sits under it. Nothing draws over the source. The preview is the formula's inline size, as off the
+                    // caret, and the formulas of one line preview side by side in one row, which the row's height holds.
+                    let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
+                                          columnWidth: columnWidth)
+                    let line = figure.lines.lowerBound
+                    // ponytail: a row wider than the column keeps its last formulas at the column's right edge, overlapping.
+                    let x = min(previewRuns[line, default: 0], max(0, columnWidth - size.width))
+                    previewRuns[line] = x + size.width + gap
                     let height = size.height + headerHeight(entry: entry, live: true)
-                    spacing[figure.lines.lowerBound] = gap + height + gap
+                    previewHeights[line] = max(previewHeights[line, default: 0], height)
                     placed.append(PlacedFigure(figure: figure, request: request,
                                                displaySize: CGSize(width: size.width, height: height),
-                                               entry: entry, live: true))
+                                               entry: entry, live: true, previewX: x))
                 } else {
                     // Off the caret the run's source hides and the formula draws in its line, kerned to its width.
                     let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
@@ -255,6 +266,10 @@ struct FigureLayout: Equatable {
                                                entry: entry, live: false))
                 }
             }
+        }
+        // A line's preview row reserves the room of its tallest formula.
+        for (line, height) in previewHeights {
+            spacing[line] = gap + height + gap
         }
         return FigureLayout(placed: placed, spacing: spacing, inlineWidths: inlineWidths, entries: entries)
     }

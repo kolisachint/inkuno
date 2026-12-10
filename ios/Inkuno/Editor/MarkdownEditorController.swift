@@ -555,12 +555,35 @@ final class MarkdownEditorController: NSObject {
             if case .ready(let image, let pixels) = placed.entry, pixels.height > 0 {
                 below = image.baselineOffsetFromBottom.map { $0 * size.height / pixels.height } ?? below
             }
-            return CGRect(x: segment.minX, y: baseline + below - size.height, width: size.width, height: size.height)
+            let rect = CGRect(x: segment.minX, y: baseline + below - size.height, width: size.width, height: size.height)
+            // In a table the cells scroll under the box: the formula moves with its cell, and one scrolled out of the box
+            // is not drawn (`TableRowMark`). ponytail: a formula half out of the box is hidden whole, not cut at its edge.
+            guard let box = tableScroll(line: placed.figure.lines.lowerBound) else { return rect }
+            let shifted = rect.offsetBy(dx: -box.offset, dy: 0)
+            guard shifted.minX >= box.left, shifted.maxX <= box.left + box.width else { return nil }
+            return shifted
         }
         // The room is the paragraph spacing after the block's last line: the figure starts where that line ends.
         guard let bottom = lineBottom(of: layouts[placed.figure.lines.upperBound]) else { return nil }
         let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
+        if placed.figure.kind == .mathInline {
+            // A live formula's preview sits under its line, in the row of its line's previews, at the formula's own width.
+            return CGRect(x: inset.left + placed.previewX, y: bottom, width: placed.displaySize.width, height: height)
+        }
         return CGRect(x: inset.left, y: bottom, width: columnWidth, height: height)
+    }
+
+    /// The visible box and scroll offset of the table row on `line`, in the text view's content space: the table's
+    /// visible width and how far its text is scrolled (`TableRowMark`, as the row draws it). Nil off a table.
+    private func tableScroll(line: Int) -> (left: CGFloat, width: CGFloat, offset: CGFloat)? {
+        let storage = textView.textStorage
+        let start = layouts[line].startUTF16
+        guard start >= 0, start < storage.length,
+              let mark = storage.attribute(.inkTableRow, at: start, effectiveRange: nil) as? TableRowMark else { return nil }
+        let fit = textView.textContainer.size.width - 1
+        let visible = fit > 0 ? min(mark.width, fit) : mark.width
+        let offset = min(max(0, mark.offset), max(0, mark.width - visible))
+        return (textView.textContainerInset.left, visible, offset)
     }
 
     /// The bottom of a source line's text, in the text view's content space, without the paragraph spacing after
