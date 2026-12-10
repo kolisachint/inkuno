@@ -58,12 +58,14 @@ struct MarkdownStyler {
                 // A table is styled as a whole: its columns are padded to the widest cell of each column.
                 let block = layouts.tableBlock(containing: index)
                 done.formUnion(block)
-                let live = block.contains { revealedLines.contains($0) }
-                    || (showMarkersOnCaretLine && caretLine.map { block.contains($0) } == true)
+                let live = Self.tableIsLive(block, caretLine: caretLine, revealedLines: revealedLines,
+                                            showMarkersOnCaretLine: showMarkersOnCaretLine)
                 for line in block {
                     styleLine(layouts[line], text: text, storage: storage, live: live)
                 }
                 if !live {
+                    // The formulas hide before `styleTable` measures the cells, so each column fits its formula.
+                    styleTableFormulas(block, storage: storage)
                     styleTable(block, layouts: layouts, text: text, storage: storage)
                 }
             } else {
@@ -548,6 +550,15 @@ struct MarkdownStyler {
 
     // MARK: Tables
 
+    /// Whether the table block `block` shows its raw Markdown: a line of it is revealed, or the caret is in it with the
+    /// setting on. The one rule for the styler and `FigureLayout.build`, so a formula in a table is live exactly when its
+    /// table is. Pure.
+    static func tableIsLive(_ block: ClosedRange<Int>, caretLine: Int?, revealedLines: Set<Int>,
+                            showMarkersOnCaretLine: Bool) -> Bool {
+        revealedLines.contains { block.contains($0) }
+            || (showMarkersOnCaretLine && caretLine.map { block.contains($0) } == true)
+    }
+
     /// A table block off the caret line, drawn as a grid (`InkunoCore.tableGrid` reads its rows and pipes). The delimiter
     /// row (`| --- |`) collapses, and the outer pipes are hidden, with the spaces that follow the leading pipe. The table
     /// is set in the text face, so its columns are measured, not counted: after the inline styling and the header's
@@ -679,15 +690,31 @@ struct MarkdownStyler {
         }
     }
 
-    /// The width of the shown text of `range`: its runs whose font is not a hidden marker's, laid out as one line.
+    /// The width of the shown text of `range`: its runs whose font is not a hidden marker's, laid out as one line. A
+    /// hidden run that carries a kern adds that kern: an inline formula hides its source and keeps its width as the
+    /// kern of its last character (`hideInlineFigure`), so the cell's column counts the formula.
     private func visibleWidth(_ range: NSRange, in storage: NSMutableAttributedString) -> CGFloat {
         guard range.length > 0 else { return 0 }
         let shown = NSMutableAttributedString()
+        var hiddenKerns: CGFloat = 0
         storage.enumerateAttributes(in: range) { attributes, run, _ in
-            guard let font = attributes[.font] as? UIFont, font.pointSize >= 0.1 else { return }
+            guard let font = attributes[.font] as? UIFont, font.pointSize >= 0.1 else {
+                hiddenKerns += attributes[.kern] as? CGFloat ?? 0
+                return
+            }
             shown.append(storage.attributedSubstring(from: run))
         }
-        return shown.size().width
+        return shown.size().width + hiddenKerns
+    }
+
+    /// The inline formulas of the table block `block` off the caret: each `$…$` source hides and keeps the formula's
+    /// width as a kern (`hideInlineFigure`), as a line's formulas do. Run before `styleTable` measures the cells.
+    /// The formula's view draws over that kern (`MarkdownEditorController.frameForFigure`).
+    private func styleTableFormulas(_ block: ClosedRange<Int>, storage: NSMutableAttributedString) {
+        for placed in figureLayout.placed where placed.figure.kind == .mathInline && !placed.live
+            && block.contains(placed.figure.lines.lowerBound) {
+            hideInlineFigure(placed, storage: storage)
+        }
     }
 
     // MARK: Figures
@@ -732,14 +759,22 @@ struct MarkdownStyler {
             guard run.location >= line.startUTF16,
                   NSMaxRange(run) <= line.startUTF16 + line.lenUTF16,
                   run.length > 0, run.location < storage.length else { continue }
-            storage.addAttributes([
-                .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
-                .foregroundColor: UIColor.clear,
-            ], range: run)
-            if let width = figureLayout.inlineWidths[run.location] {
-                let last = NSRange(location: NSMaxRange(run) - 1, length: 1)
-                storage.addAttribute(.kern, value: width, range: last)
-            }
+            hideInlineFigure(placed, storage: storage)
+        }
+    }
+
+    /// Hides the source of an off-caret inline formula over its `$…$` run and kerns the run's last character by the
+    /// formula's width, so the text after the formula starts past it.
+    private func hideInlineFigure(_ placed: PlacedFigure, storage: NSMutableAttributedString) {
+        let run = placed.figure.range
+        guard run.length > 0, NSMaxRange(run) <= storage.length else { return }
+        storage.addAttributes([
+            .font: UIFont.systemFont(ofSize: Self.hiddenFontSize),
+            .foregroundColor: UIColor.clear,
+        ], range: run)
+        if let width = figureLayout.inlineWidths[run.location] {
+            let last = NSRange(location: NSMaxRange(run) - 1, length: 1)
+            storage.addAttribute(.kern, value: width, range: last)
         }
     }
 

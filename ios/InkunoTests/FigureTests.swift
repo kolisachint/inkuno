@@ -338,17 +338,19 @@ final class FigureStylerTests: XCTestCase {
     private let provider = CoreMarkdownProvider()
     private let stubImage = UIImage(systemName: "square")!
 
-    private func styled(_ text: String, caretLine: Int?, lookup: ((FigureCache.Request) -> FigureCache.Entry)? = nil)
+    private func styled(_ text: String, caretLine: Int?, showMarkers: Bool = true,
+                        lookup: ((FigureCache.Request) -> FigureCache.Entry)? = nil)
         -> (storage: NSMutableAttributedString, layouts: [LineLayout], figures: FigureLayout) {
         let layouts = provider.documentLayout(text)
         let figures = FigureBlock.detect(layouts: layouts, text: text)
         let layout = FigureLayout.build(
-            figures: figures, caretLine: caretLine, columnWidth: 300, scale: 3, dark: false,
+            figures: figures, caretLine: caretLine, tables: layouts.tableBlocks,
+            showMarkersOnCaretLine: showMarkers, columnWidth: 300, scale: 3, dark: false,
             ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
             lookup: lookup ?? { _ in .loading }
         )
         let storage = NSMutableAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 16)])
-        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: true,
+        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: showMarkers,
                                      traits: light, figureLayout: layout)
         styler.style(storage, layouts: layouts, lines: Array(layouts.indices), caretLine: caretLine)
         return (storage, layouts, layout)
@@ -433,6 +435,61 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, 0))
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.errorHeight + FigureLayout.gap)
         XCTAssertGreaterThan(spacingAfter(storage, line: layouts[2]), 0)
+    }
+
+    func testTableBlocksAreListedInOrder() {
+        let text = "| a |\n| - |\n\npara\n\n| b |\n| - |"
+        XCTAssertEqual(provider.documentLayout(text).tableBlocks, [0...1, 5...6])
+    }
+
+    // A 600 x 30 px formula is 100 x 5 pt: wider than the header cell, so its column is the formula's.
+    func testTableFormulaHidesOffCaretAndWidensItsColumn() {
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let (storage, _, layout) = styled(text, caretLine: nil, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$x$")
+        XCTAssertTrue(isHidden(storage, run.location))
+        let width = layout.inlineWidths[run.location] ?? -1
+        XCTAssertEqual(width, 100, accuracy: 0.01)
+        XCTAssertEqual(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil) as? CGFloat ?? -1, width)
+        // The formula is placed, not live, so its view draws over the kern in the cell.
+        XCTAssertEqual(layout.placed.count, 1)
+        XCTAssertFalse(layout.placed[0].live)
+
+        // The column is the cell's spaces around the formula plus the formula, in the body's face; the second column
+        // is " two " in the same face. Both gaps and the padding at the edges make up the table's width.
+        let twoAt = (text as NSString).range(of: "two").location
+        let face = storage.attribute(.font, at: twoAt, effectiveRange: nil) as! UIFont
+        let space = (" " as NSString).size(withAttributes: [.font: face]).width
+        let twoCell = (" two " as NSString).size(withAttributes: [.font: face]).width
+        let mark = storage.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark
+        let expected = 2 * MarkdownStyler.tablePadding + (width + 2 * space) + 2 * MarkdownStyler.tablePadding + twoCell
+        XCTAssertEqual(mark?.width ?? -1, expected, accuracy: 0.5)
+    }
+
+    func testTableFormulaShowsItsSourceOnTheCaret() {
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let run = (text as NSString).range(of: "$x$")
+        for caret in [0, 2] {
+            // The caret on the formula's row or on another row of the table: the raw Markdown shows, nothing draws.
+            let (storage, _, layout) = styled(text, caretLine: caret, lookup: { _ in ready })
+            XCTAssertFalse(isHidden(storage, run.location), "caret on line \(caret)")
+            XCTAssertNil(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil), "caret on line \(caret)")
+            XCTAssertTrue(layout.placed.isEmpty, "caret on line \(caret)")
+            XCTAssertNil(storage.attribute(.inkTableRow, at: 0, effectiveRange: nil), "caret on line \(caret)")
+        }
+    }
+
+    func testTableFormulaStaysHiddenWithTheSettingOff() {
+        // With "Show Markdown on the live line" off, a caret in the table does not reveal it: the table is drawn and
+        // its formula hides, as the table's own rule says (`MarkdownStyler.tableIsLive`).
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let (storage, _, layout) = styled(text, caretLine: 2, showMarkers: false, lookup: { _ in ready })
+        XCTAssertTrue(isHidden(storage, (text as NSString).range(of: "$x$").location))
+        XCTAssertEqual(layout.placed.count, 1)
+        XCTAssertNotNil(storage.attribute(.inkTableRow, at: 0, effectiveRange: nil))
     }
 }
 

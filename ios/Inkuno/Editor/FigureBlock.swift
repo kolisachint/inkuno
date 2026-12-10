@@ -181,9 +181,12 @@ struct FigureLayout: Equatable {
 
     /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing renders).
     /// `caretLine` is the caret's line and `revealedLines` the lines the block menu revealed; together they decide
-    /// each figure's `live` (`isLive`). `columnWidth` is the text width in points, `scale` the screen scale, `ink`
-    /// the text colour.
+    /// each figure's `live` (`isLive`). `tables` are the note's table blocks (`MarkdownLayoutProvider`'s `tableBlocks`)
+    /// and `showMarkersOnCaretLine` the styler's setting: a formula inside a table is live exactly when its table is
+    /// (`MarkdownStyler.tableIsLive`), and a live one draws no view, since the table shows its raw Markdown.
+    /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour.
     static func build(figures: [FigureBlock], caretLine: Int?, revealedLines: Set<Int> = [],
+                      tables: [ClosedRange<Int>] = [], showMarkersOnCaretLine: Bool = true,
                       columnWidth: CGFloat, scale: CGFloat,
                       dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
                       lookup: (FigureCache.Request) -> FigureCache.Entry) -> FigureLayout {
@@ -192,7 +195,15 @@ struct FigureLayout: Equatable {
         var inlineWidths: [Int: CGFloat] = [:]
         var entries: [FigureBlock: FigureCache.Entry] = [:]
         for figure in figures {
-            let live = isLive(figure, caretLine: caretLine, revealedLines: revealedLines)
+            let table: ClosedRange<Int>? = figure.kind == .mathInline
+                ? tables.first(where: { $0.contains(figure.lines.lowerBound) }) : nil
+            let live: Bool
+            if let table {
+                live = MarkdownStyler.tableIsLive(table, caretLine: caretLine, revealedLines: revealedLines,
+                                                  showMarkersOnCaretLine: showMarkersOnCaretLine)
+            } else {
+                live = isLive(figure, caretLine: caretLine, revealedLines: revealedLines)
+            }
             switch figure.kind {
             case .mermaid, .mathDisplay:
                 let sized = blockSize(
@@ -216,6 +227,11 @@ struct FigureLayout: Equatable {
                 entries[figure] = entry
                 if case .failed = entry {
                     // An invalid inline run stays as source.
+                    continue
+                }
+                if table != nil, live {
+                    // A live table shows its raw Markdown: the formula's source is the table's text, with no preview
+                    // and no room, so nothing is placed (the styler hides nothing, and no view is drawn).
                     continue
                 }
                 let lineHeight = MarkdownStyler.bodyLineHeight(size: bodySize)
