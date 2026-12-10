@@ -212,27 +212,7 @@ struct TasksView: View {
 
     private func toggle(_ found: FoundTask) {
         Task {
-            do {
-                let done = try await TaskBook.shared.flip(
-                    path: found.path, line: found.task.line, expecting: found.task.text, in: vault
-                )
-                notice = InkNotice(done ? "Task done" : "Task reopened", duration: 4, actionTitle: "Undo") {
-                    Task { await undo(found) }
-                }
-                await reload()
-            } catch {
-                notice = InkNotice(error.localizedDescription)
-            }
-        }
-    }
-
-    /// Flips the same line back. The line is not checked against its text: the undo is the box, not the words.
-    private func undo(_ found: FoundTask) async {
-        do {
-            try await TaskBook.shared.flip(path: found.path, line: found.task.line, expecting: nil, in: vault)
-            await reload()
-        } catch {
-            notice = InkNotice(error.localizedDescription)
+            await TaskTicks.tick(found, in: vault, notice: $notice) { await reload() }
         }
     }
 }
