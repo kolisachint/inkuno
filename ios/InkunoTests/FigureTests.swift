@@ -456,14 +456,15 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertEqual(layout.placed.count, 1)
         XCTAssertFalse(layout.placed[0].live)
 
-        // The column is the cell's spaces around the formula plus the formula, in the body's face; the second column
-        // is " two " in the same face. Both gaps and the padding at the edges make up the table's width.
+        // The leading pipe's spaces and the spaces before the trailing pipe are hidden, so the first column is the
+        // formula and the space after it, and the second is " two", in the body's face. The gap between them and the
+        // padding at the edges make up the table's width.
         let twoAt = (text as NSString).range(of: "two").location
         let face = storage.attribute(.font, at: twoAt, effectiveRange: nil) as! UIFont
         let space = (" " as NSString).size(withAttributes: [.font: face]).width
-        let twoCell = (" two " as NSString).size(withAttributes: [.font: face]).width
+        let twoCell = (" two" as NSString).size(withAttributes: [.font: face]).width
         let mark = storage.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark
-        let expected = 2 * MarkdownStyler.tablePadding + (width + 2 * space) + 2 * MarkdownStyler.tablePadding + twoCell
+        let expected = 2 * MarkdownStyler.tablePadding + (width + space) + 2 * MarkdownStyler.tablePadding + twoCell
         XCTAssertEqual(mark?.width ?? -1, expected, accuracy: 0.5)
     }
 
