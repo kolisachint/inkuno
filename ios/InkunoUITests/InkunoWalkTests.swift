@@ -240,6 +240,96 @@ final class InkunoWalkTests: XCTestCase {
         shot("20-home")
     }
 
+    /// The redesign's screens in Light, on a fresh vault: Home, Tasks, and the complex notes (nested blocks,
+    /// tables, formulas) and typography, shot page by page. Each note is opened from the tree and left with Back.
+    func testWalkRedesignLight() throws {
+        appearance = .light
+        let app = try launch(theme: .light)
+
+        // 30 Home: the Today and overdue list shows the overdue tasks of the Errands note.
+        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section")
+        expect(labelContaining(app, "Renew the passport"), "home lists the overdue passport task")
+        shot("30-home")
+
+        // 30b Home scrolled: the Folders chips and the Recent notes sit below the due list.
+        scrollToRow(app, "FOLDERS")
+        expect(app.staticTexts["RECENT"], "home Recent section")
+        shot("30b-home-scrolled")
+
+        // 31 Tasks: the checklist button opens the default filter, "today | overdue".
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title")
+        let filter = expect(app.textFields["tasks.filter"], "tasks filter field")
+        expect(labelContaining(app, "Renew the passport"), "tasks lists the overdue passport task")
+        shot("31-tasks")
+
+        // 31b Tasks with p1: the filter keeps the p1 tasks and drops the p2 one.
+        app.buttons["Clear filter"].tap()
+        filter.tap()
+        filter.typeText("p1")
+        expect(labelContaining(app, "Renew the passport"), "p1 keeps the p1 task")
+        XCTAssertTrue(labelContaining(app, "Pay the car insurance").waitForNonExistence(timeout: 5),
+                      "p1 drops the p2 task")
+        shot("31b-tasks-p1")
+
+        // 31c Filter syntax: the info button opens the help sheet, which closes with Done.
+        app.buttons["Filter syntax"].tap()
+        expect(app.navigationBars["Filter syntax"], "filter syntax sheet")
+        shot("31c-tasks-help")
+        app.buttons["Done"].tap()
+        goBack(app)
+        expect(app.buttons["home.tasks"], "back on home from tasks")
+
+        // 32 Nested blocks: quotes, alerts, lists and table cells, shot from the top down.
+        allNotesChip(app).tap()
+        let nested = openNote(app, "Nested")
+        shot("32-nested-1")
+        for page in 2...5 {
+            nested.swipeUp()
+            shot("32-nested-\(page)")
+        }
+        goBack(app)
+
+        // 33 Tables: the wide table is the first block under the title, so its rows sit near the top of the note.
+        let tables = openNote(app, "Tables")
+        shot("33-tables-1")
+        // The wide table scrolls sideways inside the editor: a leftward drag over its second row scrolls its cells.
+        let rowDy: CGFloat = 0.2
+        tables.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: rowDy))
+            .press(forDuration: 0.05, thenDragTo: tables.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: rowDy)))
+        shot("33b-tables-scrolled")
+        goBack(app)
+
+        // 34 Formulas: inline and display formulas, a wide one, a fraction-heavy one and an invalid one.
+        let formulas = openNote(app, "Formulas")
+        shot("34-formulas-1")
+
+        // 34b Inline editing: a tap on the inline formula puts the caret on its line, so its source shows and the
+        // preview sits below. The tap is not asserted: the editor's value keeps the source either way.
+        let inline = formulaImage(app, "E = mc^2")
+        expect(inline, "inline formula E = mc^2")
+        inline.tap()
+        shot("34b-formula-editing")
+
+        // 34c Display editing: the fraction-heavy formula, tapped, takes the caret and shows its source.
+        let fraction = formulaImage(app, "bdeh-bdfg")
+        scrollToHittable(fraction, in: formulas, app: app)
+        fraction.tap()
+        shot("34c-display-editing")
+
+        // 34d Wide formula: the 20-term sum scrolls sideways inside its figure.
+        let wide = formulaImage(app, "a_{20}")
+        scrollToHittable(wide, in: formulas, app: app)
+        swipeLeftVisible(wide, in: app)
+        shot("34d-wide-formula-scrolled")
+        goBack(app)
+
+        // 35 Typography: a title, H2, H3, body, a quote and a list.
+        openNote(app, "Typography")
+        shot("35-note-typography")
+        goBack(app)
+    }
+
     /// The "All notes" chip of Home's folders, with its count in its label ("All notes 3").
     private func allNotesChip(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch
@@ -295,6 +385,35 @@ final class InkunoWalkTests: XCTestCase {
         scrollToRow(app, "Trash").tap()
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         shot("08-trash")
+
+        // The redesign's screens in Dark, from Trash back to Home: the same shots as the light walk's, for the
+        // Home, Tasks and complex-note screens.
+        goBack(app)
+        goBack(app)
+        expect(app.buttons["home.today"], "home for the dark redesign shots")
+        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section in Dark")
+        shot("30-home")
+
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title in Dark")
+        shot("31-tasks")
+        goBack(app)
+
+        allNotesChip(app).tap()
+        openNote(app, "Nested")
+        shot("32-nested-1")
+        goBack(app)
+
+        openNote(app, "Tables")
+        shot("33-tables-1")
+        goBack(app)
+
+        openNote(app, "Formulas")
+        shot("34-formulas-1")
+        goBack(app)
+
+        openNote(app, "Typography")
+        shot("35-note-typography")
     }
 
     // MARK: Helpers
@@ -387,6 +506,49 @@ final class InkunoWalkTests: XCTestCase {
         let back = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(back.waitForExistence(timeout: 5), "back button")
         back.tap()
+    }
+
+    /// Opens a note from the tree, scrolling to its row, and returns its editor once the editor shows.
+    @discardableResult
+    private func openNote(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        scrollToRow(app, name).tap()
+        return expect(app.textViews["editor.text"], "\(name) editor")
+    }
+
+    /// Any element whose label contains this text: a task row is a button whose label is its title, date and tags.
+    private func labelContaining(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The picture of a formula in the editor: a figure's image is labelled with its LaTeX source.
+    private func formulaImage(_ app: XCUIApplication, _ source: String) -> XCUIElement {
+        app.images.matching(NSPredicate(format: "label CONTAINS %@", source)).firstMatch
+    }
+
+    /// Swipes the editor down the note until the element's centre is on screen, clear of the navigation bar and the
+    /// dock. A wide figure's centre can sit off the screen sideways, so only its height is checked.
+    private func scrollToHittable(_ element: XCUIElement, in editor: XCUIElement, app: XCUIApplication, maxSwipes: Int = 8) {
+        func onScreen() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return frame.midY > app.frame.minY + 120 && frame.midY < app.frame.maxY - 120
+        }
+        var swipes = 0
+        while !onScreen(), swipes < maxSwipes {
+            editor.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(onScreen(), "never on screen: \(element.label)")
+    }
+
+    /// Drags left across the visible part of an element that scrolls sideways (a wide formula), so its content moves.
+    private func swipeLeftVisible(_ element: XCUIElement, in app: XCUIApplication) {
+        let visible = element.frame.intersection(app.frame)
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: visible.maxX - 24, dy: visible.midY))
+        let end = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: visible.minX + 24, dy: visible.midY))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     /// Attaches the whole screen. `name` is "NN-screen"; the appearance is added, so the name ends in -light or -dark.
