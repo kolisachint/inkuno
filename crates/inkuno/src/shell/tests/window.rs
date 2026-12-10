@@ -1,6 +1,7 @@
 //! The window around the notes: badge, format bar, saved shortcuts and panes, first launch, empty page.
 
 use super::*;
+use crate::actions::ShowHome;
 use crate::shell::render::badge_label;
 use crate::ui::theme::{BAND, BAND_HIDDEN};
 
@@ -227,8 +228,9 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The empty page is the Home page: today's date and the actions, the daily note and the tasks of the
-/// day. It fits a narrow window, and disappears on the first keystroke.
+/// An empty note shows its placeholder and no Home over it. Home is a tab of its own (ShowHome): today's
+/// date and the actions, the daily note and the tasks of the day. It fits a narrow window, and a new
+/// note opened from it has no Home over it either.
 #[gpui::test]
 fn empty_page(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("inkuno-empty-{}", std::process::id()));
@@ -247,6 +249,9 @@ fn empty_page(cx: &mut TestAppContext) {
         shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string())
     };
     assert_eq!(open(cx), None);
+    assert!(cx.debug_bounds("home-page").is_none());
+    cx.dispatch_action(ShowHome);
+    cx.run_until_parked();
     assert!(cx.debug_bounds("home-page").is_some());
 
     // In the narrowest window, nothing overflows the pane.
@@ -266,11 +271,13 @@ fn empty_page(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(860.), px(720.)));
     cx.run_until_parked();
 
-    // An action of the page can be clicked: here the palette.
-    let at = cx.debug_bounds("home-search").unwrap().center();
-    cx.simulate_click(at, gpui::Modifiers::none());
+    // An action of the page opens the palette: its shortcut does here (a click's release would land on
+    // the palette it opens, in the test).
+    cx.simulate_keystrokes("secondary-p");
+    cx.run_until_parked();
     assert!(shell.read_with(cx, |s, _| s.palette.is_some()));
     cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
 
     // The date opens the daily note.
     let at = cx.debug_bounds("empty-today").unwrap().center();
@@ -281,9 +288,10 @@ fn empty_page(cx: &mut TestAppContext) {
         Some(root.join(format!("{}.md", date_name(today()))))
     );
 
-    // The first keystroke clears the page: it belongs to what is written.
+    // A new note is an empty note: its placeholder, no Home over it. The first keystroke is its text.
     cx.simulate_keystrokes("secondary-n");
     cx.run_until_parked();
+    assert!(cx.debug_bounds("home-page").is_none());
     cx.simulate_input("x");
     cx.run_until_parked();
     assert_eq!(text_of(cx), "x");

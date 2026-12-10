@@ -112,10 +112,21 @@ pub fn overdue(due: Date, today: Date) -> bool {
     due < today
 }
 
-/// The day of the week of `day`, in words.
-pub fn weekday(day: Date) -> &'static str {
+/// The day of the week of `day`, in words, capitalised: `Thursday`.
+pub fn weekday(day: Date) -> String {
     let (en, fr) = DAYS[3 + (day_number(day) + 3).rem_euclid(7) as usize];
-    tr(en, fr)
+    let mut chars = tr(en, fr).chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The day in words, as the Home page writes it: `Thursday 10 December`.
+pub fn long_date(day: Date) -> String {
+    let (_, month, date) = day;
+    let (en, fr) = MONTHS[month as usize - 1];
+    format!("{} {date} {}", weekday(day), tr(en, fr))
 }
 
 #[cfg(test)]
@@ -146,9 +157,10 @@ mod tests {
     #[test]
     fn weekdays_follow_the_calendar() {
         // 10 October 2026 is a Saturday, 1 January 1970 a Thursday.
-        assert_eq!(weekday((2026, 10, 10)), "saturday");
-        assert_eq!(weekday((1970, 1, 1)), "thursday");
-        assert_eq!(weekday((2026, 12, 7)), "monday");
+        assert_eq!(weekday((2026, 10, 10)), "Saturday");
+        assert_eq!(weekday((1970, 1, 1)), "Thursday");
+        assert_eq!(weekday((2026, 12, 7)), "Monday");
+        assert_eq!(long_date((2026, 12, 10)), "Thursday 10 December");
     }
 
     #[test]

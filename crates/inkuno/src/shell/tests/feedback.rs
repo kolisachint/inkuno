@@ -533,6 +533,9 @@ fn an_unreadable_vault_or_folder_says_so(cx: &mut TestAppContext) {
     }
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+    // The Home tab lists the folder's notes and its actions: they are what the readable state shows.
+    cx.dispatch_action(crate::actions::ShowHome);
+    cx.run_until_parked();
     let page = |cx: &mut gpui::VisualTestContext| {
         ["home-new", "home-scratch"].map(|key| cx.debug_bounds(key).unwrap().origin)
     };

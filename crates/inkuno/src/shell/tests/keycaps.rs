@@ -265,7 +265,9 @@ fn keycaps_in_palette_and_empty_page(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
-    // The empty page is the Home page: its actions (New note, Scratch, Search) are 34 px buttons.
+    // Home (a tab of its own) has its actions (New note, Scratch, Search): 34 px buttons.
+    cx.dispatch_action(crate::actions::ShowHome);
+    cx.run_until_parked();
     for id in ["home-new", "home-scratch", "home-search"] {
         let row = bounds_of(cx, id);
         assert!((row.size.height - px(34.)).abs() <= px(2.), "{row:?}");
