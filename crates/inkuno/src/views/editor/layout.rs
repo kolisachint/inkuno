@@ -330,7 +330,7 @@ impl Fold {
 
 /// A laid out logical line (it may take several visual lines).
 /// Gap after an inline formula, in em.
-const INLINE_GAP: f32 = 0.05;
+pub(super) const INLINE_GAP: f32 = 0.05;
 
 /// Size of a footnote's number off the caret, in the size of the text, and how far it is raised, in em.
 const FOOT_SCALE: f32 = 0.75;
