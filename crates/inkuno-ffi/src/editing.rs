@@ -20,7 +20,11 @@ pub enum EnterOutcome {
 /// is read as code by this call, so it is not an exact answer for those.
 #[uniffi::export]
 pub fn on_enter(line: String, col_utf16: u64, in_fence: bool) -> EnterOutcome {
-    let open = in_fence.then_some(Fence { ch: b'`', len: 3 });
+    let open = in_fence.then_some(Fence {
+        ch: b'`',
+        len: 3,
+        quote: 0,
+    });
     let col = byte_offset(&line, col_utf16);
     match md::on_enter(&line, col, open) {
         Enter::Insert(text) => EnterOutcome::Insert { text },

@@ -494,4 +494,74 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertEqual(color(storage, location(of: "2026-11-24", in: text)), resolved(InkColor.accent))
         XCTAssertNotEqual(color(storage, location(of: "nonsense", in: text)), resolved(InkColor.accent))
     }
+
+    // MARK: Blocks in a quote: their content kind, offset by the markers
+
+    func testTheLayoutGivesEachQuotedLineTheKindOfItsContent() {
+        let layouts = provider.documentLayout("> ```rust\n> let x = 1;\n> ```\n> | a |\n> plain")
+        XCTAssertEqual(layouts.map(\.content), [.fence, .code, .fence, .table, .quote])
+        XCTAssertEqual(layouts.map(\.kind), [.quote, .quote, .quote, .quote, .quote], "the bar reads the quote")
+        XCTAssertEqual(layouts[1].codeLang, "rust")
+        XCTAssertEqual(layouts.map(\.quotePrefixUTF16), [2, 2, 2, 2, 2])
+    }
+
+    func testAQuotedFenceIsAStyledCodeBlockInItsQuote() {
+        let text = "> ```rust\n> let x = 1;\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 4)
+        let code = location(of: "let", in: text)
+
+        // The markers and the fences are hidden off the caret, as a top-level fence's are.
+        XCTAssertTrue(isHidden(storage, 0), "the quote marker")
+        XCTAssertTrue(isHidden(storage, location(of: "```rust", in: text)), "the opening fence")
+        XCTAssertTrue(isHidden(storage, location(of: "```\n\nafter", in: text)), "the closing fence")
+        XCTAssertEqual(font(storage, code).pointSize, 14, accuracy: 0.01, "code keeps the code size")
+        // The fill starts past the quote's bar, and the text past the fill's edge.
+        let mark = storage.attribute(.inkCodeBlock, at: code, effectiveRange: nil) as? CodeBlockMark
+        XCTAssertEqual(mark?.inset, MarkdownLayoutFragment.quotePadding)
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: code, effectiveRange: nil), "the quote's bar stays")
+        XCTAssertEqual(paragraphStyle(storage, code).firstLineHeadIndent,
+                       MarkdownLayoutFragment.quotePadding + MarkdownLayoutFragment.codePadding)
+        XCTAssertEqual(paragraphStyle(storage, code).headIndent, paragraphStyle(storage, code).firstLineHeadIndent)
+    }
+
+    func testAQuotedCodeLineIsColouredAfterItsMarkers() {
+        let text = "> ```rust\n> let s = \"a\";\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 4)
+
+        XCTAssertEqual(color(storage, location(of: "let", in: text)), resolved(InkColor.syntaxKeyword))
+        XCTAssertEqual(color(storage, location(of: "\"a\"", in: text)), resolved(InkColor.syntaxString))
+    }
+
+    func testAQuotedTableIsAGridInItsQuote() {
+        let text = "> | a | b |\n> | - | - |\n> | 1 | two |\n\nafter"
+        let storage = styled(text, caretLine: 4)
+        let a = location(of: "a", in: text)
+
+        XCTAssertTrue(isHidden(storage, 0), "the quote marker")
+        XCTAssertTrue(isHidden(storage, (text as NSString).range(of: "| - |").location), "the delimiter row collapses")
+        XCTAssertFalse(isHidden(storage, a))
+        let mark = storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil) as? TableRowMark
+        XCTAssertEqual(mark?.inset, MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(paragraphStyle(storage, a).firstLineHeadIndent,
+                       MarkdownLayoutFragment.quotePadding + MarkdownStyler.tablePadding)
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: a, effectiveRange: nil))
+    }
+
+    func testACodeBlockInAnAlertIsInsetPastTheCallout() {
+        let text = "> [!NOTE]\n> ```\n> x\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 5)
+        let code = location(of: "x", in: text)
+
+        let mark = storage.attribute(.inkCodeBlock, at: code, effectiveRange: nil) as? CodeBlockMark
+        XCTAssertEqual(mark?.inset, CalloutMark.padding)
+        XCTAssertNotNil(storage.attribute(.inkCallout, at: code, effectiveRange: nil), "the alert's box stays")
+        XCTAssertEqual(paragraphStyle(storage, code).firstLineHeadIndent,
+                       CalloutMark.padding + MarkdownLayoutFragment.codePadding)
+    }
+
+    func testAFigureInAQuoteIsInsetPastItsQuote() {
+        let layouts = provider.documentLayout("> $$\n> x\n> $$\n\nafter")
+        XCTAssertEqual(MarkdownStyler.quoteInset(of: layouts[0]), MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(MarkdownStyler.quoteInset(of: layouts[4]), 0)
+    }
 }

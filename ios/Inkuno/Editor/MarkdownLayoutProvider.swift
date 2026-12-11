@@ -49,6 +49,21 @@ struct LineLayout: Equatable {
     /// The block marker hidden off the live line, relative to the line start: a list item keeps its
     /// indentation, so the nesting shows, and an ordered item its number (empty then).
     var hiddenMarker: Range<Int> = 0..<0
+    /// The kind of the block the line holds: a quoted line's fence, code line or table row holds its block (`.fence`,
+    /// `.code`, `.table`), while `kind` stays `.quote` for its bar and callout. `.para` on the other lines.
+    var inner: LineKind = .para
+    /// The UTF-16 length of the quote markers at the start of the line (`> `); 0 when the line is not quoted.
+    var quotePrefixUTF16 = 0
+
+    /// The kind the block styling reads: the block a quoted fence, code line or table row holds, else `kind`.
+    /// A quote's bar and callout still read `kind`.
+    var content: LineKind {
+        guard quotePrefixUTF16 > 0 else { return kind }
+        switch inner {
+        case .fence, .code, .table: return inner
+        default: return kind
+        }
+    }
 }
 
 /// Bits of a `StyleRun`. The editor's own bits: `CoreMarkdownProvider` maps the core's bits onto them.
@@ -132,7 +147,7 @@ extension Array where Element == LineLayout {
     /// The table blocks of the text, as the ranges of their lines, in order (`tableBlock(containing:)` of each table line).
     var tableBlocks: [ClosedRange<Int>] {
         var blocks: [ClosedRange<Int>] = []
-        for index in indices where self[index].kind == .table {
+        for index in indices where self[index].content == .table {
             let block = tableBlock(containing: index)
             if block != blocks.last {
                 blocks.append(block)

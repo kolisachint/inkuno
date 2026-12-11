@@ -45,9 +45,12 @@ pub struct TableGrid {
     pub rule_columns: u64,
 }
 
-/// A row as the grid reads it, in bytes.
+/// A row as the grid reads it, in bytes of the line. A quoted row (`> | a |`) reads after its markers:
+/// its pipes and cells are the quote's content, and the markers take no room.
 struct Row<'a> {
     line: &'a str,
+    /// Where the row's content starts: after its quote markers, 0 when it is not quoted.
+    base: usize,
     hidden: Vec<bool>,
     bars: Vec<usize>,
     is_delimiter: bool,
@@ -59,18 +62,23 @@ fn is_blank(text: &str) -> bool {
 
 impl Row<'_> {
     fn read(line: &str) -> Row<'_> {
-        let (_, marker) = md::classify(line, false);
-        let mut hidden: Vec<bool> = md::flags(line, marker)
-            .into_iter()
-            .map(|bits| bits & (md::DIM | md::QUIET) != 0)
-            .collect();
-        let bars = md::bars(line);
+        let base = md::quote(line).map_or(0, |q| q.at);
+        let body = &line[base..];
+        let (_, marker) = md::classify(body, false);
+        // The quote markers are hidden, as the syntax of a cell is.
+        let mut hidden = vec![true; base];
+        hidden.extend(
+            md::flags(body, marker)
+                .into_iter()
+                .map(|bits| bits & (md::DIM | md::QUIET) != 0),
+        );
+        let bars: Vec<usize> = md::bars(body).into_iter().map(|bar| bar + base).collect();
         let blank = |b: u8| b == b' ' || b == b'\t';
         let bytes = line.as_bytes();
         // The leading outer pipe and the spaces after it: the first cell starts at the margin.
         let mut lead = 0;
         if let Some(&first) = bars.first()
-            && is_blank(&line[..first])
+            && is_blank(&line[base..first])
         {
             lead = first + 1;
             while lead < bytes.len() && blank(bytes[lead]) {
@@ -88,12 +96,13 @@ impl Row<'_> {
             }
             hidden[tail.min(last)..last].fill(true);
         }
-        let cells: Vec<String> = md::cells(line)
+        let cells: Vec<String> = md::cells(body)
             .into_iter()
-            .map(|r| line[r].to_string())
+            .map(|r| body[r].to_string())
             .collect();
         Row {
             line,
+            base,
             hidden,
             bars,
             is_delimiter: md::is_dashes(&cells),
@@ -103,7 +112,7 @@ impl Row<'_> {
     /// The cells: the spans between the pipes, the first before the first pipe, the last after the last.
     fn spans(&self) -> Vec<(usize, usize)> {
         let mut out = Vec::with_capacity(self.bars.len() + 1);
-        let mut start = 0;
+        let mut start = self.base;
         for &bar in &self.bars {
             out.push((start, bar));
             start = bar + 1;
@@ -125,7 +134,7 @@ impl Row<'_> {
     /// The pipe at `column` is an outer one.
     fn is_outer(&self, column: usize) -> bool {
         let bar = self.bars[column];
-        (column == 0 && is_blank(&self.line[..bar]))
+        (column == 0 && is_blank(&self.line[self.base..bar]))
             || (column == self.bars.len() - 1 && is_blank(&self.line[bar + 1..]))
     }
 }
@@ -317,6 +326,28 @@ mod tests {
         assert_eq!(g.rows[0].pipes.len(), 1);
         assert!(!g.rows[0].pipes[0].outer);
         assert_eq!(g.rule_columns, 2 + 2 + 1);
+    }
+
+    #[test]
+    fn a_quoted_table_grids_as_the_plain_one_inside_its_markers() {
+        let plain = grid(&["| ab | b |", "| - | - |", "| 1 | two |"]);
+        let quoted = grid(&["> | ab | b |", "> | - | - |", "> | 1 | two |"]);
+        assert_eq!(quoted.header, plain.header);
+        assert_eq!(quoted.rule_columns, plain.rule_columns);
+        let pads = |row: &GridRow| -> Vec<(bool, u64)> {
+            row.pipes.iter().map(|p| (p.outer, p.pad_columns)).collect()
+        };
+        for (q, p) in quoted.rows.iter().zip(&plain.rows) {
+            assert_eq!(q.is_delimiter, p.is_delimiter);
+            assert_eq!(pads(q), pads(p));
+        }
+        // Positions are over the whole line: the inner pipe is past the two markers.
+        assert_eq!(
+            quoted.rows[0].pipes[1].at_utf16,
+            plain.rows[0].pipes[1].at_utf16 + 2
+        );
+        // The markers and the lead `| ` are one hidden span, as is the space before the trailing pipe.
+        assert_eq!(quoted.rows[0].hidden_utf16, [span(0, 4), span(10, 1)]);
     }
 
     #[test]
