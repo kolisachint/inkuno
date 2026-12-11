@@ -160,11 +160,41 @@ final class FigureLayoutTests: XCTestCase {
         // The preview is the formula's inline size (60x30 px is a 10x5 pt natural formula), not its display size.
         XCTAssertEqual(layout.placed.count, 2)
         XCTAssertEqual(layout.placed[0].displaySize.width, 10, accuracy: 0.01)
-        // The second formula sits after the first in the line's preview row, past the gap.
-        XCTAssertEqual(layout.placed[0].previewX, 0, accuracy: 0.01)
-        XCTAssertEqual(layout.placed[1].previewX, 10 + FigureLayout.gap, accuracy: 0.01)
-        // The row reserves the tallest preview's room: the formula's 5 pt and the magnifier's band, between the gaps.
-        XCTAssertEqual(layout.spacing[0] ?? 0, 2 * FigureLayout.gap + 5 + FigureLayout.magnifierBand, accuracy: 0.01)
+        // The formulas start after the strip's caption, at the column's left edge; the second follows the first past the gap.
+        let indent = FigureLayout.previewCaptionWidth + FigureLayout.gap
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, indent, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.x, indent + 10 + FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].previewOrigin.y, FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.y, FigureLayout.gap, accuracy: 0.01)
+        // Only the first formula carries the caption; no formula has a header or a magnifier band of its own.
+        XCTAssertTrue(layout.placed[0].previewCaption)
+        XCTAssertFalse(layout.placed[1].previewCaption)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 5, accuracy: 0.01)
+        // The strip is one row as tall as its caption: the gap, the row and the gap.
+        XCTAssertEqual(layout.spacing[0] ?? 0, 2 * FigureLayout.gap + FigureLayout.captionHeight, accuracy: 0.01)
+    }
+
+    func testLiveFormulasWrapToANewRowInTheStrip() {
+        let provider = CoreMarkdownProvider()
+        let text = "$a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        // The column fits the caption, one 10 pt formula and its gap, but not the second: 60 + 10 + 8 + 10 > 80.
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 80, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        let indent = FigureLayout.previewCaptionWidth + FigureLayout.gap
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, indent, accuracy: 0.01)
+        // The second formula starts the next row: below the first row (its caption height) and the gap between rows.
+        XCTAssertEqual(layout.placed[1].previewOrigin.x, indent, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.y, FigureLayout.gap + FigureLayout.captionHeight + FigureLayout.gap,
+                       accuracy: 0.01)
+        // Two rows, each as tall as the caption, with the gaps between and around them.
+        XCTAssertEqual(layout.spacing[0] ?? 0, 3 * FigureLayout.gap + 2 * FigureLayout.captionHeight, accuracy: 0.01)
     }
 
     func testBuildHidesNothingLive() {
@@ -303,12 +333,11 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertTrue(layout.placed[0].live)
         // The source shows in its line, so no width is kerned in.
         XCTAssertTrue(layout.inlineWidths.isEmpty)
-        // The preview is the formula's natural size (84 x 24 pt, under the column), with the magnifier's band.
+        // The preview is the formula's natural size (84 x 24 pt, under the column), with no header or magnifier of its own.
         XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
-        XCTAssertEqual(layout.placed[0].displaySize.height, 24 + FigureLayout.magnifierBand, accuracy: 0.01)
-        // The line reserves the preview's room below it, with the gaps.
-        XCTAssertEqual(layout.spacing[0] ?? -1, FigureLayout.gap + 24 + FigureLayout.magnifierBand + FigureLayout.gap,
-                       accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
+        // The line reserves its strip below it: the gap, the row as tall as the formula, and the gap.
+        XCTAssertEqual(layout.spacing[0] ?? -1, FigureLayout.gap + 24 + FigureLayout.gap, accuracy: 0.01)
     }
 
     func testCapToColumnKeepsAspectAndLeavesFittingSizes() {
@@ -352,7 +381,9 @@ final class FigureLayoutTests: XCTestCase {
             figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
             ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
         )
-        XCTAssertEqual(layout.placed[0].displaySize.width, 300, accuracy: 0.01)
+        // The strip's formulas start after the caption, so a live preview fits the column less that indent.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300 - FigureLayout.previewCaptionWidth - FigureLayout.gap,
+                       accuracy: 0.01)
     }
 }
 
@@ -609,9 +640,12 @@ final class FigureControllerTests: XCTestCase {
         controller.selectionChanged()
         let views = figureViews(of: controller)
         XCTAssertEqual(views.count, 1)
-        // The preview holds the magnifier's band above the formula, so it is taller than the band alone.
-        XCTAssertGreaterThan(views[0].frame.height, FigureLayout.magnifierBand)
-        XCTAssertLessThanOrEqual(views[0].frame.width, controller.textView.textContainer.size.width + 0.5)
+        // The formula sits in the line's strip, after the caption at the column's left edge, and draws no magnifier band:
+        // its view is the formula alone, under the line.
+        let inset = controller.textView.textContainerInset.left
+        XCTAssertGreaterThanOrEqual(views[0].frame.minX, inset + FigureLayout.previewCaptionWidth - 0.5)
+        XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
+        XCTAssertLessThanOrEqual(views[0].frame.maxX, inset + controller.textView.textContainer.size.width + 0.5)
     }
 }
 

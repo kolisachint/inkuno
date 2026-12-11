@@ -435,8 +435,8 @@ final class MarkdownEditorController: NSObject {
                 figureViews[key] = created
                 return created
             }()
-            // An off-caret formula draws tight in its line; a live one previews below its line, as a block does.
-            view.tight = placed.figure.kind == .mathInline && !placed.live
+            // A formula draws tight: an off-caret one in its line, a live one in its preview strip (no gaps, no header).
+            view.tight = placed.figure.kind == .mathInline
             view.frame = frame
             view.configure(placed: placed, columnWidth: columnWidth)
         }
@@ -565,11 +565,12 @@ final class MarkdownEditorController: NSObject {
         }
         // The room is the paragraph spacing after the block's last line: the figure starts where that line ends.
         guard let bottom = lineBottom(of: layouts[placed.figure.lines.upperBound]) else { return nil }
-        let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         if placed.figure.kind == .mathInline {
-            // A live formula's preview sits under its line, in the row of its line's previews, at the formula's own width.
-            return CGRect(x: inset.left + placed.previewX, y: bottom, width: placed.displaySize.width, height: height)
+            // A live formula's view sits in its line's preview strip, at the origin the layout gave it, at its own size.
+            return CGRect(x: inset.left + placed.previewOrigin.x, y: bottom + placed.previewOrigin.y,
+                          width: placed.displaySize.width, height: placed.displaySize.height)
         }
+        let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         return CGRect(x: inset.left, y: bottom, width: columnWidth, height: height)
     }
 
