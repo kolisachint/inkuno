@@ -205,8 +205,11 @@ struct FigureLayout: Equatable {
             }
             switch figure.kind {
             case .mermaid, .mathDisplay:
+                // A block in a quote is drawn past the quote's inset (`FigureView.quoteInset`), so it fits the narrower
+                // column left of it, not the whole column: a diagram that fits the column would otherwise be cut at its right.
                 let sized = blockSize(
-                    figure: figure, columnWidth: columnWidth, scale: scale, dark: dark,
+                    figure: figure, columnWidth: max(0, columnWidth - quoteInset(figure.lines.lowerBound)),
+                    scale: scale, dark: dark,
                     ink: ink, bodySize: bodySize, lookup: lookup
                 )
                 entries[figure] = sized.entry

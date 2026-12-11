@@ -206,6 +206,27 @@ final class FigureLayoutTests: XCTestCase {
                        inset + FigureLayout.previewCaptionWidth + FigureLayout.gap + 10 + FigureLayout.gap, accuracy: 0.01)
     }
 
+    func testABlockInAQuoteFitsTheColumnPastTheQuoteInset() {
+        let provider = CoreMarkdownProvider()
+        let text = "> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n\nafter\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        // A diagram exactly as wide as the whole column, at the probe's rate.
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!,
+            pixels: CGSize(width: 300 * FigureLayout.mermaidProbePixelsPerPoint, height: 100)
+        )
+        let inset = MarkdownLayoutFragment.quotePadding
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 5, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            quoteInset: { $0 < 4 ? inset : 0 }, lookup: { _ in stub }
+        )
+        // It is drawn past the quote's inset, so it shrinks to the narrower column instead of being cut at its right.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300 - inset, accuracy: 0.01)
+    }
+
     func testAFailedLiveFormulaReservesNoStripRoom() {
         let provider = CoreMarkdownProvider()
         let text = "see $\\unknowncommand$ here\n"
