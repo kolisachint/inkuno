@@ -727,6 +727,24 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_quoted_fence_hides_its_line_as_a_top_level_one_does() {
+        // A fence that never closes is no block, quoted or not: its line hides whole, as a top-level lone fence's does
+        // (`hidden_marker_len_utf16` is the line's length). A quoted fence of a closed block hides whole too.
+        let lone = |text: &str| {
+            let l = &document_layout(text.into()).lines[0];
+            (l.hidden_marker_len_utf16, l.len_utf16)
+        };
+        let (top_hidden, top_len) = lone("```rust\nx");
+        let (quoted_hidden, quoted_len) = lone("> ```rust\n> x");
+        assert_eq!(top_hidden, top_len);
+        assert_eq!(quoted_hidden, quoted_len);
+        let closed = document_layout("> ```rust\n> x\n> ```".into()).lines;
+        assert_eq!(closed[0].hidden_marker_len_utf16, closed[0].len_utf16);
+        assert_eq!(closed[2].hidden_marker_len_utf16, closed[2].len_utf16);
+        assert!(closed[0].in_code_block && closed[0].code_block.is_some());
+    }
+
+    #[test]
     fn the_hidden_marker_leaves_a_list_items_indent_and_an_ordered_number() {
         let hidden = |line: &str| {
             let l = &document_layout(line.into()).lines[0];
