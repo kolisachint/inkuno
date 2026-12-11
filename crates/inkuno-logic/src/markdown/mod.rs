@@ -837,11 +837,7 @@ pub fn links(line: &str) -> Vec<(Range<usize>, Link)> {
             }
         }
         if b[i] == b'#' && (i == 0 || b[i - 1].is_ascii_whitespace()) {
-            let n: usize = rest[1..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
-                .map(char::len_utf8)
-                .sum();
+            let n = tag_len(&rest[1..]);
             let tag = &rest[1..1 + n];
             if tag.chars().any(|c| !c.is_ascii_digit()) {
                 out.push((i..i + 1 + n, Link::Tag(tag.to_lowercase())));
@@ -890,6 +886,15 @@ pub fn links(line: &str) -> Vec<(Range<usize>, Link)> {
     }
     out.sort_by_key(|(r, _)| r.start);
     out
+}
+
+/// Length in bytes of the tag name at the start of `s` (what follows a `#`): its letters, digits, `_`,
+/// `-` and `/`. A tag is a name that is not all digits; `markdown::tags` and the tasks read it so.
+pub fn tag_len(s: &str) -> usize {
+    s.chars()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
+        .map(char::len_utf8)
+        .sum()
 }
 
 /// Length of the raw HTML tag at the start of `rest` (`<name …>` or `</name>`), if it holds no `<`.

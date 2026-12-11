@@ -299,13 +299,11 @@ fn meta(line: &str, from: usize, to: usize) -> Vec<Meta> {
 /// The metadata a whole word is: its length in bytes and what it means.
 fn meta_word(word: &str) -> Option<(usize, Found)> {
     if let Some(name) = word.strip_prefix('#') {
-        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        // The tag rule of the editor (`markdown::tag_len`): a name that is not all digits.
+        let len = markdown::tag_len(name);
+        if !name[..len].chars().any(|c| !c.is_ascii_digit()) {
             return None;
         }
-        let len = name
-            .char_indices()
-            .find(|&(_, c)| !(c.is_alphanumeric() || c == '_' || c == '-'))
-            .map_or(name.len(), |(i, _)| i);
         return Some((1 + len, Found::Tag(name[..len].to_string())));
     }
     if word.len() >= 4 && word.as_bytes()[..4].eq_ignore_ascii_case(b"due:") {
@@ -1026,14 +1024,11 @@ mod tests {
 
     #[test]
     fn metadata_is_a_whole_word() {
-        let t = one("- [ ] p12 due:2026-02-30 #1tag a#tag due:2026-12-10x P5 #");
+        let t = one("- [ ] p12 due:2026-02-30 a#tag due:2026-12-10x P5 #");
         assert_eq!(t.due, None);
         assert_eq!(t.priority, 4);
         assert!(t.tags.is_empty());
-        assert_eq!(
-            t.title,
-            "p12 due:2026-02-30 #1tag a#tag due:2026-12-10x P5 #"
-        );
+        assert_eq!(t.title, "p12 due:2026-02-30 a#tag due:2026-12-10x P5 #");
         // Case does not matter for the words that have a fixed spelling.
         assert_eq!(one("- [ ] x P1 DUE:2026-12-10").priority, 1);
         assert_eq!(one("- [ ] x DUE:2026-12-10").due, Some(TODAY));
@@ -1042,9 +1037,16 @@ mod tests {
     #[test]
     fn tags_stop_at_punctuation_and_keep_word_characters() {
         let t = one("- [ ] #travel, #a-b_c. #Vérif #été");
-        assert_eq!(t.tags, ["travel", "a-b_c", "Vérif"]);
+        assert_eq!(t.tags, ["travel", "a-b_c", "Vérif", "été"]);
         // The comma stays in the title.
         assert_eq!(one("- [ ] #travel, x").title, ", x");
+    }
+
+    #[test]
+    fn a_tag_has_the_editor_rule_not_the_first_letter_rule() {
+        // The editor reads a tag as letters, digits, `_`, `-` and `/` (not all digits): so do the tasks.
+        assert_eq!(one("- [ ] café #été").tags, ["été"]);
+        assert_eq!(one("- [ ] x #2026 #1a #proj/sub").tags, ["1a", "proj/sub"]);
     }
 
     #[test]
