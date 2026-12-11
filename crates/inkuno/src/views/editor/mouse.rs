@@ -351,7 +351,7 @@ impl Editor {
 
     /// The language a folded code block shows on its chip: its info string, or "text".
     pub(super) fn chip_label(&self, row: &Row) -> String {
-        md::fence_of(&self.content[row.start..row.start + row.len])
+        md::fence_in(&self.content[row.start..row.start + row.len])
             .map(|(_, info)| info.trim().to_lowercase())
             .filter(|info| !info.is_empty())
             .unwrap_or_else(|| "text".to_string())
@@ -421,7 +421,7 @@ impl Editor {
     /// block but Mermaid (it has its own view button).
     pub(super) fn wraps_code(&self, row: &Row) -> bool {
         row.opens
-            && md::fence_of(&self.content[row.start..row.start + row.len]).is_some()
+            && md::fence_in(&self.content[row.start..row.start + row.len]).is_some()
             && !self.views(row)
     }
 
@@ -494,7 +494,11 @@ impl Editor {
     pub(super) fn image_bounds(&self, row: &Row) -> Option<Bounds<Pixels>> {
         let (_, s) = row.image.as_ref()?;
         Some(Bounds::new(
-            self.origin + point(centred(self.width, s.width), row.image_top()),
+            self.origin
+                + point(
+                    row.inset + centred(self.width - row.inset, s.width),
+                    row.image_top(),
+                ),
             *s,
         ))
     }
