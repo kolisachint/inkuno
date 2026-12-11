@@ -66,8 +66,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
 
         // 04 Note: the live editor with the seeded text, and the pending pill (one change from Ana).
-        scrollToRow(app, "Inbox").tap()
-        let editor = expect(app.textViews["editor.text"], "note editor")
+        let editor = openNote(app, "Inbox", "note editor")
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 pending change'")).firstMatch
         expect(pill, "pending pill for the one change")
         shot("04-note")
@@ -121,8 +120,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 12 Project Plan: the outline of a note with a table and a code fence; tapping a heading scrolls.
         goBack(app)
-        scrollToRow(app, "Project Plan").tap()
-        expect(app.textViews["editor.text"], "Project Plan editor")
+        openNote(app, "Project Plan", "Project Plan editor")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
         expect(named(app, "Snippet"), "outline lists Snippet")
@@ -133,8 +131,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 13b Chart: a note with an embedded picture (fitted, captioned) and a remote caption.
         goBack(app)
-        scrollToRow(app, "Chart").tap()
-        expect(app.textViews["editor.text"], "Chart editor")
+        openNote(app, "Chart", "Chart editor")
         expect(app.images["Image: A chart"], "embedded picture")
         expect(app.images["Image: Upstream"], "remote caption")
         shot("13b-note-chart")
@@ -148,16 +145,14 @@ final class InkunoWalkTests: XCTestCase {
 
         // 13d Math: display math and fenced code. No tap in the editor, so the caret stays on the heading and
         // the formula lines render.
-        scrollToRow(app, "Math").tap()
-        expect(app.textViews["editor.text"], "Math editor")
+        openNote(app, "Math", "Math editor")
         shot("13d-note-math")
         goBack(app)
 
         // 13e Stress: every block of a long stress-test note (headings, lists, callout, code, table, footnotes,
         // picture, Mermaid, LaTeX), shot from its top down. No tap in the editor, so the caret stays at the top
         // and the blocks render. Each swipe moves the editor about one screen; the last shot is near the end.
-        scrollToRow(app, "Stress").tap()
-        let stressEditor = expect(app.textViews["editor.text"], "Stress editor")
+        let stressEditor = openNote(app, "Stress", "Stress editor")
         shot("13e-stress-1")
         for page in 2...7 {
             stressEditor.swipeUp()
@@ -349,19 +344,16 @@ final class InkunoWalkTests: XCTestCase {
         scrollToRow(app, "Inbox")
         shot("02-tree")
 
-        scrollToRow(app, "Inbox").tap()
-        expect(app.textViews["editor.text"], "note editor")
+        openNote(app, "Inbox", "note editor")
         shot("03-note")
         goBack(app)
 
         // The stress-test note, first screen only, in Dark.
-        scrollToRow(app, "Stress").tap()
-        expect(app.textViews["editor.text"], "Stress editor")
+        openNote(app, "Stress", "Stress editor")
         shot("dark-stress-1")
         goBack(app)
 
-        scrollToRow(app, "Project Plan").tap()
-        expect(app.textViews["editor.text"], "Project Plan editor")
+        openNote(app, "Project Plan", "Project Plan editor")
         shot("04-note-project")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
@@ -486,6 +478,18 @@ final class InkunoWalkTests: XCTestCase {
     /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
     /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
+    /// Opens the note on the tree row `text` and waits for its editor. A tap that lands while the list still settles
+    /// after a swipe can be lost: when the editor has not shown after a few seconds, the row is found and tapped once more.
+    @discardableResult
+    private func openNote(_ app: XCUIApplication, _ text: String, _ what: String) -> XCUIElement {
+        let editor = app.textViews["editor.text"]
+        scrollToRow(app, text).tap()
+        if !editor.waitForExistence(timeout: 4) {
+            scrollToRow(app, text).tap()
+        }
+        return expect(editor, what)
+    }
+
     private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
         // A row's title is a static text, or a button whose label is its title: querying those two kinds alone keeps
         // each snapshot small, where a query over every element of a long list can time out and abort the session.
@@ -531,8 +535,7 @@ final class InkunoWalkTests: XCTestCase {
     /// Opens a note from the tree, scrolling to its row, and returns its editor once the editor shows.
     @discardableResult
     private func openNote(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        scrollToRow(app, name).tap()
-        return expect(app.textViews["editor.text"], "\(name) editor")
+        openNote(app, name, "\(name) editor")
     }
 
     /// Any element whose label contains this text: a task row is a button whose label is its title, date and tags.
