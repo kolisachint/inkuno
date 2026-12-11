@@ -293,7 +293,8 @@ fn parse(line: &str) -> Option<Parsed> {
         return None;
     }
     let after = at + 3;
-    if after < b.len() && !matches!(b[after], b' ' | b'\t') {
+    // The box ends the line, or is followed by a space, a tab, or the `\r` of a CRLF line.
+    if after < b.len() && !matches!(b[after], b' ' | b'\t' | b'\r') {
         return None;
     }
     let from = line.len() - line[after..].trim_start().len();
@@ -1181,6 +1182,19 @@ mod tests {
                 ("p3", ChipKind::Priority(3)),
             ]
         );
+    }
+
+    #[test]
+    fn every_due_word_gets_a_chip_and_an_empty_task_line_is_a_task() {
+        let line = "- [ ] a due:2026-12-10 due:2026-12-11";
+        let dues = chips(line)
+            .iter()
+            .filter(|c| c.kind == ChipKind::Due)
+            .count();
+        assert_eq!(dues, 2);
+        // A CRLF line with an empty task is a task, like the one with text.
+        assert_eq!(tasks_in("- [ ]\r").len(), 1);
+        assert!(tasks_in("- [x]\r").first().is_some_and(|t| t.done));
     }
 
     #[test]
