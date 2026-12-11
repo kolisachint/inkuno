@@ -453,7 +453,7 @@ pub const PRESETS: [(&str, &str); 7] = [
 ];
 
 /// The filter language, as help: (what to type, what it picks).
-pub const FILTER_HELP: [(&str, &str); 11] = [
+pub const FILTER_HELP: [(&str, &str); 12] = [
     ("today · tomorrow · yesterday", "Tasks due on that day"),
     ("overdue", "Tasks due before today"),
     ("7 days", "Due today or in the next 6 days"),
@@ -474,7 +474,14 @@ pub const FILTER_HELP: [(&str, &str); 11] = [
         "@design · @trav*",
         "Tasks with the #design tag. * matches any text",
     ),
-    ("search: spacing", "Text in the task"),
+    (
+        "search: wow!",
+        "Text in the task. It runs to & | , or ), so ! and ( are text in it",
+    ),
+    (
+        "#Notes \\(old\\)",
+        "Put a backslash before & | ! ( ) , in a name",
+    ),
     (
         "&   |   !   ( )",
         "And, or, not, and grouping: (p1 | p2) & !#Scratch",
@@ -619,21 +626,63 @@ fn span(tok: Tok) -> (usize, usize) {
     }
 }
 
+/// Whether `c` after a backslash is text rather than an operator: an operator or a backslash itself.
+fn is_escapable(c: char) -> bool {
+    OPERATORS.contains(c) || c == '\\'
+}
+
+/// The words of a `search:` term, the rest of the term being its text: its `!` and `(` are text too,
+/// and it ends at `&`, `|`, `,` or `)`.
+fn is_search(term_start: &str) -> bool {
+    term_start.len() >= 7 && term_start.as_bytes()[..7].eq_ignore_ascii_case(b"search:")
+}
+
 fn lex(q: &str) -> Vec<Tok> {
     let mut out = Vec::new();
     let mut start: Option<usize> = None;
+    let mut search = false;
+    let mut escaped = false;
     for (at, c) in q.char_indices() {
-        if OPERATORS.contains(c) {
+        // A backslash before an operator (or a backslash) makes it text: the next char is skipped.
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' && q[at + 1..].starts_with(is_escapable) {
+            escaped = true;
+            start.get_or_insert(at);
+            continue;
+        }
+        let literal = search && start.is_some() && matches!(c, '!' | '(');
+        if OPERATORS.contains(c) && !literal {
             if let Some(s) = start.take() {
                 out.push(term(q, s, at));
             }
+            search = false;
             out.push(Tok::Op { ch: c, at });
         } else if start.is_none() && !c.is_whitespace() {
             start = Some(at);
+            search = is_search(&q[at..]);
         }
     }
     if let Some(s) = start {
         out.push(term(q, s, q.len()));
+    }
+    out
+}
+
+/// A term's text with its escapes read: the backslash before an operator (or a backslash) is dropped.
+fn unescape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&next) if c == '\\' && is_escapable(next) => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
     }
     out
 }
@@ -738,7 +787,8 @@ fn unbalanced(at: usize) -> FilterError {
 
 /// The condition a term (`q[start..end]`) names.
 fn term_expr(q: &str, start: usize, end: usize) -> Result<Expr, FilterError> {
-    let raw = &q[start..end];
+    let raw = unescape(&q[start..end]);
+    let raw = raw.as_str();
     let fail = |message: String| FilterError { at: start, message };
     let norm = raw
         .to_lowercase()
@@ -774,7 +824,7 @@ fn term_expr(q: &str, start: usize, end: usize) -> Result<Expr, FilterError> {
                     ));
                 }
                 Test::Label(label.to_string())
-            } else if raw.len() >= 7 && raw.as_bytes()[..7].eq_ignore_ascii_case(b"search:") {
+            } else if is_search(raw) {
                 let text = raw[7..].trim();
                 if text.is_empty() {
                     return Err(fail(
@@ -1391,6 +1441,21 @@ mod tests {
             .map(|(_, e)| matches(e, &task, "a.md", TODAY))
             .collect();
         assert_eq!(picks, [false, true]);
+    }
+
+    #[test]
+    fn a_search_keeps_bang_and_parentheses_as_text() {
+        assert!(hit("search: wow!", "a.md", "- [ ] wow! done"));
+        assert!(hit("search: the (old", "a.md", "- [ ] the (old plan"));
+        // The search ends at & | , or ), which still operate.
+        assert!(hit("search: wow! & p1", "a.md", "- [ ] wow! p1"));
+        assert!(!hit("search: wow! & p1", "a.md", "- [ ] wow!"));
+    }
+
+    #[test]
+    fn a_backslash_makes_an_operator_part_of_a_name() {
+        assert!(hit(r"#Notes \(old\)", "Notes (old)/a.md", "- [ ] x"));
+        assert!(!hit(r"#Notes \(old\)", "Notes/a.md", "- [ ] x"));
     }
 
     #[test]
