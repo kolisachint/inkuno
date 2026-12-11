@@ -78,6 +78,9 @@ struct PlacedFigure: Equatable {
     var previewOrigin: CGPoint = .zero
     /// The strip's "Preview" caption draws beside this formula: the line's first formula carries it.
     var previewCaption = false
+    /// The inset of the formula's line past its quote's left edge (0 off a quote). The strip's caption starts there, so it
+    /// sits beside the quote's text and not over its bar; `previewOrigin` already holds the inset.
+    var previewInset: CGFloat = 0
 
     /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
     var largeRequest: FigureCache.Request {
@@ -171,31 +174,18 @@ struct FigureLayout: Equatable {
         return capToColumn(CGSize(width: height * aspect, height: height), columnWidth: columnWidth)
     }
 
-    /// The size of a live inline formula's preview below its line: its natural size, capped to the column width.
-    /// Loading, it holds two lines' height at the source's estimated aspect. Pure.
-    static func inlinePreviewSize(entry: FigureCache.Entry, source: String, lineHeight: CGFloat,
-                                  columnWidth: CGFloat) -> CGSize {
-        if case .ready(_, let pixels) = entry {
-            let natural = naturalPoints(pixels: pixels, pixelsPerPoint: mathPixelsPerPoint)
-            if natural.width > 0, natural.height > 0 {
-                return capToColumn(natural, columnWidth: columnWidth)
-            }
-        }
-        let height = 2 * lineHeight
-        let aspect = max(1, CGFloat(source.count) * 0.55)
-        return capToColumn(CGSize(width: height * aspect, height: height), columnWidth: columnWidth)
-    }
-
     /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing renders).
     /// `caretLine` is the caret's line and `revealedLines` the lines the block menu revealed; together they decide
     /// each figure's `live` (`isLive`). `tables` are the note's table blocks (`MarkdownLayoutProvider`'s `tableBlocks`)
     /// and `showMarkersOnCaretLine` the styler's setting: a formula inside a table is live exactly when its table is
     /// (`MarkdownStyler.tableIsLive`), and a live one draws no view, since the table shows its raw Markdown.
-    /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour.
+    /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour. `quoteInset` is the
+    /// quote's inset of a line (`MarkdownStyler.quoteInset`): a live strip in a quote starts past it.
     static func build(figures: [FigureBlock], caretLine: Int?, revealedLines: Set<Int> = [],
                       tables: [ClosedRange<Int>] = [], showMarkersOnCaretLine: Bool = true,
                       columnWidth: CGFloat, scale: CGFloat,
                       dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
+                      quoteInset: (Int) -> CGFloat = { _ in 0 },
                       lookup: (FigureCache.Request) -> FigureCache.Entry) -> FigureLayout {
         var placed: [PlacedFigure] = []
         var spacing: [Int: CGFloat] = [:]
@@ -249,10 +239,11 @@ struct FigureLayout: Equatable {
                     // line reserves the strip's room (the styler reads `spacing` on the run's line) and the views sit in it.
                     // Nothing draws over the source. The strip's caption is at the column's left edge; the formulas follow it
                     // side by side with a gap, and one that does not fit the row starts a new row in the strip.
-                    let indent = previewCaptionWidth + gap
+                    let line = figure.lines.lowerBound
+                    let lineInset = quoteInset(line)
+                    let indent = lineInset + previewCaptionWidth + gap
                     let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
                                           columnWidth: columnWidth - indent)
-                    let line = figure.lines.lowerBound
                     let captioned = strips[line] == nil
                     var strip = strips[line] ?? PreviewStrip(x: indent, rowTop: 0, rowHeight: captionHeight)
                     if strip.x > indent, strip.x + size.width > columnWidth {
@@ -266,7 +257,7 @@ struct FigureLayout: Equatable {
                     strips[line] = strip
                     placed.append(PlacedFigure(figure: figure, request: request, displaySize: size,
                                                entry: entry, live: true, previewOrigin: origin,
-                                               previewCaption: captioned))
+                                               previewCaption: captioned, previewInset: lineInset))
                 } else {
                     // Off the caret the run's source hides and the formula draws in its line, kerned to its width.
                     let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,

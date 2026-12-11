@@ -148,6 +148,17 @@ struct TaskList: View {
 /// Ticks a task from a list. The box is written, then a toast offers Undo, which flips the same line back.
 @MainActor
 enum TaskTicks {
+    /// The keys of the tasks whose box is being written: a tap on one of them meanwhile is ignored.
+    private static var inFlight: Set<String> = []
+
+    /// Writes the box of `found` once, checking its text when `expecting` is given. Nil when a flip of the same task is
+    /// already in flight, so a second tap changes nothing.
+    private static func flipOnce(_ found: FoundTask, expecting: String?, in vault: VaultStore) async throws -> Bool? {
+        guard inFlight.insert(found.key).inserted else { return nil }
+        defer { inFlight.remove(found.key) }
+        return try await TaskBook.shared.flip(path: found.path, line: found.task.line, expecting: expecting, in: vault)
+    }
+
     /// Flips the box of `found` (refused when its line no longer holds that task), shows the toast, then runs `reload`.
     static func tick(
         _ found: FoundTask,
@@ -156,9 +167,7 @@ enum TaskTicks {
         reload: @escaping () async -> Void
     ) async {
         do {
-            let done = try await TaskBook.shared.flip(
-                path: found.path, line: found.task.line, expecting: found.task.text, in: vault
-            )
+            guard let done = try await flipOnce(found, expecting: found.task.text, in: vault) else { return }
             notice.wrappedValue = InkNotice(done ? "Task done" : "Task reopened", duration: 4, actionTitle: "Undo") {
                 Task { @MainActor in
                     await undo(found, in: vault, notice: notice, reload: reload)
@@ -170,7 +179,8 @@ enum TaskTicks {
         }
     }
 
-    /// Flips the same line back. The text is not checked: the undo is the box, not the words.
+    /// Flips the same line back, and only if its text is still the task's: a note edited since the tick is left alone,
+    /// so the undo never flips a different task.
     static func undo(
         _ found: FoundTask,
         in vault: VaultStore,
@@ -178,7 +188,8 @@ enum TaskTicks {
         reload: @escaping () async -> Void
     ) async {
         do {
-            try await TaskBook.shared.flip(path: found.path, line: found.task.line, expecting: nil, in: vault)
+            let flipped = try await flipOnce(found, expecting: found.task.text, in: vault)
+            guard flipped != nil else { return }
             await reload()
         } catch {
             notice.wrappedValue = InkNotice(error.localizedDescription)

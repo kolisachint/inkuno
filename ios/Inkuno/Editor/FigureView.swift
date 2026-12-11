@@ -31,15 +31,26 @@ final class FigureView: UIView {
     var quoteInset: CGFloat = 0 {
         didSet {
             quoteBar.isHidden = quoteInset <= 0
+            calloutTint.isHidden = calloutKind == nil || quoteInset <= 0
             setNeedsLayout()
         }
     }
     private let quoteBar = UIView()
+    /// The kind of the callout (`> [!TYPE]`) a block figure sits in, if any: its bar takes the kind's colour and its
+    /// background the same tint as the callout's lines (`MarkdownLayoutFragment.drawCallout`), since the figure's source
+    /// hides and the styler drops the callout's attributes from its lines. Nil off a callout: the plain quote bar.
+    var calloutKind: String? {
+        didSet {
+            updateBarColours()
+            setNeedsLayout()
+        }
+    }
+    private let calloutTint = UIView()
     /// An inline formula draws tight: no gaps, no header, no magnifier. Off the caret it sits in its line; live, it
     /// sits in its line's preview strip. A block figure sits below its line with the gaps, the Preview caption and the magnifier.
     var tight = false
     /// A live inline formula, drawn in its line's preview strip. Its caption (only on the strip's first formula) sits
-    /// at the column's left edge, `captionX` from the view's left edge, beside the formulas.
+    /// at the quote's text edge (the column's left edge off a quote), `captionX` from the view's left edge, beside the formulas.
     private var strip = false
     private var captionX: CGFloat = 0
 
@@ -53,6 +64,9 @@ final class FigureView: UIView {
         scrollView.alwaysBounceHorizontal = false
         scrollView.isDirectionalLockEnabled = true
         scrollView.delegate = self
+        // The callout's tint sits behind the figure, from the bar to the column's right edge (`layoutSubviews`).
+        calloutTint.isHidden = true
+        addSubview(calloutTint)
         addSubview(scrollView)
         scrollView.addSubview(imageView)
         imageView.isAccessibilityElement = true
@@ -104,7 +118,8 @@ final class FigureView: UIView {
         imageView.accessibilityLabel = placed.figure.source
         errorLabel.accessibilityLabel = placed.figure.source
         strip = placed.figure.kind == .mathInline && placed.live
-        captionX = -placed.previewOrigin.x
+        // The strip's caption starts at the line's text edge: past a quote's inset, so it does not sit over the bar.
+        captionX = placed.previewInset - placed.previewOrigin.x
         // A block's caption shows while its source does; a strip's shows on its first formula only.
         captionLabel.isHidden = !placed.live || (tight && !placed.previewCaption)
         magnifier.isHidden = tight
@@ -138,6 +153,7 @@ final class FigureView: UIView {
         super.layoutSubviews()
         // The quote's bar sits left of the view, in the quote's inset (`quoteInset`), over the whole figure.
         quoteBar.frame = CGRect(x: -quoteInset, y: 0, width: MarkdownLayoutFragment.quoteBarWidth, height: bounds.height)
+        calloutTint.frame = CGRect(x: -quoteInset, y: 0, width: quoteInset + bounds.width, height: bounds.height)
         var top: CGFloat = tight ? 0 : FigureLayout.gap
         // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band. A strip's
         // caption sits beside its formula at the column's left edge, so the formula takes the whole view.
@@ -191,6 +207,22 @@ final class FigureView: UIView {
                 )
             }
         }
+    }
+
+    /// The bar and the tint of the figure's quote: the callout's colour under an alert, else the soft quote bar.
+    private func updateBarColours() {
+        guard let calloutKind else {
+            quoteBar.backgroundColor = UIColor(InkColor.line)
+            quoteBar.layer.cornerRadius = MarkdownLayoutFragment.quoteBarWidth / 2
+            calloutTint.isHidden = true
+            return
+        }
+        // The callout's bar is square, as `drawCallout` draws it; its tint is the kind's colour at a tenth.
+        let colour = UIColor(CalloutMark.color(for: calloutKind))
+        quoteBar.backgroundColor = colour
+        quoteBar.layer.cornerRadius = 0
+        calloutTint.backgroundColor = colour.withAlphaComponent(0.1)
+        calloutTint.isHidden = quoteInset <= 0
     }
 
     @objc private func tapped() {

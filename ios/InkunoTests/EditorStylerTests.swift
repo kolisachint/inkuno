@@ -47,6 +47,9 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, 0), "# should be hidden")
         XCTAssertTrue(isHidden(storage, 1), "the space after # should be hidden")
         XCTAssertEqual(font(storage, 2).pointSize, 32, accuracy: 0.01)
+        // InkFont.serif falls back to the system serif when the bundled face fails to load, so the family alone would pass
+        // either way: the bundled face must load too.
+        XCTAssertNotNil(UIFont(name: "SourceSerif4-Semibold", size: 12), "the bundled serif face is registered")
         XCTAssertEqual(font(storage, 2).familyName, InkFont.serif(size: 32).familyName, "H1 is the serif face")
         let stars = location(of: "**", in: text)
         XCTAssertTrue(isHidden(storage, stars))
@@ -299,6 +302,21 @@ final class EditorStylerTests: XCTestCase {
         let storage = styled(text, caretLine: 1)
 
         XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
+    }
+
+    func testEveryRowOfALiveTableHasTheSameSpacingAbove() {
+        // The caret on the table shows its raw rows, with no grid: no row takes the grid's padding, so all of them
+        // keep the same space above (none, within a block).
+        let text = "para\n\n| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: 3)
+        let spacings = ["| a", "| -", "| 1"].map {
+            paragraphStyle(storage, location(of: $0, in: text)).paragraphSpacingBefore
+        }
+
+        XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
+        XCTAssertEqual(spacings[0], spacings[1], accuracy: 0.01)
+        XCTAssertEqual(spacings[1], spacings[2], accuracy: 0.01)
+        XCTAssertEqual(spacings[0], 0, accuracy: 0.01)
     }
 
     func testTableFirstCellStartsAtTheMargin() {
