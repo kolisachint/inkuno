@@ -1110,6 +1110,19 @@ impl Editor {
             );
             window.paint_quad(fill(line, t.accent).corner_radii(px(1.)));
         }
+        // The current line: a 2 px accent bar in the left margin, 14 px from the text (the prototype's `.b.live`,
+        // inset 4 px from the line's top and bottom), so the line the caret is on reads at a glance.
+        if focused
+            && !self.readonly
+            && let Some(row) = self.row_at(cursor).map(|r| &self.rows[r])
+            && !row.collapsed
+        {
+            let s = t.size / crate::logic::prefs::Prefs::SIZE;
+            let top = o.y + row.y + row.pad + px(4. * s);
+            let height = (row.height - row.pad - px(8. * s)).max(px(0.));
+            let bar = Bounds::new(point(o.x - px(14. * s), top), size(px(2.), height));
+            window.paint_quad(fill(bar, t.accent).corner_radii(px(1.)));
+        }
         for (n, (range, frame)) in self.tables.iter().enumerate() {
             let hover = self.table_hover.filter(|(at, _)| *at == range.start);
             if hover.is_none() && !(focused && (range.start..=range.end).contains(&cursor)) {
