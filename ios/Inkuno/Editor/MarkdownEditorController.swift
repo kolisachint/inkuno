@@ -440,6 +440,7 @@ final class MarkdownEditorController: NSObject {
             // A formula draws tight: an off-caret one in its line, a live one in its preview strip (no gaps, no header).
             view.tight = placed.figure.kind == .mathInline
             view.quoteInset = indent
+            view.calloutKind = calloutKind(of: placed)
             view.frame = frame
             view.configure(placed: placed, columnWidth: columnWidth - indent)
         }
@@ -576,6 +577,13 @@ final class MarkdownEditorController: NSObject {
         let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         let indent = figureIndent(placed)
         return CGRect(x: inset.left + indent, y: bottom, width: columnWidth - indent, height: height)
+    }
+
+    /// The kind of the callout a block figure sits in, from its first line's layout: its bar and tint take the kind's colour.
+    /// Nil for a formula (its line keeps the callout's own attributes) and off a callout.
+    private func calloutKind(of placed: PlacedFigure) -> String? {
+        guard placed.figure.kind != .mathInline, layouts.indices.contains(placed.figure.lines.lowerBound) else { return nil }
+        return layouts[placed.figure.lines.lowerBound].callout
     }
 
     /// How far a block figure is inset from the column's left edge: its quote's inset when its lines are quoted, else 0.
