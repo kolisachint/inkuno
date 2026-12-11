@@ -5292,7 +5292,10 @@ mod tests {
         let (_, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
         assert_eq!(reused2, reused + 1, "the formula is reused");
         let edited = "Introabc\n\nUn.\n\nDeux.\n\nTrois.\n\n$$\nx^2\n$$\n\nOutro\n";
-        let span = (edited.find("$$").unwrap(), edited.find("\n\nOutro").unwrap());
+        let span = (
+            edited.find("$$").unwrap(),
+            edited.find("\n\nOutro").unwrap(),
+        );
         editor.read_with(cx, |e, _| {
             let folds: Vec<&Fold> = e
                 .rows

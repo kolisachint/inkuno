@@ -214,7 +214,8 @@ impl Shell {
             None => {
                 // An empty new note takes the Home tab. A preview or a note with a path keeps its tab: Home
                 // would otherwise sit over that path, and opening the file again would show Home.
-                let spare = self.pane().path.is_none() && !self.pane().preview && self.spare_tab(cx);
+                let spare =
+                    self.pane().path.is_none() && !self.pane().preview && self.spare_tab(cx);
                 if !spare {
                     self.add_tab(window, cx);
                 }

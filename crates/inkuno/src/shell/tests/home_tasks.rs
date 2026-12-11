@@ -246,7 +246,10 @@ fn home_does_not_take_a_preview_tab_and_the_note_opens_again(cx: &mut TestAppCon
     shell.update_in(cx, |s, window, cx| s.open(&daily, window, cx));
     cx.run_until_parked();
     assert!(shell.read_with(cx, |s, _| s.pane().home.is_none()));
-    assert_eq!(shell.read_with(cx, |s, _| s.pane().path.clone()), Some(daily));
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.pane().path.clone()),
+        Some(daily)
+    );
     assert!(cx.debug_bounds("home-page").is_none());
 }
 
@@ -263,7 +266,10 @@ fn a_task_whose_note_has_unsaved_lines_above_it_is_found_by_its_title(cx: &mut T
     cx.run_until_parked();
     // Two lines typed above the tasks, not saved: the index still has the call on line 3.
     shell.update(cx, |s, cx| {
-        let tab = s.panes.iter().position(|p| p.path.as_deref() == Some(plan.as_path()));
+        let tab = s
+            .panes
+            .iter()
+            .position(|p| p.path.as_deref() == Some(plan.as_path()));
         s.panes[tab.unwrap()].editor.update(cx, |e, cx| {
             let at = crate::logic::tasks::line_start(e.text(), 2);
             e.absorb(&[(at..at, "Intro\n\n".to_string())], cx)
@@ -272,7 +278,10 @@ fn a_task_whose_note_has_unsaved_lines_above_it_is_found_by_its_title(cx: &mut T
     cx.run_until_parked();
     let text_of_plan = |cx: &mut gpui::VisualTestContext| {
         shell.read_with(cx, |s, cx| {
-            let tab = s.panes.iter().find(|p| p.path.as_deref() == Some(plan.as_path()));
+            let tab = s
+                .panes
+                .iter()
+                .find(|p| p.path.as_deref() == Some(plan.as_path()));
             let editor = tab.expect("Plan.md is open").editor.read(cx);
             (editor.text().to_string(), editor.caret())
         })
