@@ -16,6 +16,30 @@ pub const BAND_HIDDEN: f32 = 12.;
 /// inside the band that sits at the window's top left in the current state.
 pub const LIGHTS_ROOM: f32 = 78.;
 
+/// The note's type at the body size `Prefs::SIZE` (16 px), from the V4.2 prototype
+/// (`docs/design/prototypes/v4.2-desktop.html`, `.doc`, `.h1` to `.h5`). Sizes are in px at that body
+/// size; the editor scales them with the text size preference. Faces are in `docs/design/typography.md`.
+pub mod type_scale {
+    /// Body text: paragraphs, list items, tasks, quote lines.
+    pub const BODY: f32 = 16.;
+    pub const BODY_LEADING: f32 = 1.68;
+    /// Titles: size, line height (a multiplier of the size), and the room above (px, `.b.k-h`).
+    pub const H1: f32 = 32.;
+    pub const H1_LEADING: f32 = 1.3;
+    pub const H1_ROOM: f32 = 6.;
+    pub const H2: f32 = 23.;
+    pub const H2_LEADING: f32 = 1.3;
+    pub const H2_ROOM: f32 = 22.;
+    pub const H3: f32 = 18.;
+    pub const H3_LEADING: f32 = 1.33;
+    pub const H3_ROOM: f32 = 16.;
+    pub const H4: f32 = 16.;
+    pub const H4_LEADING: f32 = 1.4;
+    pub const H4_ROOM: f32 = 16.;
+    /// H5 and H6 are the body's size and leading; their room is the prototype's default of 22 px.
+    pub const H5_ROOM: f32 = 22.;
+}
+
 /// Width of the text column ("Page width" setting).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Page {
@@ -1497,13 +1521,13 @@ mod tests {
 
     #[test]
     fn page_width_follows_the_text_size() {
-        assert_eq!(Page::Normal.measure(15.), px(800.));
-        assert_eq!(Page::Normal.measure(30.), px(1600.));
+        assert_eq!(Page::Normal.measure(16.), px(800.));
+        assert_eq!(Page::Normal.measure(32.), px(1600.));
         assert!(
-            Page::Narrow.measure(15.) < Page::Normal.measure(15.)
-                && Page::Normal.measure(15.) < Page::Wide.measure(15.)
+            Page::Narrow.measure(16.) < Page::Normal.measure(16.)
+                && Page::Normal.measure(16.) < Page::Wide.measure(16.)
         );
-        assert!(Page::Wide.measure(15.) < Page::Full.measure(15.));
+        assert!(Page::Wide.measure(16.) < Page::Full.measure(16.));
         // Keys are read back; an unknown or missing key means the default choice.
         assert!(Page::ALL.into_iter().all(|p| Page::of(p.key()) == p));
         assert_eq!((Page::of(""), Page::of("?")), (Page::Normal, Page::Normal));

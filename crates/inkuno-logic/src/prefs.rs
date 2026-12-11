@@ -79,10 +79,10 @@ impl Launch {
 
 impl Prefs {
     /// The default body size; the reference every size proportion (UI scale, measure, headings) is taken from.
-    pub const SIZE: f32 = 15.;
-    /// Version of the file's layout, written on every save. Files without it (or with an older one) were
-    /// saved with the former default of 16 px, which then reads as `SIZE`.
-    pub const VERSION: u32 = 2;
+    pub const SIZE: f32 = 16.;
+    /// Version of the file's layout, written on every save. Version 3 is the V4.2 body of 16 px; a file
+    /// of an older version saved the former default of 15 px, which then reads as `SIZE`.
+    pub const VERSION: u32 = 3;
     /// The assistant's command when the setting is empty.
     pub const ASSISTANT: &'static str = "hoocode";
 
@@ -195,8 +195,8 @@ impl Prefs {
                 _ => {}
             }
         }
-        // The former default of 16 px, kept by a file of an older version, is the default now.
-        if version < Self::VERSION && prefs.size == 16. {
+        // The former default of 15 px, kept by a file of an older version, is the default now.
+        if version < Self::VERSION && prefs.size == 15. {
             prefs.size = Self::SIZE;
         }
         prefs.size = prefs.size.clamp(11., 32.);
@@ -246,19 +246,20 @@ mod tests {
 
     #[test]
     fn the_former_default_size_moves_to_the_new_one() {
-        // Saved before the Quiet typography (no `prefs` key, or an older one): a size of 16 was the default.
-        assert_eq!(Prefs::parse("theme=Quiet\nsize=16\n").size, 15.);
-        assert_eq!(Prefs::parse("prefs=1\nsize=16\n").size, 15.);
+        // Saved before the V4.2 body (no `prefs` key, or an older one): 15 px was the default, and every save writes it.
+        assert_eq!(Prefs::parse("theme=Quiet\nsize=15\n").size, 16.);
+        assert_eq!(Prefs::parse("prefs=2\nsize=15\n").size, 16.);
         // Any other size is kept as saved.
         assert_eq!(Prefs::parse("size=18\n").size, 18.);
-        // Saved with the version: a size of 16 is a choice.
-        let kept = Prefs::parse("prefs=2\nsize=16\n");
-        assert_eq!(kept.size, 16.);
+        assert_eq!(Prefs::parse("prefs=2\nsize=14\n").size, 14.);
+        // Saved with the version: a size of 15 is a choice.
+        let kept = Prefs::parse("prefs=3\nsize=15\n");
+        assert_eq!(kept.size, 15.);
         // Every save writes the version, and the migrated size is what the next read finds.
         assert_eq!(Prefs::parse(&kept.to_text()), kept);
-        let migrated = Prefs::parse("size=16\n");
-        assert_eq!(Prefs::parse(&migrated.to_text()).size, 15.);
-        assert!(migrated.to_text().starts_with("prefs=2\n"));
+        let migrated = Prefs::parse("size=15\n");
+        assert_eq!(Prefs::parse(&migrated.to_text()).size, 16.);
+        assert!(migrated.to_text().starts_with("prefs=3\n"));
     }
 
     #[test]
@@ -284,9 +285,9 @@ mod tests {
             ("Dracula", "Inter", "")
         );
         // Size clamped, and unreadable value ignored.
-        assert_eq!((prefs.size, Prefs::parse("size=NaN").size), (32., 15.));
+        assert_eq!((prefs.size, Prefs::parse("size=NaN").size), (32., 16.));
         assert_eq!(Prefs::parse(&prefs.to_text()), prefs);
-        assert!(prefs.to_text().contains("prefs=2\n"));
+        assert!(prefs.to_text().contains("prefs=3\n"));
         // Unknown keys are ignored (the removed `updates` setting reads as defaults).
         assert_eq!(Prefs::parse("updates=off\n"), Prefs::parse(""));
         // Page width and wide tables: absent until chosen.

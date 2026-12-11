@@ -8,7 +8,7 @@ fn bounds_of(cx: &mut gpui::VisualTestContext, name: &'static str) -> Bounds<Pix
 
 /// The palette lists notes with their folder and age on 38 px rows that stay inside the floating panel, and
 /// ends on a line of keys; a context menu has 30 px items. Names that are very long, CJK, emoji or in a deep
-/// folder; no result, a tag filter and many; 420, 860 and 1,600 px at zoom 11, 16 and 32.
+/// folder; no result, a tag filter and many; 420, 860 and 1,600 px at zoom 12, 16 and 32.
 #[gpui::test]
 fn the_palette_and_the_menu_keep_their_rows(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "floating");
@@ -41,8 +41,8 @@ fn the_palette_and_the_menu_keep_their_rows(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     for (keys, zoom) in [
-        ("secondary-- ".repeat(4), 11.),
-        ("secondary-0 ".into(), 15.),
+        ("secondary-- ".repeat(4), 12.),
+        ("secondary-0 ".into(), 16.),
         ("secondary-= ".repeat(17), 32.),
     ] {
         cx.simulate_keystrokes("secondary-0");

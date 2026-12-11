@@ -186,17 +186,22 @@ pub(super) fn headings(j: &Journey, cx: &mut gpui::VisualTestContext) {
         ]
     );
     let lh = |n: u8| rows.iter().find(|r| r.1 == n).unwrap().3;
-    // Line heights fall with the level (H5 and H6 share the body size), room above: none on the first line, then v2's
-    // 6 px for H1, 22 px for H2 and 16 px for the rest (DECISIONS D01). H4 and H5 may round to the same pixels: 16 × 1.35 and
-    // 15 × 1.35 are 21.6 and 20.25 px at the default size, so the comparison of those two is not strict.
+    // Line heights fall with the level down to H4. H5 and H6 are the body's size and leading (the prototype's
+    // inherited line), so they are taller than H4. Room above: none on the first line, then the prototype's
+    // 6 px for H1, 22 px for H2, 16 px for H3 and H4, and 22 px for H5 and H6 (`theme::type_scale`).
     assert!(
-        lh(1) > lh(2) && lh(2) > lh(3) && lh(3) > lh(4) && lh(4) >= lh(5) && lh(5) == lh(6),
+        lh(1) > lh(2) && lh(2) > lh(3) && lh(3) > lh(4) && lh(5) == lh(6) && lh(5) > lh(4),
         "{rows:?}"
     );
     let pad = |n: u8| rows.iter().rfind(|r| r.1 == n).unwrap().2;
     assert_eq!(rows[0].2, 0.);
     assert!(
-        pad(1) > 0. && pad(2) > pad(1) && pad(2) > pad(3) && pad(3) == pad(6) && pad(6) > 0.,
+        pad(1) > 0.
+            && pad(2) > pad(1)
+            && pad(2) > pad(3)
+            && pad(3) == pad(4)
+            && pad(5) == pad(6)
+            && pad(6) > pad(3),
         "{rows:?}"
     );
     // Caret and click land on the same byte: on the marker and on the first letter of each title.
