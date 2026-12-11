@@ -66,7 +66,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
 
         // 04 Note: the live editor with the seeded text, and the pending pill (one change from Ana).
-        app.staticTexts["Inbox"].tap()
+        scrollToRow(app, "Inbox").tap()
         let editor = expect(app.textViews["editor.text"], "note editor")
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 pending change'")).firstMatch
         expect(pill, "pending pill for the one change")
@@ -133,7 +133,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 13b Chart: a note with an embedded picture (fitted, captioned) and a remote caption.
         goBack(app)
-        app.staticTexts["Chart"].tap()
+        scrollToRow(app, "Chart").tap()
         expect(app.textViews["editor.text"], "Chart editor")
         expect(app.images["Image: A chart"], "embedded picture")
         expect(app.images["Image: Upstream"], "remote caption")
@@ -349,7 +349,7 @@ final class InkunoWalkTests: XCTestCase {
         scrollToRow(app, "Inbox")
         shot("02-tree")
 
-        app.staticTexts["Inbox"].tap()
+        scrollToRow(app, "Inbox").tap()
         expect(app.textViews["editor.text"], "note editor")
         shot("03-note")
         goBack(app)
@@ -486,7 +486,7 @@ final class InkunoWalkTests: XCTestCase {
     /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
     /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
-    private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 8) -> XCUIElement {
+    private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
         let row = named(app, text)
         func onScreen() -> Bool { row.exists && row.isHittable }
         var swipes = 0
@@ -498,6 +498,10 @@ final class InkunoWalkTests: XCTestCase {
         while !onScreen(), swipes < maxSwipes {
             app.swipeDown()
             swipes += 1
+        }
+        if !onScreen() {
+            // What the screen held instead, in the CI log: the xcresult is not always at hand.
+            print("WALK-MISSING row \(text):\n\(app.debugDescription)")
         }
         XCTAssertTrue(onScreen(), "row never on screen: \(text)")
         return row
@@ -529,7 +533,7 @@ final class InkunoWalkTests: XCTestCase {
 
     /// Swipes the editor down the note until the element's centre is on screen, clear of the navigation bar and the
     /// dock. A wide figure's centre can sit off the screen sideways, so only its height is checked.
-    private func scrollToHittable(_ element: XCUIElement, in editor: XCUIElement, app: XCUIApplication, maxSwipes: Int = 8) {
+    private func scrollToHittable(_ element: XCUIElement, in editor: XCUIElement, app: XCUIApplication, maxSwipes: Int = 12) {
         func onScreen() -> Bool {
             guard element.exists else { return false }
             let frame = element.frame
