@@ -487,8 +487,22 @@ final class InkunoWalkTests: XCTestCase {
     /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
     private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
-        let row = named(app, text)
-        func onScreen() -> Bool { row.exists && row.isHittable }
+        // A row's title is a static text, or a button whose label is its title: querying those two kinds alone keeps
+        // each snapshot small, where a query over every element of a long list can time out and abort the session.
+        let title = app.staticTexts[text].firstMatch
+        let button = app.buttons[text].firstMatch
+        var row = title
+        func onScreen() -> Bool {
+            if title.exists && title.isHittable {
+                row = title
+                return true
+            }
+            if button.exists && button.isHittable {
+                row = button
+                return true
+            }
+            return false
+        }
         var swipes = 0
         while !onScreen(), swipes < maxSwipes {
             app.swipeUp()
