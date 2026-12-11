@@ -1209,7 +1209,7 @@ impl Editor {
         let delimiters = laid.dollars.iter().all(|l| {
             let i = rows.partition_point(|r| r.start < l.start);
             rows.get(i)
-                .is_some_and(|r| r.start == l.start && r.kind == Kind::Para)
+                .is_some_and(|r| r.start == l.start && r.held() == Kind::Para)
         });
         if !delimiters {
             return None;
@@ -2450,12 +2450,7 @@ impl Editor {
                 // Its text is indented to the box's padding (14 px from its edge, the box is flush with the text column).
                 let alert = match own_tint.zip(md::callout(line)) {
                     Some((tint, label)) if !live && kind == Kind::Quote => {
-                        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-                        Some((
-                            tint,
-                            label.clone(),
-                            label.end - marker.saturating_sub(indent),
-                        ))
+                        Some((tint, label.clone(), label.end))
                     }
                     _ => None,
                 };
@@ -2756,7 +2751,8 @@ impl Editor {
                             // Off the caret the underline's whole source is hidden (its marker is all of it).
                             Kind::Setext if !live => marker,
                             // A quote's markers are elided with its inner prefix (see `elided`); an alert's label is cut.
-                            Kind::Quote => alert.as_ref().map_or(0, |a| a.2),
+                            // The label's end is a text byte: `shown` maps it past the markers and signs cut before it.
+                            Kind::Quote => alert.as_ref().map_or(0, |a| grid::shown(&subs, a.2)),
                             _ if item => prefix,
                             _ => 0,
                         };
