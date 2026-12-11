@@ -1121,9 +1121,15 @@ final class MarkdownEditorController: NSObject {
         // Restyling the table's lines sets their new offset, and the text view redraws the fragments that show it.
         let block = layouts.tableBlock(containing: start)
         style(Array(block))
-        // The restyle invalidates the table's layout: its formulas are placed again once that layout is current, so
-        // they stay in their rows and do not read the frames from before the scroll.
-        ensureLayout(lines: block)
+        // The restyle invalidates the table's layout and the estimated frames of the lines after it: every line down to
+        // the bottom of the screen is laid out again before the formulas are placed, so the formulas of this table and of
+        // the blocks below it stay in their rows and do not read frames from before the scroll.
+        var last = block.upperBound
+        if let bottom = textView.closestPosition(to: CGPoint(x: 0, y: textView.bounds.maxY)) {
+            let offset = textView.offset(from: textView.beginningOfDocument, to: bottom)
+            last = max(last, min(layouts.lineIndex(containing: offset), layouts.count - 1))
+        }
+        ensureLayout(lines: block.lowerBound...last)
         syncFigureViews()
         textView.setNeedsDisplay()
     }
