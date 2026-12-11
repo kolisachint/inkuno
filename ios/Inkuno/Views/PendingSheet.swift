@@ -73,7 +73,7 @@ struct PendingSheet: View {
                         .background(InkColor.segment, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     Button("Accept all") { resolveAll(accept: true) }
                         .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(InkColor.onAccent)
                         .background(InkColor.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .font(InkType.scaled(15))

@@ -265,12 +265,12 @@ fn keycaps_in_palette_and_empty_page(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
-    // The empty page: its cards (Search, New note), each a small box with its words.
-    for i in 0..2 {
-        let row = bounds_of(cx, leak(format!("empty-key-{i}")));
-        // Title, two lines of words and the shortcut on a line of its own, which never wraps (C22): 121 px.
-        // Before, the shortcut ran in the words and the card measured 96 px.
-        assert!((row.size.height - px(121.)).abs() <= px(4.), "{row:?}");
+    // Home (a tab of its own) has its actions (New note, Scratch, Search): 34 px buttons.
+    cx.dispatch_action(crate::actions::ShowHome);
+    cx.run_until_parked();
+    for id in ["home-new", "home-scratch", "home-search"] {
+        let row = bounds_of(cx, id);
+        assert!((row.size.height - px(34.)).abs() <= px(2.), "{row:?}");
     }
     cx.simulate_keystrokes("secondary-p");
     // The palette as it opens: the commands with their shortcuts. (Typing a query would leave only the

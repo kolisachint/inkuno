@@ -34,6 +34,8 @@ enum Route: Hashable {
     case image(URL)
     /// A note a link in another note opened: its line is scrolled to once it loads.
     case linked(URL, line: Int?)
+    /// The Tasks screen: the open tasks of the vault, filtered by a query.
+    case tasks
     case settings
     case trash
 }
@@ -126,6 +128,8 @@ struct RootView: View {
             ImageFileView(url: url, path: $path, notice: $notice)
         case .linked(let url, let line):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote)
+        case .tasks:
+            TasksView(path: $path)
         case .settings:
             SettingsView()
         case .trash:

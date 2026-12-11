@@ -49,6 +49,8 @@ actions!(
         CopyAll,
         ToggleHelp,
         OpenSettings,
+        ShowHome,
+        ShowTasks,
         ToggleAssistant,
         AssistantImprove,
         ToggleOutline,

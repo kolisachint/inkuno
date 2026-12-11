@@ -15,6 +15,7 @@ fn commands_are_found(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     // Inkuno's own chrome (the band, the foot, the tree header): Quiet, the default, has its own sidebar.
     pin_inkuno(&shell, cx);
     cx.run_until_parked();
@@ -112,6 +113,7 @@ fn block_handles(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let note = "# Titre\n\nUn\n\nDeux\n\n- a\n    - sous\n- b\n";
     let text = |cx: &mut gpui::VisualTestContext| {
@@ -270,6 +272,7 @@ fn command_aliases_follow_the_view(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     shell.update(cx, |s, cx| s.open_note(&root.join("Note.md"), cx));
     cx.run_until_parked();
@@ -375,6 +378,7 @@ fn formatting_journey(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.simulate_resize(size(px(900.), px(600.)));
     cx.run_until_parked();
     let text = |cx: &mut gpui::VisualTestContext| {
@@ -698,6 +702,7 @@ fn enter_and_boxes_follow_the_markdown(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.simulate_resize(size(px(900.), px(600.)));
     cx.run_until_parked();
     let text = |cx: &mut gpui::VisualTestContext| {

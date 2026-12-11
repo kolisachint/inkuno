@@ -5,8 +5,8 @@
 use std::ops::Range;
 
 use super::{
-    CODE, Kind, blocks, classify, classify_in, fence_of, flags, front_matter, maths, open_at,
-    picture,
+    CODE, Kind, blocks, body, classify, classify_in, fence_in, flags, front_matter, maths, open_at,
+    picture, quote_depth, quote_in, strip_quote,
 };
 
 /// What a figure is.
@@ -51,11 +51,17 @@ fn note_lines(text: &str) -> Vec<Line<'_>> {
     let mut at = 0;
     for line in text.split('\n') {
         let open = open_at(&code_blocks, at);
-        let (kind, marker) = if at < meta {
+        let (mut kind, marker) = if at < meta {
             (Kind::Meta, 0)
         } else {
             classify_in(line, open)
         };
+        // A quoted line holds the block its content is (a fence, a code line, a `$$` line…).
+        if kind == Kind::Quote
+            && let Some(quoted) = quote_in(line, open)
+        {
+            kind = quoted.inner;
+        }
         out.push(Line {
             start: at,
             text: line,
@@ -87,26 +93,33 @@ fn mermaid_in(text: &str, lines: &[Line]) -> Vec<Figure> {
         .filter_map(|block| {
             let first = line_of(lines, block.open);
             let opener = lines[first].text;
-            let (_, info) = fence_of(opener)?;
+            // A quoted opener (`> ```mermaid`) is a fence of its quote: its info string is read after the markers.
+            let (fence, info) = fence_in(opener)?;
             let word = info.split_whitespace().next().unwrap_or("");
             if !word.eq_ignore_ascii_case("mermaid") {
                 return None;
             }
-            let body = block.open + opener.len() + 1;
-            let source = if block.close > body {
-                &text[body..block.close - 1]
-            } else {
-                ""
-            };
+            let last = line_of(lines, block.close);
             Some(Figure {
                 kind: FigureKind::Mermaid,
-                source: source.to_string(),
+                source: block_source(&lines[first + 1..last], fence.quote),
                 first_line: first,
-                last_line: line_of(lines, block.close),
+                last_line: last,
                 range: block.open..block.end,
             })
         })
         .collect()
+}
+
+/// The source of a block from its lines between the fences: joined by line breaks. A block of a block
+/// quote (of depth `quote`) reads its lines after that many markers; a plain block keeps its lines as they are
+/// (a `>` there is source).
+fn block_source(lines: &[Line], quote: usize) -> String {
+    lines
+        .iter()
+        .map(|line| strip_quote(line.text, quote))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The figures of `text`, in text order: ```mermaid blocks, `$$` blocks, and inline formulas.
@@ -154,7 +167,8 @@ fn inline_maths(line: &Line) -> Vec<(Range<usize>, String)> {
 
 /// The `$$` blocks: from a `$$` line to the next one, and the `$$…$$` lines on their own.
 fn display_blocks(lines: &[Line]) -> Vec<Figure> {
-    let dollars = |line: &Line| !line.code && line.text.trim() == "$$";
+    // A `$$` line is one of its own or of a block quote (`> $$`): read after the markers.
+    let dollars = |line: &Line| !line.code && body(line.text).trim() == "$$";
     let mut found = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -168,10 +182,11 @@ fn display_blocks(lines: &[Line]) -> Vec<Figure> {
                 // No `$$` after it: neither this line nor a later one opens a block.
                 break;
             };
+            let quote = quote_depth(line.text);
             let source = lines[i + 1..end]
                 .iter()
                 .filter(|l| !l.code)
-                .map(|l| l.text)
+                .map(|l| strip_quote(l.text, quote))
                 .collect::<Vec<_>>()
                 .join("\n");
             found.push(Figure {
@@ -184,7 +199,7 @@ fn display_blocks(lines: &[Line]) -> Vec<Figure> {
             i = end + 1;
             continue;
         }
-        let trimmed = line.text.trim();
+        let trimmed = body(line.text).trim();
         if trimmed.starts_with("$$")
             && let [(range, source, true)] = maths(trimmed).as_slice()
             && *range == (0..trimmed.len())
@@ -385,6 +400,34 @@ mod tests {
             [(FigureKind::Mermaid, String::new(), 0, 1)]
         );
         assert!(figures("```mermaid\nA --> B\n").is_empty());
+    }
+
+    #[test]
+    fn quoted_mermaid_and_formulas_are_figures_of_their_quote() {
+        // A fence in a block quote: its source is read after the markers.
+        let text = "> ```mermaid\n> A --> B\n> ```\n\nafter";
+        let found = figures(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, FigureKind::Mermaid);
+        assert_eq!(found[0].source, "A --> B");
+        assert_eq!((found[0].first_line, found[0].last_line), (0, 2));
+        assert_eq!(
+            &text[found[0].range.clone()],
+            "> ```mermaid\n> A --> B\n> ```"
+        );
+        // A `$$` block in a quote.
+        let text = "> $$\n> \\frac{1}{2}\n> $$\n";
+        assert_eq!(
+            kinds(text),
+            [(FigureKind::MathDisplay, "\\frac{1}{2}".into(), 0, 2)]
+        );
+        // A `>` in a plain formula is source, not a quote marker.
+        assert_eq!(
+            kinds("$$\na > b\n$$\n"),
+            [(FigureKind::MathDisplay, "a > b".into(), 0, 2)]
+        );
+        // A quoted code block is code: none of its lines is a figure.
+        assert!(figures("> ```\n> $$\n> ```\n").is_empty());
     }
 
     #[test]

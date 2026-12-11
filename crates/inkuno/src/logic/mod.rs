@@ -24,6 +24,8 @@ pub use inkuno_logic::revision;
 pub use inkuno_logic::scratch;
 pub use inkuno_logic::session;
 pub use inkuno_logic::slash;
+pub use inkuno_logic::task_view;
+pub use inkuno_logic::tasks;
 pub use inkuno_logic::trash;
 pub use inkuno_logic::wiki;
 

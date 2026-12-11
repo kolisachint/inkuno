@@ -1029,10 +1029,10 @@ impl Shell {
                     .rounded(t.large())
                     .text_size(t.px(13.))
                     .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
-                    // The selection is a neutral pill, and the displayed file has no accent.
+                    // The selection is the accent tint: its icon and name take the accent and a medium weight.
                     .when(selected, |d| {
                         let at = self.nav.sel_at.clone();
-                        d.bg(t.pill).relative().child(
+                        d.bg(t.accent_soft).relative().child(
                             gpui::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {})
                                 .absolute()
                                 .size_full(),
@@ -1061,8 +1061,12 @@ impl Shell {
                                 .iter()
                                 .find(|(file, _)| file[2..file.len() - 4] == *name)
                         });
-                        // The icons are the text's ink at 85 %; the accent is for a user's star only.
-                        let ink = t.text.opacity(0.85);
+                        // The icons are the text's ink at 85 %, the accent on the selected row and for a user's star.
+                        let ink = if selected {
+                            t.accent
+                        } else {
+                            t.text.opacity(0.85)
+                        };
                         let (file, tint) = match given {
                             Some((file, _)) => {
                                 (*file, if *file == "i-star.svg" { t.accent } else { ink })
@@ -1103,6 +1107,7 @@ impl Shell {
                             } else {
                                 t.text.opacity(0.85)
                             })
+                            .when(selected, |d| d.font_weight(gpui::FontWeight::MEDIUM))
                             .when(quiet && !current, |d| d.text_color(t.soft))
                             .child(div().when(wide, |d| d.min_w_0().truncate()).child(if wide {
                                 stem.to_string()
@@ -1465,6 +1470,30 @@ impl Shell {
                         ),
                 ),
             );
+        // Home and Tasks lead the list: the Tasks row counts the open tasks of the vault.
+        let open = self.open_task_count();
+        let home = nav_row(
+            "nav-home",
+            "note.svg",
+            tr("Home", "Accueil").to_string(),
+            String::new(),
+            self.pane().home.is_some(),
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_home(window, cx)));
+        let tasks = nav_row(
+            "nav-tasks",
+            "list-task.svg",
+            tr("Tasks", "Tâches").to_string(),
+            if open > 0 {
+                open.to_string()
+            } else {
+                String::new()
+            },
+            self.pane().tasks.is_some(),
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_tasks(None, window, cx)));
         div()
             .flex_none()
             .w_full()
@@ -1472,6 +1501,8 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(t.px(2.))
+            .child(home)
+            .child(tasks)
             .child(search)
             .child(today)
             .child(notes)

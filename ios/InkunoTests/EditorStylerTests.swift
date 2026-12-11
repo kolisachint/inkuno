@@ -11,7 +11,7 @@ final class EditorStylerTests: XCTestCase {
     private func styled(_ text: String, caretLine: Int?, showMarkers: Bool = true) -> NSMutableAttributedString {
         let storage = NSMutableAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 16)])
         let layouts = provider.documentLayout(text)
-        let styler = MarkdownStyler(provider: provider, textSize: 15, showMarkersOnCaretLine: showMarkers, traits: light)
+        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: showMarkers, traits: light)
         styler.style(storage, layouts: layouts, lines: Array(layouts.indices), caretLine: caretLine)
         return storage
     }
@@ -46,11 +46,15 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertTrue(isHidden(storage, 0), "# should be hidden")
         XCTAssertTrue(isHidden(storage, 1), "the space after # should be hidden")
-        XCTAssertEqual(font(storage, 2).pointSize, 26, accuracy: 0.01)
+        XCTAssertEqual(font(storage, 2).pointSize, 32, accuracy: 0.01)
+        // InkFont.serif falls back to the system serif when the bundled face fails to load, so the family alone would pass
+        // either way: the bundled face must load too.
+        XCTAssertNotNil(UIFont(name: "SourceSerif4-Semibold", size: 12), "the bundled serif face is registered")
+        XCTAssertEqual(font(storage, 2).familyName, InkFont.serif(size: 32).familyName, "H1 is the serif face")
         let stars = location(of: "**", in: text)
         XCTAssertTrue(isHidden(storage, stars))
         XCTAssertTrue(isHidden(storage, stars + 1))
-        XCTAssertEqual(font(storage, location(of: "bold", in: text)).pointSize, 15, accuracy: 0.01)
+        XCTAssertEqual(font(storage, location(of: "bold", in: text)).pointSize, 16, accuracy: 0.01)
     }
 
     // MARK: The desktop's tokens (docs/design/typography.md §1)
@@ -65,15 +69,15 @@ final class EditorStylerTests: XCTestCase {
         let body = paragraphStyle(storage, location(of: "two", in: text))
 
         XCTAssertEqual(body.lineHeightMultiple, 0)
-        XCTAssertEqual(body.minimumLineHeight, 23, accuracy: 0.01, "body 23 on 15")
-        XCTAssertEqual(body.maximumLineHeight, 23, accuracy: 0.01)
+        XCTAssertEqual(body.minimumLineHeight, 27, accuracy: 0.01, "body 27 on 16")
+        XCTAssertEqual(body.maximumLineHeight, 27, accuracy: 0.01)
     }
 
     func testHeadingLinesAreTheirSizeTimesTheirLeading() {
         let storage = styled("# Title\n\nbody", caretLine: 2)
 
-        XCTAssertEqual(paragraphStyle(storage, 2).minimumLineHeight, 26 * 1.25, accuracy: 0.01, "H1 26 at 1.25")
-        XCTAssertEqual(paragraphStyle(storage, 2).maximumLineHeight, 26 * 1.25, accuracy: 0.01)
+        XCTAssertEqual(paragraphStyle(storage, 2).minimumLineHeight, 32 * 1.2, accuracy: 0.01, "H1 32 at 1.2")
+        XCTAssertEqual(paragraphStyle(storage, 2).maximumLineHeight, 32 * 1.2, accuracy: 0.01)
     }
 
     func testTheBlockGapComesAboveABodyBlock() {
@@ -99,7 +103,7 @@ final class EditorStylerTests: XCTestCase {
         let text = "one\n\ntwo"
         let storage = styled(text, caretLine: 1)
 
-        XCTAssertEqual(paragraphStyle(storage, 4).minimumLineHeight, 23, accuracy: 0.01)
+        XCTAssertEqual(paragraphStyle(storage, 4).minimumLineHeight, 27, accuracy: 0.01)
         XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 9, accuracy: 0.01)
     }
 
@@ -107,7 +111,7 @@ final class EditorStylerTests: XCTestCase {
         let text = "one\n\n## two"
         let storage = styled(text, caretLine: 0)
 
-        // H2's room is 22 on 15, less the 9 of the blank line before it.
+        // H2's room is 22 on 16, less the 9 of the blank line before it.
         XCTAssertEqual(paragraphStyle(storage, location(of: "two", in: text)).paragraphSpacingBefore, 13, accuracy: 0.01)
     }
 
@@ -188,14 +192,23 @@ final class EditorStylerTests: XCTestCase {
     }
 
     func testTableColumnsArePaddedToTheirWidestCell() {
-        // The first column is 4 wide ("ab"), so the narrower "1" below gets the padding: a kern on the pipe after it.
+        // The first column's widest cell is " ab ", so the narrower " 1 " below takes the difference in its pipe's kern:
+        // each cell with its pipe reaches the same column edge.
         let text = "| ab | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: nil)
         let widest = (text as NSString).range(of: "| b").location
         let narrow = (text as NSString).range(of: "| two").location
+        let widestKern = storage.attribute(.kern, at: widest, effectiveRange: nil) as? CGFloat ?? 0
+        let narrowKern = storage.attribute(.kern, at: narrow, effectiveRange: nil) as? CGFloat ?? 0
+        let face = font(storage, location(of: "ab", in: text))
+        // Each cell as drawn, in its own row's face (the header is semibold): the leading space after the outer pipe
+        // is hidden, so a cell is its text and the space before its pipe.
+        let widestCell = storage.attributedSubstring(from: NSRange(location: location(of: "ab", in: text), length: 3)).size().width
+        let narrowCell = storage.attributedSubstring(from: NSRange(location: location(of: "1", in: text), length: 2)).size().width
 
-        XCTAssertNil(storage.attribute(.kern, at: widest, effectiveRange: nil) as? CGFloat)
-        XCTAssertGreaterThan(storage.attribute(.kern, at: narrow, effectiveRange: nil) as? CGFloat ?? 0, 0)
+        XCTAssertGreaterThan(narrowKern, widestKern)
+        XCTAssertEqual(widestCell + widestKern, narrowCell + narrowKern, accuracy: 0.01)
+        XCTAssertFalse(face.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), "the table is set in the text face")
     }
 
     func testTheCaretOnATableShowsItsRawMarkdown() {
@@ -245,11 +258,65 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertFalse(isHidden(storage, location(of: "b", in: text)))
     }
 
+    func testTheCollapsedDelimiterRowTakesNoHeight() {
+        let text = "| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: nil)
+        let delimiter = paragraphStyle(storage, location(of: "| -", in: text))
+
+        XCTAssertEqual(delimiter.minimumLineHeight, MarkdownStyler.collapsedLineHeight)
+        XCTAssertEqual(delimiter.maximumLineHeight, MarkdownStyler.collapsedLineHeight)
+        XCTAssertEqual(delimiter.paragraphSpacing, 0)
+        XCTAssertEqual(delimiter.paragraphSpacingBefore, 0)
+    }
+
+    func testTableRowsArePaddedAboveAndBelow() {
+        let text = "| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: nil)
+        // The table line at the reference size 16 holds each row's text, which sits centred in it; the padding above and
+        // below each row is paragraph spacing, so the text is not pushed to one edge of a taller line.
+        let line = InkType.tableLine * 16 / InkType.bodyPoints
+        let header = paragraphStyle(storage, location(of: "a", in: text))
+        let body = paragraphStyle(storage, location(of: "1", in: text))
+
+        XCTAssertEqual(header.minimumLineHeight, line, accuracy: 0.01)
+        XCTAssertEqual(body.minimumLineHeight, header.minimumLineHeight, accuracy: 0.01)
+        XCTAssertEqual(body.maximumLineHeight, body.minimumLineHeight, accuracy: 0.01)
+        XCTAssertEqual(header.paragraphSpacingBefore, MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(header.paragraphSpacing, MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(body.paragraphSpacingBefore, MarkdownStyler.tableRowPadding, accuracy: 0.01)
+    }
+
+    func testAPlainQuoteLineCarriesItsBarAndIndentsItsText() {
+        let text = "> quoted\n\nafter"
+        let storage = styled(text, caretLine: nil)
+        let at = location(of: "quoted", in: text)
+
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: at, effectiveRange: nil))
+        XCTAssertNil(storage.attribute(.inkQuote, at: location(of: "after", in: text), effectiveRange: nil))
+        XCTAssertEqual(paragraphStyle(storage, at).firstLineHeadIndent, MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(paragraphStyle(storage, at).headIndent, MarkdownLayoutFragment.quotePadding)
+    }
+
     func testTableHasNoRowMarkWhileTheCaretIsOnIt() {
         let text = "| a | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: 1)
 
         XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
+    }
+
+    func testEveryRowOfALiveTableHasTheSameSpacingAbove() {
+        // The caret on the table shows its raw rows, with no grid: no row takes the grid's padding, so all of them
+        // keep the same space above (none, within a block).
+        let text = "para\n\n| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: 3)
+        let spacings = ["| a", "| -", "| 1"].map {
+            paragraphStyle(storage, location(of: $0, in: text)).paragraphSpacingBefore
+        }
+
+        XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
+        XCTAssertEqual(spacings[0], spacings[1], accuracy: 0.01)
+        XCTAssertEqual(spacings[1], spacings[2], accuracy: 0.01)
+        XCTAssertEqual(spacings[0], 0, accuracy: 0.01)
     }
 
     func testTableFirstCellStartsAtTheMargin() {
@@ -288,7 +355,7 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertTrue(isHidden(storage, 0))
         XCTAssertTrue(isHidden(storage, location(of: "```\nafter", in: text)), "the closing fence is hidden too")
-        XCTAssertEqual(font(storage, location(of: "code", in: text)).pointSize, 13, accuracy: 0.01)
+        XCTAssertEqual(font(storage, location(of: "code", in: text)).pointSize, 14, accuracy: 0.01)
     }
 
     func testFenceLinesShowWhileTheCaretIsAnywhereInTheBlock() {
@@ -361,8 +428,8 @@ final class EditorStylerTests: XCTestCase {
         let live = styled(text, caretLine: 1)
         XCTAssertEqual(mark(live, 0)?.holdsCopyButton, true)
         XCTAssertEqual(mark(live, code)?.holdsCopyButton, false)
-        // The code line at the test's text size (15, the body size): a shown fence line is code text.
-        XCTAssertEqual(lineHeight(live, 0), InkType.codeLine * 15 / InkType.bodyPoints, "a shown fence takes the code line height")
+        // The code line at the test's text size (16, the reference body): a shown fence line is code text.
+        XCTAssertEqual(lineHeight(live, 0), InkType.codeLine * 16 / InkType.bodyPoints, "a shown fence takes the code line height")
 
         let empty = styled("```\n```\nafter", caretLine: 2)
         XCTAssertEqual(mark(empty, 0)?.holdsCopyButton, true)
@@ -404,7 +471,7 @@ final class EditorStylerTests: XCTestCase {
         let stars = location(of: "**x", in: text)
         XCTAssertFalse(isHidden(storage, stars), "the stars of a code line are code, not markers")
         XCTAssertFalse(isHidden(storage, location(of: "`y", in: text)), "backticks in code stay")
-        XCTAssertEqual(font(storage, stars).pointSize, 13, accuracy: 0.01, "code lines keep the code size")
+        XCTAssertEqual(font(storage, stars).pointSize, 14, accuracy: 0.01, "code lines keep the code size")
         XCTAssertNil(storage.attribute(.strikethroughStyle, at: stars, effectiveRange: nil))
     }
 
@@ -444,5 +511,75 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertEqual(color(storage, location(of: "2026-11-24", in: text)), resolved(InkColor.accent))
         XCTAssertNotEqual(color(storage, location(of: "nonsense", in: text)), resolved(InkColor.accent))
+    }
+
+    // MARK: Blocks in a quote: their content kind, offset by the markers
+
+    func testTheLayoutGivesEachQuotedLineTheKindOfItsContent() {
+        let layouts = provider.documentLayout("> ```rust\n> let x = 1;\n> ```\n> | a |\n> plain")
+        XCTAssertEqual(layouts.map(\.content), [.fence, .code, .fence, .table, .quote])
+        XCTAssertEqual(layouts.map(\.kind), [.quote, .quote, .quote, .quote, .quote], "the bar reads the quote")
+        XCTAssertEqual(layouts[1].codeLang, "rust")
+        XCTAssertEqual(layouts.map(\.quotePrefixUTF16), [2, 2, 2, 2, 2])
+    }
+
+    func testAQuotedFenceIsAStyledCodeBlockInItsQuote() {
+        let text = "> ```rust\n> let x = 1;\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 4)
+        let code = location(of: "let", in: text)
+
+        // The markers and the fences are hidden off the caret, as a top-level fence's are.
+        XCTAssertTrue(isHidden(storage, 0), "the quote marker")
+        XCTAssertTrue(isHidden(storage, location(of: "```rust", in: text)), "the opening fence")
+        XCTAssertTrue(isHidden(storage, location(of: "```\n\nafter", in: text)), "the closing fence")
+        XCTAssertEqual(font(storage, code).pointSize, 14, accuracy: 0.01, "code keeps the code size")
+        // The fill starts past the quote's bar, and the text past the fill's edge.
+        let mark = storage.attribute(.inkCodeBlock, at: code, effectiveRange: nil) as? CodeBlockMark
+        XCTAssertEqual(mark?.inset, MarkdownLayoutFragment.quotePadding)
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: code, effectiveRange: nil), "the quote's bar stays")
+        XCTAssertEqual(paragraphStyle(storage, code).firstLineHeadIndent,
+                       MarkdownLayoutFragment.quotePadding + MarkdownLayoutFragment.codePadding)
+        XCTAssertEqual(paragraphStyle(storage, code).headIndent, paragraphStyle(storage, code).firstLineHeadIndent)
+    }
+
+    func testAQuotedCodeLineIsColouredAfterItsMarkers() {
+        let text = "> ```rust\n> let s = \"a\";\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 4)
+
+        XCTAssertEqual(color(storage, location(of: "let", in: text)), resolved(InkColor.syntaxKeyword))
+        XCTAssertEqual(color(storage, location(of: "\"a\"", in: text)), resolved(InkColor.syntaxString))
+    }
+
+    func testAQuotedTableIsAGridInItsQuote() {
+        let text = "> | a | b |\n> | - | - |\n> | 1 | two |\n\nafter"
+        let storage = styled(text, caretLine: 4)
+        let a = location(of: "a", in: text)
+
+        XCTAssertTrue(isHidden(storage, 0), "the quote marker")
+        XCTAssertTrue(isHidden(storage, (text as NSString).range(of: "| - |").location), "the delimiter row collapses")
+        XCTAssertFalse(isHidden(storage, a))
+        let mark = storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil) as? TableRowMark
+        XCTAssertEqual(mark?.inset, MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(paragraphStyle(storage, a).firstLineHeadIndent,
+                       MarkdownLayoutFragment.quotePadding + MarkdownStyler.tablePadding)
+        XCTAssertNotNil(storage.attribute(.inkQuote, at: a, effectiveRange: nil))
+    }
+
+    func testACodeBlockInAnAlertIsInsetPastTheCallout() {
+        let text = "> [!NOTE]\n> ```\n> x\n> ```\n\nafter"
+        let storage = styled(text, caretLine: 5)
+        let code = location(of: "x", in: text)
+
+        let mark = storage.attribute(.inkCodeBlock, at: code, effectiveRange: nil) as? CodeBlockMark
+        XCTAssertEqual(mark?.inset, CalloutMark.padding)
+        XCTAssertNotNil(storage.attribute(.inkCallout, at: code, effectiveRange: nil), "the alert's box stays")
+        XCTAssertEqual(paragraphStyle(storage, code).firstLineHeadIndent,
+                       CalloutMark.padding + MarkdownLayoutFragment.codePadding)
+    }
+
+    func testAFigureInAQuoteIsInsetPastItsQuote() {
+        let layouts = provider.documentLayout("> $$\n> x\n> $$\n\nafter")
+        XCTAssertEqual(MarkdownStyler.quoteInset(of: layouts[0]), MarkdownLayoutFragment.quotePadding)
+        XCTAssertEqual(MarkdownStyler.quoteInset(of: layouts[4]), 0)
     }
 }

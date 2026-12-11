@@ -36,33 +36,37 @@ final class InkunoWalkTests: XCTestCase {
         let vault = try makeVaultCopy()
         let app = launchApp(arguments: ["-InkunoVaultPath", vault.path], theme: .light)
 
-        // 01 Home: the stack root, with the write card, the four tiles and the search and settings buttons.
-        expect(app.navigationBars["Inkuno"], "home title")
-        expect(app.buttons["home.write"], "home write card")
-        for tile in ["today", "newNote", "search", "notes"] {
-            expect(app.buttons["home.tile.\(tile)"], "home tile \(tile)")
-        }
-        expect(app.buttons["Search"], "home search button")
+        // 01 Home: the Today screen, with the daily note card, the due tasks, the dock, and the tasks and settings buttons.
+        expect(app.navigationBars["Today"], "home title")
+        expect(app.buttons["home.today"], "home daily note card")
+        expect(app.buttons["home.dock.search"], "home dock search")
+        expect(app.buttons["home.dock.newNote"], "home dock new note")
         expect(app.buttons["Settings"], "home settings button")
         shot("01-home")
 
+        // 01b Tasks: the checklist button opens the Tasks screen with the default filter.
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title")
+        expect(app.textFields["tasks.filter"], "tasks filter field")
+        goBack(app)
+
         // 02 Tree: the root of the vault, with folders then notes.
-        app.buttons["home.tile.notes"].tap()
+        allNotesChip(app).tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
-        expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
+        // The fixture notes push the Inbox row below the fold, and the lazy list has not built it yet: scroll to it first.
+        scrollToRow(app, "Inbox")
         shot("02-tree")
 
-        // 03 A folder: pushed from the root, with its notes.
-        app.staticTexts["Ideas"].tap()
+        // 03 A folder: pushed from the root, with its notes. The tree was scrolled down to Inbox: back up to Ideas.
+        scrollToRow(app, "Ideas").tap()
         expect(app.navigationBars["Ideas"], "folder title")
         expect(app.staticTexts["Garden"], "folder shows Garden")
         shot("03-folder")
         goBack(app)
 
         // 04 Note: the live editor with the seeded text, and the pending pill (one change from Ana).
-        app.staticTexts["Inbox"].tap()
-        let editor = expect(app.textViews["editor.text"], "note editor")
+        let editor = openNote(app, "Inbox", "note editor")
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 pending change'")).firstMatch
         expect(pill, "pending pill for the one change")
         shot("04-note")
@@ -116,8 +120,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 12 Project Plan: the outline of a note with a table and a code fence; tapping a heading scrolls.
         goBack(app)
-        scrollToRow(app, "Project Plan").tap()
-        expect(app.textViews["editor.text"], "Project Plan editor")
+        openNote(app, "Project Plan", "Project Plan editor")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
         expect(named(app, "Snippet"), "outline lists Snippet")
@@ -128,8 +131,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 13b Chart: a note with an embedded picture (fitted, captioned) and a remote caption.
         goBack(app)
-        app.staticTexts["Chart"].tap()
-        expect(app.textViews["editor.text"], "Chart editor")
+        openNote(app, "Chart", "Chart editor")
         expect(app.images["Image: A chart"], "embedded picture")
         expect(app.images["Image: Upstream"], "remote caption")
         shot("13b-note-chart")
@@ -143,16 +145,14 @@ final class InkunoWalkTests: XCTestCase {
 
         // 13d Math: display math and fenced code. No tap in the editor, so the caret stays on the heading and
         // the formula lines render.
-        scrollToRow(app, "Math").tap()
-        expect(app.textViews["editor.text"], "Math editor")
+        openNote(app, "Math", "Math editor")
         shot("13d-note-math")
         goBack(app)
 
         // 13e Stress: every block of a long stress-test note (headings, lists, callout, code, table, footnotes,
         // picture, Mermaid, LaTeX), shot from its top down. No tap in the editor, so the caret stays at the top
         // and the blocks render. Each swipe moves the editor about one screen; the last shot is near the end.
-        scrollToRow(app, "Stress").tap()
-        let stressEditor = expect(app.textViews["editor.text"], "Stress editor")
+        let stressEditor = openNote(app, "Stress", "Stress editor")
         shot("13e-stress-1")
         for page in 2...7 {
             stressEditor.swipeUp()
@@ -162,8 +162,8 @@ final class InkunoWalkTests: XCTestCase {
 
         // 14 Palette: search a name from home.
         goBack(app)
-        expect(app.buttons["home.write"], "back on home")
-        app.buttons["home.tile.search"].tap()
+        expect(app.buttons["home.today"], "back on home")
+        app.buttons["home.dock.search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
@@ -191,7 +191,7 @@ final class InkunoWalkTests: XCTestCase {
         app.launchArguments = ["-InkunoVaultPath", vault.path]
         app.launch()
         appearance = .dark
-        expect(app.buttons["home.write"], "home after the relaunch in Dark")
+        expect(app.buttons["home.today"], "home after the relaunch in Dark")
         app.buttons["Settings"].tap()
         expect(app.navigationBars["Settings"], "settings title")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Dark"].isSelected, "Dark is the saved theme")
@@ -211,13 +211,13 @@ final class InkunoWalkTests: XCTestCase {
         // 19 Back to home in Dark.
         goBack(app)
         goBack(app)
-        expect(app.buttons["home.write"], "home again")
+        expect(app.buttons["home.today"], "home again")
         shot("19-home")
 
         // 20 Blank note: leaving a blank new note drops it, and the Notes tile count follows.
-        let notesTile = app.buttons["home.tile.notes"]
+        let notesTile = allNotesChip(app)
         let notesLabel = notesTile.label
-        app.buttons["home.tile.newNote"].tap()
+        app.buttons["home.dock.newNote"].tap()
         expect(app.textViews["editor.text"], "new note editor")
         // The note must finish loading, or leaving drops nothing and the count sticks.
         let panel = app.buttons["Panel"]
@@ -229,11 +229,106 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         // The pop, the leave's discard and the recount all land after the tap: poll for the count.
         let settled = Date().addingTimeInterval(10)
-        while app.buttons["home.tile.notes"].label != notesLabel, Date() < settled {
+        while allNotesChip(app).label != notesLabel, Date() < settled {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertEqual(app.buttons["home.tile.notes"].label, notesLabel, "the dropped blank note leaves the count")
+        XCTAssertEqual(allNotesChip(app).label, notesLabel, "the dropped blank note leaves the count")
         shot("20-home")
+    }
+
+    /// The redesign's screens in Light, on a fresh vault: Home, Tasks, and the complex notes (nested blocks,
+    /// tables, formulas) and typography, shot page by page. Each note is opened from the tree and left with Back.
+    func testWalkRedesignLight() throws {
+        appearance = .light
+        let app = try launch(theme: .light)
+
+        // 30 Home: the Today and overdue list shows the overdue tasks of the Errands note.
+        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section")
+        expect(labelContaining(app, "Renew the passport"), "home lists the overdue passport task")
+        shot("30-home")
+
+        // 30b Home scrolled: the Folders chips and the Recent notes sit below the due list.
+        scrollToRow(app, "FOLDERS")
+        expect(app.staticTexts["RECENT"], "home Recent section")
+        shot("30b-home-scrolled")
+
+        // 31 Tasks: the checklist button opens the default filter, "today | overdue".
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title")
+        let filter = expect(app.textFields["tasks.filter"], "tasks filter field")
+        expect(labelContaining(app, "Renew the passport"), "tasks lists the overdue passport task")
+        shot("31-tasks")
+
+        // 31b Tasks with p1: the filter keeps the p1 tasks and drops the p2 one.
+        app.buttons["Clear filter"].tap()
+        filter.tap()
+        filter.typeText("p1")
+        expect(labelContaining(app, "Renew the passport"), "p1 keeps the p1 task")
+        XCTAssertTrue(labelContaining(app, "Pay the car insurance").waitForNonExistence(timeout: 5),
+                      "p1 drops the p2 task")
+        shot("31b-tasks-p1")
+
+        // 31c Filter syntax: the info button opens the help sheet, which closes with Done.
+        app.buttons["Filter syntax"].tap()
+        expect(app.navigationBars["Filter syntax"], "filter syntax sheet")
+        shot("31c-tasks-help")
+        app.buttons["Done"].tap()
+        goBack(app)
+        expect(app.buttons["home.tasks"], "back on home from tasks")
+
+        // 32 Nested blocks: quotes, alerts, lists and table cells, shot from the top down.
+        allNotesChip(app).tap()
+        let nested = openNote(app, "Nested")
+        shot("32-nested-1")
+        for page in 2...5 {
+            nested.swipeUp()
+            shot("32-nested-\(page)")
+        }
+        goBack(app)
+
+        // 33 Tables: the wide table is the first block under the title, so its rows sit near the top of the note.
+        let tables = openNote(app, "Tables")
+        shot("33-tables-1")
+        // The wide table scrolls sideways inside the editor: a leftward drag over its second row scrolls its cells.
+        let rowDy: CGFloat = 0.2
+        tables.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: rowDy))
+            .press(forDuration: 0.05, thenDragTo: tables.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: rowDy)))
+        shot("33b-tables-scrolled")
+        goBack(app)
+
+        // 34 Formulas: inline and display formulas, a wide one, a fraction-heavy one and an invalid one.
+        let formulas = openNote(app, "Formulas")
+        shot("34-formulas-1")
+
+        // 34b Inline editing: a tap on the inline formula puts the caret on its line, so its source shows and the
+        // preview sits below. The tap is not asserted: the editor's value keeps the source either way.
+        let inline = formulaImage(app, "E = mc^2")
+        expect(inline, "inline formula E = mc^2")
+        inline.tap()
+        shot("34b-formula-editing")
+
+        // 34c Display editing: the fraction-heavy formula, tapped, takes the caret and shows its source.
+        let fraction = formulaImage(app, "bdeh-bdfg")
+        scrollToHittable(fraction, in: formulas, app: app)
+        fraction.tap()
+        shot("34c-display-editing")
+
+        // 34d Wide formula: the 20-term sum scrolls sideways inside its figure.
+        let wide = formulaImage(app, "a_{20}")
+        scrollToHittable(wide, in: formulas, app: app)
+        swipeLeftVisible(wide, in: app)
+        shot("34d-wide-formula-scrolled")
+        goBack(app)
+
+        // 35 Typography: a title, H2, H3, body, a quote and a list.
+        openNote(app, "Typography")
+        shot("35-note-typography")
+        goBack(app)
+    }
+
+    /// The "All notes" chip of Home's folders, with its count in its label ("All notes 3").
+    private func allNotesChip(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch
     }
 
     /// The main screens in Dark, from the start (the app's theme setting, not the system's).
@@ -241,26 +336,24 @@ final class InkunoWalkTests: XCTestCase {
         appearance = .dark
         let app = try launch(theme: .dark)
 
-        expect(app.buttons["home.write"], "home write card")
+        expect(app.buttons["home.today"], "home write card")
         shot("01-home")
 
-        app.buttons["home.tile.notes"].tap()
-        expect(app.staticTexts["Inbox"], "tree shows the Inbox note")
+        allNotesChip(app).tap()
+        // The Inbox row sits below the fold with the fixture notes: scroll the tree to it.
+        scrollToRow(app, "Inbox")
         shot("02-tree")
 
-        app.staticTexts["Inbox"].tap()
-        expect(app.textViews["editor.text"], "note editor")
+        openNote(app, "Inbox", "note editor")
         shot("03-note")
         goBack(app)
 
         // The stress-test note, first screen only, in Dark.
-        scrollToRow(app, "Stress").tap()
-        expect(app.textViews["editor.text"], "Stress editor")
+        openNote(app, "Stress", "Stress editor")
         shot("dark-stress-1")
         goBack(app)
 
-        scrollToRow(app, "Project Plan").tap()
-        expect(app.textViews["editor.text"], "Project Plan editor")
+        openNote(app, "Project Plan", "Project Plan editor")
         shot("04-note-project")
         app.buttons["Panel"].tap()
         expect(named(app, "Schedule"), "outline lists Schedule")
@@ -269,7 +362,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         goBack(app)
 
-        app.buttons["home.tile.search"].tap()
+        app.buttons["home.dock.search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
@@ -286,6 +379,35 @@ final class InkunoWalkTests: XCTestCase {
         scrollToRow(app, "Trash").tap()
         expect(app.staticTexts["Old draft"], "trash lists Old draft")
         shot("08-trash")
+
+        // The redesign's screens in Dark, from Trash back to Home: the same shots as the light walk's, for the
+        // Home, Tasks and complex-note screens.
+        goBack(app)
+        goBack(app)
+        expect(app.buttons["home.today"], "home for the dark redesign shots")
+        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section in Dark")
+        shot("30-home")
+
+        app.buttons["home.tasks"].tap()
+        expect(app.navigationBars["Tasks"], "tasks title in Dark")
+        shot("31-tasks")
+        goBack(app)
+
+        allNotesChip(app).tap()
+        openNote(app, "Nested")
+        shot("32-nested-1")
+        goBack(app)
+
+        openNote(app, "Tables")
+        shot("33-tables-1")
+        goBack(app)
+
+        openNote(app, "Formulas")
+        shot("34-formulas-1")
+        goBack(app)
+
+        openNote(app, "Typography")
+        shot("35-note-typography")
     }
 
     // MARK: Helpers
@@ -351,14 +473,40 @@ final class InkunoWalkTests: XCTestCase {
         return false
     }
 
+    /// Opens the note on the tree row `text` and waits for its editor. A tap that lands while the list still settles
+    /// after a swipe can be lost: when the editor has not shown after a few seconds, the row is found and tapped once more.
+    @discardableResult
+    private func openNote(_ app: XCUIApplication, _ text: String, _ what: String) -> XCUIElement {
+        let editor = app.textViews["editor.text"]
+        scrollToRow(app, text).tap()
+        if !editor.waitForExistence(timeout: 4) {
+            scrollToRow(app, text).tap()
+        }
+        return expect(editor, what)
+    }
+
     /// Scrolls the list (the note tree or Settings) until the row, or section header, with this label is on
     /// screen and hittable, and returns it. New rows push the later ones below the fold, and the lazily built
     /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
     /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
-    private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 8) -> XCUIElement {
-        let row = named(app, text)
-        func onScreen() -> Bool { row.exists && row.isHittable }
+    private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
+        // A row's title is a static text, or a button whose label is its title: querying those two kinds alone keeps
+        // each snapshot small, where a query over every element of a long list can time out and abort the session.
+        let title = app.staticTexts[text].firstMatch
+        let button = app.buttons[text].firstMatch
+        var row = title
+        func onScreen() -> Bool {
+            if title.exists && title.isHittable {
+                row = title
+                return true
+            }
+            if button.exists && button.isHittable {
+                row = button
+                return true
+            }
+            return false
+        }
         var swipes = 0
         while !onScreen(), swipes < maxSwipes {
             app.swipeUp()
@@ -369,6 +517,10 @@ final class InkunoWalkTests: XCTestCase {
             app.swipeDown()
             swipes += 1
         }
+        if !onScreen() {
+            // What the screen held instead, in the CI log: the xcresult is not always at hand.
+            print("WALK-MISSING row \(text):\n\(app.debugDescription)")
+        }
         XCTAssertTrue(onScreen(), "row never on screen: \(text)")
         return row
     }
@@ -378,6 +530,48 @@ final class InkunoWalkTests: XCTestCase {
         let back = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(back.waitForExistence(timeout: 5), "back button")
         back.tap()
+    }
+
+    /// Opens a note from the tree, scrolling to its row, and returns its editor once the editor shows.
+    @discardableResult
+    private func openNote(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        openNote(app, name, "\(name) editor")
+    }
+
+    /// Any element whose label contains this text: a task row is a button whose label is its title, date and tags.
+    private func labelContaining(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The picture of a formula in the editor: a figure's image is labelled with its LaTeX source.
+    private func formulaImage(_ app: XCUIApplication, _ source: String) -> XCUIElement {
+        app.images.matching(NSPredicate(format: "label CONTAINS %@", source)).firstMatch
+    }
+
+    /// Swipes the editor down the note until the element's centre is on screen, clear of the navigation bar and the
+    /// dock. A wide figure's centre can sit off the screen sideways, so only its height is checked.
+    private func scrollToHittable(_ element: XCUIElement, in editor: XCUIElement, app: XCUIApplication, maxSwipes: Int = 12) {
+        func onScreen() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return frame.midY > app.frame.minY + 120 && frame.midY < app.frame.maxY - 120
+        }
+        var swipes = 0
+        while !onScreen(), swipes < maxSwipes {
+            editor.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(onScreen(), "never on screen: \(element.label)")
+    }
+
+    /// Drags left across the visible part of an element that scrolls sideways (a wide formula), so its content moves.
+    private func swipeLeftVisible(_ element: XCUIElement, in app: XCUIApplication) {
+        let visible = element.frame.intersection(app.frame)
+        let start = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: visible.maxX - 24, dy: visible.midY))
+        let end = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: visible.minX + 24, dy: visible.midY))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     /// Attaches the whole screen. `name` is "NN-screen"; the appearance is added, so the name ends in -light or -dark.

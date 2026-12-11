@@ -23,6 +23,7 @@ pub struct Palette {
     pub pressed_alpha: f64,
     pub pill_alpha: f64,
     pub accent: u32,
+    pub on_accent: u32,
     pub selection: u32,
     pub selection_alpha: f64,
     pub link: u32,
@@ -84,6 +85,7 @@ impl From<&logic::Palette> for Palette {
             pressed_alpha: p.pressed_alpha,
             pill_alpha: p.pill_alpha,
             accent: p.accent,
+            on_accent: p.on_accent,
             selection: p.selection,
             selection_alpha: p.selection_alpha,
             link: p.link,
@@ -145,7 +147,7 @@ mod tests {
     fn dark_and_light_differ_and_follow_the_logic_palette() {
         let dark = quiet_palette(true);
         let light = quiet_palette(false);
-        assert_eq!(dark.sheet, 0x1c1c1e);
+        assert_eq!(dark.sheet, 0x1b1f1d);
         assert_eq!(light.sheet, 0xffffff);
         assert_ne!(dark, light);
         assert_eq!(dark, Palette::from(&logic::DARK));

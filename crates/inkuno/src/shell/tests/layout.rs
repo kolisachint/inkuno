@@ -15,6 +15,7 @@ fn layout_reuse_matches_full_layout(cx: &mut TestAppContext) {
         let root = root.clone();
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
+    blank_note(&shell, cx);
     cx.run_until_parked();
     let mut seed = std::env::var("INKUNO_FUZZ_SEED")
         .ok()
@@ -43,6 +44,10 @@ fn layout_reuse_matches_full_layout(cx: &mut TestAppContext) {
         "texte seul\n\n---\n\n## deux\n\n- [ ] tâche\n- [x] faite\n".to_string(),
         // Cells that look like formulas stay plain text: what is laid out is what is written.
         "# Formules\n\navant\n\n| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | =A+B |\n| 3 | 4 | =sum(above) |\n| x | =C1*2 | =B9 |\n\naprès\n".to_string(),
+        // Display formulas, with a quote and a list between them: their zones are laid out again on their own.
+        "# Maths\n\navant\n\n$$\na^2 + b^2 = c^2\n$$\n\n> citation\n> suite\n\n- un\n\n$$\nx = 1\n$$\n\napres\n".to_string(),
+        // Blocks inside quotes and alerts: code, a table and formulas read as at top level.
+        "# Imbriqué\n\navant\n\n> ```rust\n> fn main() {}\n> ```\n\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n\n> [!WARNING]\n> $$\n> a^2 + b^2\n> $$\n\nfin\n".to_string(),
     ];
     let pieces = [
         "a",
@@ -68,6 +73,10 @@ fn layout_reuse_matches_full_layout(cx: &mut TestAppContext) {
         "=1/0",
         "\n\n![[Inconnue]]\n\n",
         "![[Cas#Haut]]",
+        "> ```",
+        "> | x |",
+        "> $$",
+        "> ",
     ];
     let keys = [
         "enter",

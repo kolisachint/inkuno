@@ -317,6 +317,23 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_only_looks_like_a_conflict_copy_maps_nowhere() {
+        assert_eq!(conflict_target("Week (plan).md".into()), None);
+        assert_eq!(
+            conflict_target("Week plan (conflict 2026-11-25) tomorrow.md".into()),
+            None
+        );
+        assert_eq!(
+            conflict_target("notes (conflict 2026-11-25)".into()).as_deref(),
+            Some("notes")
+        );
+        assert_eq!(
+            conflict_copy_name("notes".into(), "2026-11-25".into()),
+            "notes (conflict 2026-11-25)"
+        );
+    }
+
+    #[test]
     fn scratch_notes_are_the_visible_md_files_newest_first() {
         assert_eq!(
             scratch_note_names(strings(&[

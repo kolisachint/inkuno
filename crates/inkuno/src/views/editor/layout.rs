@@ -3,7 +3,8 @@
 use super::listing::{self, Nesting};
 use super::*;
 use crate::logic::prefs::Prefs;
-use crate::ui::assets::{mono_draws_cjk, needs_system_font};
+use crate::ui::assets::{mono_draws_cjk, needs_system_font, serif};
+use crate::ui::theme::type_scale as ts;
 
 /// Space kept after the last character of a code line that scrolls sideways.
 const CODE_EDGE: f32 = 14.;
@@ -43,7 +44,10 @@ pub(super) struct Laid {
     pub(super) cursor: usize,
     pub(super) revealed: Option<usize>,
     pub(super) span: Range<usize>,
-    pub(super) dollars: usize,
+    /// The lines reduced to `$$` (see `listed`).
+    pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading (see `md::setext_level`), by their bytes.
+    pub(super) rules: Vec<Range<usize>>,
     /// Length of the front matter.
     pub(super) meta: usize,
     /// Version of the footnote definitions the layout was made with.
@@ -66,8 +70,10 @@ pub(super) struct Region {
 /// What is kept from the previous layout, and what is redone.
 pub(super) struct Plan {
     pub(super) regions: Vec<Region>,
-    /// Count of lines reduced to `$$`, unchanged.
-    pub(super) dollars: usize,
+    /// The lines reduced to `$$` in the new text: the old ones, moved past the edit.
+    pub(super) dollars: Vec<Range<usize>>,
+    /// The lines that may underline a setext heading, in the new text (see `Laid::rules`).
+    pub(super) rules: Vec<Range<usize>>,
     /// Reused lines following `after` (bytes of the old text) shift by `delta`.
     pub(super) after: usize,
     pub(super) delta: isize,
@@ -85,10 +91,53 @@ pub(super) fn reuse(
     for mut row in old.by_ref().take(count) {
         let by = *by.get_or_insert(*y - row.y);
         row.start = (row.start as isize + delta) as usize;
+        row.fold = row.fold.shifted(delta);
         row.y += by;
         *y = row.y + row.height;
         rows.push(row);
     }
+}
+
+/// The lines of `text` that `holds` for, by their bytes (without the line ending).
+fn listed(text: &str, holds: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for line in text.split('\n') {
+        if holds(line) {
+            out.push(at..at + line.len());
+        }
+        at += line.len() + 1;
+    }
+    out
+}
+
+/// `old`, the lines of the previous text that `holds` for (see `listed`), after an edit that replaced its
+/// bytes `p..q` by the bytes `p..q + delta` of `text`. The lines the edit does not reach move with it;
+/// the lines it reaches are read again from `text`.
+fn relisted(
+    old: &[Range<usize>],
+    text: &str,
+    (p, q, delta): (usize, usize, isize),
+    holds: impl Fn(&str) -> bool,
+) -> Vec<Range<usize>> {
+    let z = (q as isize + delta) as usize;
+    let mut out: Vec<Range<usize>> = old.iter().filter(|l| l.end < p).cloned().collect();
+    // From the start of the line of `p` to the end of the line of the new end of the edit.
+    let from = text[..p].rfind('\n').map_or(0, |i| i + 1);
+    let to = text[z..].find('\n').map_or(text.len(), |i| z + i);
+    let mut at = from;
+    for line in text[from..to].split('\n') {
+        if holds(line) {
+            out.push(at..at + line.len());
+        }
+        at += line.len() + 1;
+    }
+    out.extend(
+        old.iter()
+            .filter(|l| l.start > q)
+            .map(|l| (l.start as isize + delta) as usize..(l.end as isize + delta) as usize),
+    );
+    out
 }
 
 /// A very big table: its lines only get their cells near the screen.
@@ -265,6 +314,16 @@ impl Geo {
     }
 }
 
+/// The number of rows from `i` that hold a block of `kind` at the depth of the quote of row `i`
+/// (see `Row::held`): a block of a quote is not the plain block next to it.
+fn run_of(rows: &[Row], i: usize, kind: Kind) -> usize {
+    let depth = rows[i].nesting.quote;
+    rows[i..]
+        .iter()
+        .take_while(|r| r.held() == kind && r.nesting.quote == depth)
+        .count()
+}
+
 /// The end of the `$$` line that closes a formula, the first one after `from` (the end of its opening
 /// line); `from` when there is none.
 fn dollar_block_end(content: &str, from: usize) -> usize {
@@ -273,9 +332,9 @@ fn dollar_block_end(content: &str, from: usize) -> usize {
     let mut in_fence = false;
     for line in content[from..].split('\n').skip(1) {
         let end = at + 1 + line.len();
-        if md::is_fence(line) {
+        if md::fence_in(line).is_some() {
             in_fence = !in_fence;
-        } else if !in_fence && line.trim() == "$$" {
+        } else if !in_fence && md::body(line).trim() == "$$" {
             return end;
         }
         at = end;
@@ -319,6 +378,19 @@ impl Fold {
         }
     }
 
+    /// The same folding, its span moved by `delta` bytes: the block lies after an edit above it.
+    pub(super) fn shifted(&self, delta: isize) -> Fold {
+        let move_span = |span: &Range<usize>| {
+            (span.start as isize + delta) as usize..(span.end as isize + delta) as usize
+        };
+        match self {
+            Fold::None => Fold::None,
+            Fold::Show(span) => Fold::Show(move_span(span)),
+            Fold::Edges(span) => Fold::Edges(move_span(span)),
+            Fold::Whole(span) => Fold::Whole(move_span(span)),
+        }
+    }
+
     pub(super) fn whole(&self) -> bool {
         matches!(self, Fold::Whole(_))
     }
@@ -330,7 +402,7 @@ impl Fold {
 
 /// A laid out logical line (it may take several visual lines).
 /// Gap after an inline formula, in em.
-const INLINE_GAP: f32 = 0.05;
+pub(super) const INLINE_GAP: f32 = 0.05;
 
 /// Size of a footnote's number off the caret, in the size of the text, and how far it is raised, in em.
 const FOOT_SCALE: f32 = 0.75;
@@ -360,6 +432,12 @@ pub(super) struct Row {
     pub(super) lh: Pixels,
     pub(super) height: Pixels,
     pub(super) kind: Kind,
+    /// The kind of the block the line holds: its own kind, or for a quote line the kind of its content
+    /// (`Code`, `Fence`, `Table`, `Para`…). Read it with `held` where the block matters, not the quote.
+    pub(super) inner: Kind,
+    /// Where a quote's content starts, from the left of the page (zero outside a quote): the room
+    /// of its bars and its box.
+    pub(super) inset: Pixels,
     /// Its styled text, shared with the line cache.
     pub(super) shaped: Rc<Shaped>,
     /// Picture the line points to, or figure (diagram, formula) it
@@ -398,20 +476,56 @@ pub(super) struct Row {
     /// (zero for none).
     pub(super) gutter: Pixels,
     pub(super) number: usize,
+    /// What paint reads from the text of the line, found the first time it paints it (see `Row::marks`).
+    pub(super) cache: std::cell::OnceCell<LineMarks>,
+}
+
+/// The marks of a line's text: its tags, highlights and comments, and the flags of its markers.
+#[derive(Default)]
+pub(super) struct LineMarks {
+    pub(super) tags: Vec<Range<usize>>,
+    pub(super) highlights: Vec<(Range<usize>, usize)>,
+    pub(super) comments: Vec<(Range<usize>, Range<usize>, Range<usize>)>,
+    pub(super) flags: Vec<u32>,
 }
 
 impl Row {
+    /// The marks of the line, whose text is `text`: read once, then kept with the line, which keeps its text
+    /// while it is laid out again unchanged.
+    pub(super) fn marks(&self, text: &str) -> &LineMarks {
+        self.cache.get_or_init(|| {
+            let table = self.held() == Kind::Table;
+            LineMarks {
+                tags: md::tags(text, table),
+                highlights: md::highlights(text, table),
+                comments: md::comments(text),
+                flags: md::flags(text, 0),
+            }
+        })
+    }
+
+    /// The kind of the block the line holds (see `inner`).
+    pub(super) fn held(&self) -> Kind {
+        self.inner
+    }
+
     /// The line's own source is not drawn: a folded diagram or formula, or the fence lines of a folded code block.
     pub(super) fn src_hidden(&self) -> bool {
         match self.fold {
             Fold::Whole(_) => true,
-            Fold::Edges(_) => self.kind == Kind::Fence,
+            Fold::Edges(_) => self.held() == Kind::Fence,
             _ => false,
         }
     }
 
     /// Position on screen, relative to the left edge of the page.
     pub(super) fn pos(&self, i: usize) -> Point<Pixels> {
+        // A table in a quote is drawn from the quote's inset; its text lines start at the page's edge.
+        let inset = if self.grid.is_some() {
+            self.inset
+        } else {
+            px(0.)
+        };
         let p = match &self.grid {
             Some(grid) => grid.pos(i.min(self.len), self.lh),
             None => match &self.shaped.lead {
@@ -435,7 +549,7 @@ impl Row {
                 }
             },
         };
-        point(p.x - self.dx, p.y)
+        point(p.x + inset - self.dx, p.y)
     }
 
     /// Text byte → displayed text byte.
@@ -480,7 +594,7 @@ impl Row {
     pub(super) fn index_at(&self, p: Point<Pixels>) -> usize {
         let p = point(p.x + self.dx, p.y);
         if let Some(grid) = &self.grid {
-            return grid.index_at(p, self.lh);
+            return grid.index_at(point(p.x - self.inset, p.y), self.lh);
         }
         if let Some(lead) = &self.shaped.lead {
             // On the marker (first visual line, left of the title), or in the title shifted by it.
@@ -856,10 +970,8 @@ pub fn text_runs(
             TextRun {
                 len,
                 font: Font {
-                    // Titles: H1 bold, H2-H4 semibold, H5-H6 medium (`docs/design/typography.md`).
-                    weight: if style.heading == 1 {
-                        FontWeight::BOLD
-                    } else if (2..=4).contains(&style.heading) || style.semi {
+                    // Titles: H1-H4 semibold, H5-H6 medium (`docs/design/typography.md`).
+                    weight: if (1..=4).contains(&style.heading) || style.semi {
                         FontWeight::SEMIBOLD
                     } else if style.heading > 0 {
                         FontWeight::MEDIUM
@@ -873,8 +985,15 @@ pub fn text_runs(
                     } else {
                         FontStyle::Normal
                     },
-                    // Titles follow the chosen font, in semibold (code spans stay mono).
-                    ..font(if code { mono() } else { sans() })
+                    // H1 and H2 are the serif (Source Serif 4, `docs/design/typography.md`); the other titles follow
+                    // the chosen sans, in semibold. Code spans stay mono.
+                    ..font(if code {
+                        mono()
+                    } else if matches!(style.heading, 1 | 2) {
+                        serif()
+                    } else {
+                        sans()
+                    })
                 },
                 color,
                 background_color: (f & md::CODE != 0 && !style.chip).then_some(t.code_bg),
@@ -1045,7 +1164,6 @@ impl Editor {
             || laid.width != f32::from(width).to_bits()
             || laid.room != f32::from(room).to_bits()
             || laid.size != self.theme.size.to_bits()
-            || laid.dollars > 0
             || self.marked.is_some()
             || self.loading
             || rows.is_empty()
@@ -1056,7 +1174,16 @@ impl Editor {
         // ponytail: the front matter changes the meaning of all its lines as soon as it opens or
         // closes; a keystroke inside it, or one that moves its end, therefore redoes the whole layout.
         // Treat it as a separate zone if long notes with front matter make you wait.
-        let meta = md::front_matter(&self.content);
+        // Only an edit at or after the old front matter leaves it as it was; a note that does not open
+        // with `---` has none, and reading that takes no scan.
+        // The closing line keeps its line ending only if the byte before the front matter is still a newline:
+        // without one, typing after `---` changes that line (`---x` is no closer), and the note is laid out again.
+        let closed = |at: usize| self.content.as_bytes().get(at - 1) == Some(&b'\n');
+        let meta = match self.dmg {
+            Some(d) if laid.meta > 0 && d.prefix >= laid.meta && closed(laid.meta) => laid.meta,
+            _ if !self.content.starts_with("---") => 0,
+            _ => md::front_matter(&self.content),
+        };
         if meta != laid.meta || self.dmg.is_some_and(|d| d.prefix < meta) {
             return None;
         }
@@ -1077,6 +1204,39 @@ impl Editor {
             None if len == laid.len => (0, 0, 0),
             None => return None,
         };
+        // A `$$` line that the edit touches, before or after it, may open or close a formula and so change
+        // the others: those are laid out in full. The other formulas keep their place.
+        let rules = match self.dmg {
+            Some(_) => relisted(&laid.rules, &self.content, (p, q, delta), |l| {
+                md::setext_level(l).is_some()
+            }),
+            None => laid.rules.clone(),
+        };
+        let dollars = if self.dmg.is_some() {
+            let z = (q as isize + delta) as usize;
+            if laid.dollars.iter().any(|l| l.start <= q && l.end >= p) {
+                return None;
+            }
+            let dollars = relisted(&laid.dollars, &self.content, (p, q, delta), |l| {
+                md::body(l).trim() == "$$"
+            });
+            if dollars.iter().any(|l| l.start <= z && l.end >= p) {
+                return None;
+            }
+            dollars
+        } else {
+            laid.dollars.clone()
+        };
+        // A `$$` line in code or in the front matter counts for the formulas' rule but opens and closes
+        // nothing: the layout reads the rule from the list only when every `$$` line is a formula's delimiter.
+        let delimiters = laid.dollars.iter().all(|l| {
+            let i = rows.partition_point(|r| r.start < l.start);
+            rows.get(i)
+                .is_some_and(|r| r.start == l.start && r.held() == Kind::Para)
+        });
+        if !delimiters {
+            return None;
+        }
         let n = rows.len();
         let at = |pos: usize| rows.partition_point(|r| r.start <= pos).saturating_sub(1);
         let mut dirty: Vec<Range<usize>> = Vec::new();
@@ -1089,9 +1249,25 @@ impl Editor {
             let run = |k: Kind| matches!(k, Kind::Para | Kind::Heading(_) | Kind::Setext);
             let written = self.dmg.is_some_and(|d| {
                 let (a, z) = (d.prefix, len.saturating_sub(d.suffix).max(d.prefix));
+                // The new text of the edit, and the line holding it with the one after: a deletion can leave
+                // an underline (`- `, `===`) under a text line, which then becomes a heading.
+                let start = self
+                    .content
+                    .get(..a)
+                    .map_or(0, |t| t.rfind('\n').map_or(0, |i| i + 1));
+                let end = self
+                    .content
+                    .get(z..)
+                    .map_or(len, |t| t.find('\n').map_or(len, |i| z + i));
+                let next = self
+                    .content
+                    .get(end + 1..)
+                    .map_or(len, |t| t.find('\n').map_or(len, |i| end + 1 + i));
                 self.content
                     .get(a..z)
-                    .is_some_and(|t| t.split('\n').any(|l| md::setext_level(l).is_some()))
+                    .into_iter()
+                    .chain(self.content.get(start..next))
+                    .any(|t| t.split('\n').any(|l| md::setext_level(l).is_some()))
             });
             let touched = rows[lo.min(n)..hi.min(n)]
                 .iter()
@@ -1149,10 +1325,14 @@ impl Editor {
                 return b.rows.clone();
             }
             let (mut a, mut z) = (i, i + 1);
-            while a > 0 && rows[a - 1].kind == Kind::Table {
+            let (held, quote) = (rows[i].held(), rows[i].nesting.quote);
+            let same = |r: &Row| {
+                r.held() == Kind::Table && r.nesting.quote == quote && held == Kind::Table
+            };
+            while a > 0 && same(&rows[a - 1]) {
                 a -= 1;
             }
-            while z < n && rows[z].kind == Kind::Table {
+            while z < n && same(&rows[z]) {
                 z += 1;
             }
             a..z
@@ -1205,7 +1385,7 @@ impl Editor {
                         }
                         whole(r, block);
                     }
-                    match rows[i].kind {
+                    match rows[i].held() {
                         Kind::Code | Kind::Fence => return None,
                         Kind::Table => match big_of(i) {
                             // Inside a very big table, a line does not depend on the others.
@@ -1220,7 +1400,7 @@ impl Editor {
                     big_of(i).is_some_and(|b| b.rows.contains(&j) && i + 1 < b.rows.end)
                 };
                 if r.start > 0
-                    && rows[r.start - 1].kind == Kind::Table
+                    && rows[r.start - 1].held() == Kind::Table
                     && !inside(r.start, r.start - 1)
                 {
                     whole(r, block_of(r.start - 1));
@@ -1233,8 +1413,8 @@ impl Editor {
                 let text = &self.content[start..stop];
                 let last = text.rsplit('\n').next().unwrap_or("");
                 if r.end < n
-                    && rows[r.end].kind == Kind::Table
-                    && md::is_table_line(last)
+                    && rows[r.end].held() == Kind::Table
+                    && md::is_table_line(md::body(last))
                     && !inside(r.end - 1, r.end)
                 {
                     whole(r, block_of(r.end));
@@ -1260,8 +1440,8 @@ impl Editor {
                 // The line after a table gives it its margin: it is redone with it, whether it always was
                 // one or becomes one.
                 if r.end < n
-                    && (rows[r.end - 1].kind == Kind::Table || md::is_table_line(last))
-                    && rows[r.end].kind != Kind::Table
+                    && (rows[r.end - 1].held() == Kind::Table || md::is_table_line(md::body(last)))
+                    && rows[r.end].held() != Kind::Table
                 {
                     r.end += 1;
                 }
@@ -1310,8 +1490,8 @@ impl Editor {
                 )
             });
             let check = block.is_some_and(|b| r.start < b.rows.start + grid::SAMPLE);
-            // The new text must change nothing in the context of the reused lines: no fence, no `$$`,
-            // and, in a very big table, only table lines.
+            // The new text must change nothing in the context of the reused lines: no fence, and, in a very big
+            // table, only table lines. A formula zone is whole: its blocks are widened with it (see `Fold`).
             if start > stop || stop > len || (stop < len && self.content.as_bytes()[stop] != b'\n')
             {
                 return None;
@@ -1321,7 +1501,7 @@ impl Editor {
             let mut nesting = Nesting::before(rows, r.start);
             for l in self.content[start..stop].split('\n') {
                 lines += 1;
-                if md::is_fence(l) || l.trim() == "$$" || (big.is_some() && !md::is_table_line(l)) {
+                if md::fence_in(l).is_some() || (big.is_some() && !md::is_table_line(l)) {
                     return None;
                 }
                 // An indented line may be code: after a blank line with no list above it, or in
@@ -1347,7 +1527,8 @@ impl Editor {
         }
         Some(Plan {
             regions,
-            dollars: laid.dollars,
+            dollars,
+            rules,
             after: if touched { q } else { usize::MAX },
             delta,
         })
@@ -1371,6 +1552,8 @@ impl Editor {
         bool,
         // Depth of the innermost item at or above the line: the nesting the layout reads.
         i64,
+        // The folding of the line's block, the kind of the block it holds, and the quote's inset.
+        (Fold, Kind, i64),
     )> {
         let px = |v: Pixels| (f32::from(v) * 100.).round() as i64;
         self.rows
@@ -1388,6 +1571,7 @@ impl Editor {
                     (r.head, r.foot),
                     r.live,
                     r.nesting.innermost(),
+                    (r.fold.clone(), r.inner, px(r.inset)),
                 )
             })
             .collect()
@@ -1454,7 +1638,8 @@ impl Editor {
                             && near(a.7, b.7)
                             && a.8 == b.8
                             && a.9 == b.9
-                            && a.10 == b.10,
+                            && a.10 == b.10
+                            && a.11 == b.11,
                         "line {i}: {a:?} against {b:?}"
                     );
                 }
@@ -1536,11 +1721,21 @@ impl Editor {
         } else {
             md::blocks_with(&self.content, set_aside)
         };
-        let mut dollars = match &plan {
-            Some(plan) => plan.dollars,
-            None => md::count_dollars(&self.content),
+        let incremental = plan.is_some();
+        let dollar_at = match &plan {
+            Some(plan) => plan.dollars.clone(),
+            None => listed(&self.content, |l| md::body(l).trim() == "$$"),
         };
-        let dollars0 = dollars;
+        let mut dollars = dollar_at.len();
+        // Whether a `$$` line that opens at `at` has one after it, which makes it a formula's opener: its
+        // count when laid out in full, the lines after it when incremental (see `plan`).
+        let followed = |at: usize, dollars: usize| {
+            if incremental {
+                dollar_at.last().is_some_and(|l| l.start > at)
+            } else {
+                dollars > 0
+            }
+        };
         // A font without `≠` composes it from a `=` and a misplaced bar: might as well
         // leave `!=`.
         let has_unequal = text_system
@@ -1679,9 +1874,23 @@ impl Editor {
         // row above it, set before the first line of the zone.
         let mut nesting: Nesting;
         // Front matter: its lines are written faded, monospaced, without being interpreted.
-        let meta = md::front_matter(&self.content);
+        // An incremental layout has the front matter of the last one (`plan` checked it).
+        let meta = match &plan {
+            Some(_) => self.laid.as_ref().map_or(0, |l| l.meta),
+            None => md::front_matter(&self.content),
+        };
         // Setext headings: the text lines above an underline are headings, the underline is markup.
-        let setext = md::setext_lines(&self.content);
+        // Without a line that could underline a heading, there is no setext heading: the pass over the
+        // whole text is skipped.
+        let rules = match &plan {
+            Some(plan) => plan.rules.clone(),
+            None => listed(&self.content, |l| md::setext_level(l).is_some()),
+        };
+        let setext = if rules.is_empty() {
+            Vec::new()
+        } else {
+            md::setext_lines(&self.content)
+        };
         // Color of a `[!TYPE]` callout: its tint tells its type.
         let tint_of = |label: &str| {
             if let Some(c) = t.alert(label) {
@@ -1705,7 +1914,6 @@ impl Editor {
         let mut loading = false;
         let mut big: Vec<BigBlock> = Vec::new();
         let text_len = self.content.len();
-        let incremental = plan.is_some();
         #[cfg(test)]
         {
             self.counts.0 += !incremental as usize;
@@ -1806,6 +2014,8 @@ impl Editor {
                         lh: grid::line_height(&t),
                         height,
                         kind: Kind::Table,
+                        inner: Kind::Table,
+                        inset: px(0.),
                         shaped: empty.clone(),
                         image: None,
                         enlarge: None,
@@ -1823,6 +2033,7 @@ impl Editor {
                         nesting: nesting.clone(),
                         gutter: px(0.),
                         number: 0,
+                        cache: Default::default(),
                     });
                     y += height;
                     offset += line.len() + 1;
@@ -1845,6 +2056,14 @@ impl Editor {
                         code_key = offset;
                     }
                 }
+                // A quote's content is laid out as the line it holds: `body` starts after its markers, and
+                // `ikind` is its kind: inside a quoted code block, the block's code or its closing fence.
+                let quoted = (kind == Kind::Quote)
+                    .then(|| md::quote_in(line, in_code))
+                    .flatten();
+                let ibase = quoted.map_or(0, |q| q.at);
+                let body = &line[ibase..];
+                let mut ikind = quoted.map_or(kind, |q| q.inner);
                 // The nesting the line itself reads (its depth, its continuation), before it is advanced.
                 let above = nesting.clone();
                 nesting.advance(line, code_now);
@@ -1853,8 +2072,8 @@ impl Editor {
                 let mut broken = None;
                 let mut enlarge = None;
                 let was_in_code = in_code.is_some();
-                if kind == Kind::Fence {
-                    let fence = md::fence_of(line);
+                if ikind == Kind::Fence {
+                    let fence = md::fence_in(line);
                     opens =
                         !was_in_code && fenced.binary_search_by_key(&offset, |b| b.open).is_ok();
                     if opens {
@@ -1917,15 +2136,15 @@ impl Editor {
                 if kind == Kind::Fence && !opens {
                     gutter_now = px(0.);
                 }
-                let code = matches!(kind, Kind::Code | Kind::Fence | Kind::Meta);
+                let code = matches!(ikind, Kind::Code | Kind::Fence | Kind::Meta);
                 // Formula over several lines, between two `$$` lines.
                 let mut math = false;
-                if kind == Kind::Code {
+                if ikind == Kind::Code {
                     if let Some((_, source)) = &mut block {
-                        source.push_str(line);
+                        source.push_str(body);
                         source.push('\n');
                     }
-                } else if !code && line.trim() == "$$" {
+                } else if !code && body.trim() == "$$" {
                     math = true;
                     dollars -= 1;
                     match block.take() {
@@ -1944,7 +2163,7 @@ impl Editor {
                             enlarge = drawing.is_some().then_some(Source::Formula(source, true));
                         }
                         // As for ```: a `$$` without a closing one opens nothing.
-                        None if dollars > 0 => {
+                        None if followed(offset, dollars) => {
                             block = Some((offset, String::new()));
                             let end = dollar_block_end(&self.content, offset + line.len());
                             fold_span = Some((offset..end, true));
@@ -1953,11 +2172,15 @@ impl Editor {
                     }
                 } else if !code && let Some((_, source)) = &mut block {
                     math = true;
-                    source.push_str(line);
+                    source.push_str(body);
                     source.push('\n');
                 }
                 if math {
-                    (kind, marker) = (Kind::Para, 0);
+                    // A formula in a quote keeps the quote's markers; its content is a paragraph.
+                    ikind = Kind::Para;
+                    if quoted.is_none() {
+                        (kind, marker) = (Kind::Para, 0);
+                    }
                 }
                 // A paragraph line after a quoted paragraph is its lazy continuation: it stays in the quote.
                 let lazy = kind == Kind::Para
@@ -1969,43 +2192,51 @@ impl Editor {
                     (kind, marker) = (Kind::Quote, 0);
                 }
                 // Callout: the `> [!TYPE]` quote and the ones that follow it.
-                let own_tint = (kind == Kind::Quote && !lazy)
+                let own_tint = (kind == Kind::Quote && !lazy && !code)
                     .then(|| md::callout(line))
                     .flatten()
                     .map(|r| tint_of(&line[r]));
                 tint = own_tint.or(tint).filter(|_| kind == Kind::Quote);
                 let tinted = tint.is_some();
-                // A quote's content is laid out as the line it holds: `body` starts after its markers, and
-                // `ikind` is its kind (a lazy line holds a paragraph). Its markers are `marker` and below.
-                let quoted = (kind == Kind::Quote && !lazy)
-                    .then(|| md::quote(line))
-                    .flatten();
-                let ibase = quoted.map_or(0, |q| q.at);
-                let body = &line[ibase..];
-                let ikind = if lazy {
-                    Kind::Para
+                // A quote's content starts after its bars: 10 px per level beyond the first, and in Quiet a box's
+                // padding (14 px from its edge, the box is flush with the text column). The bars sit at -14 px, 10 px apart.
+                let quote_base = if kind == Kind::Quote {
+                    px(10. * quiet_scale) * nesting.quote.saturating_sub(1) as f32
+                        + if tinted {
+                            px(14. * quiet_scale)
+                        } else {
+                            px(0.)
+                        }
                 } else {
-                    quoted.map_or(kind, |q| q.inner)
+                    px(0.)
                 };
-                // The checkbox of a task, as an offset of the line.
-                let task = md::task_box(body).map(|(at, done)| (at + ibase, done));
+                // The checkbox of a task, as an offset of the line (none in code).
+                let task = (!code)
+                    .then(|| md::task_box(body))
+                    .flatten()
+                    .map(|(at, done)| (at + ibase, done));
                 let last: Option<&mut Row> = rows.last_mut();
-                let after_table = last.as_ref().is_some_and(|r| r.kind == Kind::Table);
-                let header = kind == Kind::Table && !after_table;
+                let depth = quoted.map_or(0, |q| q.depth);
+                let after_table = last
+                    .as_ref()
+                    .is_some_and(|r| r.inner == Kind::Table && r.nesting.quote == depth);
+                let header = ikind == Kind::Table && !after_table;
                 // A table is laid out in one block, at its first line: its columns
                 // depend on all its cells.
                 if header {
                     let mut at = offset;
                     let block: Vec<(usize, &str)> = self.content[offset..]
                         .split('\n')
-                        .take_while(|l| md::is_table_line(l))
+                        .take_while(|l| {
+                            md::is_table_line(md::body(l)) && md::quote_depth(l) == depth
+                        })
                         .map(|l| {
                             at += l.len() + 1;
                             (at - l.len() - 1, l)
                         })
                         .collect();
                     // A very big table: lines all of the same height, no styling yet.
-                    if block.len() > grid::BIG {
+                    if block.len() > grid::BIG && depth == 0 {
                         let look = grid::Look { theme: &t, style };
                         let geom = Rc::new(grid::geometry(
                             &mut cells,
@@ -2035,6 +2266,8 @@ impl Editor {
                                 lh,
                                 height,
                                 kind: Kind::Table,
+                                inner: Kind::Table,
+                                inset: px(0.),
                                 shaped: empty.clone(),
                                 image: None,
                                 enlarge: None,
@@ -2052,6 +2285,7 @@ impl Editor {
                                 nesting: nesting.clone(),
                                 gutter: px(0.),
                                 number: 0,
+                                cache: Default::default(),
                             });
                             y += height;
                         }
@@ -2071,7 +2305,7 @@ impl Editor {
                         &mut cells,
                         &text_system,
                         &look,
-                        room,
+                        room - quote_base,
                         &block,
                         cursor,
                         marked.as_ref(),
@@ -2083,7 +2317,7 @@ impl Editor {
                     .cloned()
                     .collect();
                 }
-                let grid_row = if kind == Kind::Table {
+                let grid_row = if ikind == Kind::Table {
                     pending.pop_front().flatten()
                 } else {
                     None
@@ -2126,13 +2360,15 @@ impl Editor {
                     && matches!(
                         kind,
                         Kind::Para | Kind::Bullet | Kind::Ordered | Kind::Task(_) | Kind::Quote
-                    ) {
+                    )
+                    && !matches!(ikind, Kind::Code | Kind::Fence | Kind::Table | Kind::Meta)
+                {
                     BLOCK_GAP * (t.size / Prefs::SIZE)
                 } else {
                     px(0.)
                 };
                 // A body line after a table takes the larger of the table's gap and its own block gap, not their sum.
-                if kind != Kind::Table
+                if ikind != Kind::Table
                     && after_table
                     && let Some(last) = last
                 {
@@ -2141,20 +2377,21 @@ impl Editor {
                     last.height += gap;
                     y += gap;
                 }
-                // Titles: the room above them is their pad (see below), and it does not add a block gap. Sizes and line heights hold for a body of `Prefs::SIZE` px (15):
-                // body 23/15, code 20/13, table cells 20/14, titles 26/21.5/18/16/15 on a ~1.2 scale (`docs/design/typography.md`).
+                // Titles: the room above them is their pad (see below), and it does not add a block gap. Sizes and
+                // line heights hold for a body of `Prefs::SIZE` px (16): body 16/1.68, titles 32/23/18/16 (`theme::type_scale`),
+                // code 20/13, table cells 20/14 (`docs/design/typography.md`).
                 let (font_size, pad, leading) = match ikind {
-                    // The room above a title is v2's (`.b.k-h`, `.n1`, `.n3`): 6, 22 and 16 px.
-                    Kind::Heading(1) => (px(26.), px(6.), 1.25),
-                    Kind::Heading(2) => (px(21.5), px(22.), 1.3),
-                    Kind::Heading(3) => (px(18.), px(16.), 1.3),
-                    Kind::Heading(4) => (px(16.), px(16.), 1.35),
-                    Kind::Heading(_) => (px(15.), px(16.), 1.35),
+                    // The room above a title is the prototype's (`.b.k-h`, `.n1`, `.n3`).
+                    Kind::Heading(1) => (px(ts::H1), px(ts::H1_ROOM), ts::H1_LEADING),
+                    Kind::Heading(2) => (px(ts::H2), px(ts::H2_ROOM), ts::H2_LEADING),
+                    Kind::Heading(3) => (px(ts::H3), px(ts::H3_ROOM), ts::H3_LEADING),
+                    Kind::Heading(4) => (px(ts::H4), px(ts::H4_ROOM), ts::H4_LEADING),
+                    Kind::Heading(_) => (px(ts::BODY), px(ts::H5_ROOM), ts::BODY_LEADING),
                     // A setext underline is markup: off the caret it takes no room.
                     Kind::Setext if self.revealed != Some(offset) => (px(1.), px(0.), 1.),
                     Kind::Code | Kind::Fence | Kind::Meta => (px(13.), px(0.), 20. / 13.),
                     Kind::Table => (px(14.), px(0.), 20. / 14.),
-                    _ => (px(15.), px(0.), 23. / 15.),
+                    _ => (px(ts::BODY), px(0.), ts::BODY_LEADING),
                 };
                 // The sizes above hold for a `Prefs::SIZE` px body text.
                 let font_size = font_size * (t.size / Prefs::SIZE);
@@ -2199,7 +2436,7 @@ impl Editor {
                     .flatten();
                 // A code block's lines wrap when its switch says so; otherwise they scroll.
                 let code_wrap =
-                    kind == Kind::Code && self.wraps.get(&code_key).copied().unwrap_or(false);
+                    ikind == Kind::Code && self.wraps.get(&code_key).copied().unwrap_or(false);
                 let id = {
                     let near = composed
                         .as_ref()
@@ -2213,6 +2450,7 @@ impl Editor {
                             style,
                             line,
                             kind,
+                            ikind,
                             marker,
                             math,
                             lang,
@@ -2240,26 +2478,9 @@ impl Editor {
                 // Its text is indented to the box's padding (14 px from its edge, the box is flush with the text column).
                 let alert = match own_tint.zip(md::callout(line)) {
                     Some((tint, label)) if !live && kind == Kind::Quote => {
-                        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
-                        Some((
-                            tint,
-                            label.clone(),
-                            label.end - marker.saturating_sub(indent),
-                        ))
+                        Some((tint, label.clone(), label.end))
                     }
                     _ => None,
-                };
-                // A quote's content starts after its bars: 10 px per level beyond the first, and in Quiet a box's
-                // padding (14 px from its edge, the box is flush with the text column). The bars sit at -14 px, 10 px apart.
-                let quote_base = if kind == Kind::Quote {
-                    px(10. * quiet_scale) * nesting.quote.saturating_sub(1) as f32
-                        + if tinted {
-                            px(14. * quiet_scale)
-                        } else {
-                            px(0.)
-                        }
-                } else {
-                    px(0.)
                 };
                 let indent = if kind == Kind::Quote {
                     quote_base
@@ -2279,19 +2500,19 @@ impl Editor {
                         if kind == Kind::Meta {
                             flags.fill(md::DIM | md::QUIET);
                         } else if math {
-                            flags.fill(if line.trim() == "$$" {
+                            flags[ibase..].fill(if body.trim() == "$$" {
                                 md::DIM
                             } else {
                                 md::CODE
                             });
-                        } else if kind == Kind::Code {
+                        } else if ikind == Kind::Code {
                             // Indented code has no language: the one of the last fence does not apply to it.
                             // With none given, in plain text or in Mermaid, the block stays as it is.
                             let language = if code_now { "" } else { lang.as_str() };
                             if !matches!(language, "" | "text" | "txt" | "plain" | "mermaid") {
-                                md::code(line, language, &mut flags);
+                                md::code(body, language, &mut flags[ibase..]);
                             }
-                        } else if !code && kind != Kind::Rule {
+                        } else if !code && ikind != Kind::Rule {
                             md::inline(line, marker, &mut flags);
                             // Footnotes: references without a definition stay literal.
                             md::footnote_flags(line, &mut flags, &defined);
@@ -2322,15 +2543,15 @@ impl Editor {
                         // Table: header in bold, `|` and dashes dimmed.
                         // A line never wraps, which would break the grid: a
                         // table wider than the page scrolls horizontally.
-                        if kind == Kind::Table {
+                        if ikind == Kind::Table {
                             if header {
                                 flags.iter_mut().for_each(|f| *f |= md::BOLD);
                             }
                             md::bars(line)
                                 .into_iter()
                                 .for_each(|bar| flags[bar] = md::DIM);
-                            if line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-                                flags.fill(md::DIM);
+                            if body.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+                                flags[ibase..].fill(md::DIM);
                             }
                         }
                         let picture =
@@ -2344,7 +2565,7 @@ impl Editor {
                                 });
                         // Outside the live line, `->`, `!=`… display as signs;
                         // the text itself does not change.
-                        let mut signs = if code || live || matches!(kind, Kind::Rule | Kind::Table)
+                        let mut signs = if code || live || matches!(ikind, Kind::Rule | Kind::Table)
                         {
                             Vec::new()
                         } else {
@@ -2354,9 +2575,14 @@ impl Editor {
                         // Hidden markers, Typora-style: the block prefix and the inline style
                         // signs, unless the line is live, in code or math, or of a kind that
                         // keeps its source (fences, links, tables, front matter).
+                        // A quote's code or table keeps its source: only the quote's markers are hidden off the caret.
+                        let prefix_only = !live
+                            && kind == Kind::Quote
+                            && matches!(ikind, Kind::Code | Kind::Fence | Kind::Table);
                         let hide = !live
                             && !code
                             && !math
+                            && !prefix_only
                             && matches!(
                                 kind,
                                 Kind::Para
@@ -2481,6 +2707,8 @@ impl Editor {
                             .collect();
                         let elide = if hide {
                             elided(line, prefix, kind, &flags)
+                        } else if prefix_only && marker > md::indent_len(line) {
+                            vec![(md::indent_len(line), marker)]
                         } else {
                             Default::default()
                         };
@@ -2538,7 +2766,7 @@ impl Editor {
                             soft: matches!(ikind, Kind::Heading(5 | 6)),
                             // Quotes stay upright in the one layout.
                             italic: false,
-                            mono: code && kind != Kind::Meta,
+                            mono: code && ikind != Kind::Meta,
                             tint: own_tint,
                             live,
                             chip: t.chip.is_some() && !math,
@@ -2551,7 +2779,8 @@ impl Editor {
                             // Off the caret the underline's whole source is hidden (its marker is all of it).
                             Kind::Setext if !live => marker,
                             // A quote's markers are elided with its inner prefix (see `elided`); an alert's label is cut.
-                            Kind::Quote => alert.as_ref().map_or(0, |a| a.2),
+                            // The label's end is a text byte: `shown` maps it past the markers and signs cut before it.
+                            Kind::Quote => alert.as_ref().map_or(0, |a| grid::shown(&subs, a.2)),
                             _ if item => prefix,
                             _ => 0,
                         };
@@ -2763,7 +2992,7 @@ impl Editor {
                             px(0.)
                         };
                         // A code line does not wrap: a block wider than the page scrolls sideways.
-                        let wrap = (kind != Kind::Table && (kind != Kind::Code || code_wrap))
+                        let wrap = (ikind != Kind::Table && (ikind != Kind::Code || code_wrap))
                             .then(|| width - right - lead.as_ref().map_or(px(0.), |l| l.width));
                         let line = shape(&shown[cut..], font_size, &runs, wrap);
                         // A heading's `#` sits on the title's baseline (a list marker is at the body size: none).
@@ -2932,7 +3161,7 @@ impl Editor {
                             f32::from(width),
                         ),
                         None => {
-                            let scale = (width / s.width).min(1.);
+                            let scale = ((width - quote_base) / s.width).min(1.);
                             (f32::from(s.width * scale), f32::from(s.height * scale))
                         }
                     };
@@ -2965,10 +3194,10 @@ impl Editor {
 
                 let text_height = made.line.as_ref().map_or(lh, |l| l.size(lh).height);
                 // A code block and a callout have room inside their fill, above the first line and under the last.
-                let (head, foot) = match kind {
-                    Kind::Fence => (!was_in_code, was_in_code || !opens),
+                let (head, foot) = match (kind, ikind) {
+                    (_, Kind::Fence) => (!was_in_code, was_in_code || !opens),
                     // Indented code: the first line of the block and the last one get the room.
-                    Kind::Code if !was_in_code => (
+                    (Kind::Code, _) if !was_in_code => (
                         !rows.last().is_some_and(|r| r.kind == Kind::Code),
                         self.content
                             .get(offset + line.len() + 1..)
@@ -2977,7 +3206,9 @@ impl Editor {
                                 next.trim().is_empty() || md::indent_columns(next) < 4
                             }),
                     ),
-                    Kind::Quote => {
+                    // A quote's code and table lines: the quote's own corners stay out of them.
+                    (Kind::Quote, Kind::Code | Kind::Table) => (false, false),
+                    (Kind::Quote, _) => {
                         let next = self
                             .content
                             .get(offset + line.len() + 1..)
@@ -3026,7 +3257,7 @@ impl Editor {
                             Fold::Show(span.clone())
                         } else if *whole {
                             Fold::Whole(span.clone())
-                        } else if kind == Kind::Fence {
+                        } else if ikind == Kind::Fence {
                             Fold::Edges(span.clone())
                         } else {
                             Fold::Show(span.clone())
@@ -3048,7 +3279,8 @@ impl Editor {
                     });
                 let (pad, height) = if collapsed {
                     (px(0.), BLOCK_GAP * s)
-                } else if fold.whole() || alone || (fold.edges() && kind == Kind::Fence && !opens) {
+                } else if fold.whole() || alone || (fold.edges() && ikind == Kind::Fence && !opens)
+                {
                     (px(0.), px(0.))
                 } else if fold.edges() && opens {
                     // The strip's band: the room above its box, and the chip, switch and copy button on one
@@ -3069,6 +3301,8 @@ impl Editor {
                     lh,
                     height,
                     kind,
+                    inner: ikind,
+                    inset: quote_base,
                     shaped: made,
                     image,
                     enlarge,
@@ -3087,6 +3321,7 @@ impl Editor {
                     nesting: nesting.clone(),
                     gutter: gutter_here,
                     number: 0,
+                    cache: Default::default(),
                 };
                 if row.kind == Kind::Code && !row.fold.whole() {
                     if code_wide.0 != code_key {
@@ -3183,7 +3418,8 @@ impl Editor {
             len: text_len,
             cursor,
             revealed: self.revealed,
-            dollars: dollars0,
+            dollars: dollar_at,
+            rules,
             meta,
             foot,
         });
@@ -3201,10 +3437,7 @@ impl Editor {
         self.code_meta.clear();
         let mut i = 0;
         while i < self.rows.len() {
-            let n = self.rows[i..]
-                .iter()
-                .take_while(|r| r.kind == Kind::Code)
-                .count();
+            let n = run_of(&self.rows, i, Kind::Code);
             // A folded diagram or formula is drawn whole: no scrollbar over it.
             if n > 0 && !self.rows[i].fold.whole() {
                 let wide = self.rows[i..i + n]
@@ -3223,10 +3456,7 @@ impl Editor {
         self.table_meta.clear();
         let mut i = 0;
         while i < self.rows.len() {
-            let n = self.rows[i..]
-                .iter()
-                .take_while(|r| r.kind == Kind::Table)
-                .count();
+            let n = run_of(&self.rows, i, Kind::Table);
             if n > 0 {
                 let wide = match self.big.iter().find(|b| b.rows.start == i) {
                     Some(block) => block.geom.total(),
@@ -3338,7 +3568,8 @@ impl Editor {
     /// view, table frames, clickable zones.
     pub(super) fn place(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
         // The file's line numbers: the index of the text, rebuilt only when the text moves.
-        if self.lines.0 != self.version {
+        // The gutter's index is only read while the numbers show; it is rebuilt then, if the text moved since.
+        if self.theme.line_numbers && self.lines.0 != self.version {
             let hidden = crate::logic::review::hidden(&self.pending);
             self.lines = (self.version, FileLines::new(&self.content, &hidden));
         }
@@ -3429,6 +3660,8 @@ impl Editor {
         for meta in &self.code_meta {
             let (start, end) = (meta.range.start, meta.range.end);
             let wide = meta.wide;
+            let inset = self.rows[meta.rows.start].inset;
+            let width = width - inset;
             // Less than half a pixel over is rounding, not a block to scroll (as in the layout).
             let over = wide + px(CODE_EDGE) - width;
             let overflow = if over > px(0.5) { over } else { px(0.) };
@@ -3465,7 +3698,7 @@ impl Editor {
             let (first, last) = (&self.rows[meta.rows.start], &self.rows[meta.rows.end - 1]);
             let top = first.y;
             let frame = Bounds::new(
-                self.origin + point(px(0.), top),
+                self.origin + point(inset, top),
                 size(width, last.y + last.height - last.gap - top),
             );
             if overflow > px(0.) {
@@ -3511,6 +3744,9 @@ impl Editor {
         for meta in &self.table_meta {
             let (start, end) = (meta.range.start, meta.range.end);
             let wide = meta.wide;
+            // A table in a quote is drawn in the room the quote leaves.
+            let inset = self.rows[meta.rows.start].inset;
+            let room = room - inset;
             let frame_w = wide.min(room);
             // Less than half a pixel over is rounding, not a table to scroll (as in `grid`).
             let overflow = if wide > room + px(0.5) {
@@ -3551,7 +3787,7 @@ impl Editor {
             let (first, last) = (&self.rows[meta.rows.start], &self.rows[meta.rows.end - 1]);
             let top = first.y + first.pad;
             let frame = Bounds::new(
-                self.origin + point(px(0.), top),
+                self.origin + point(inset, top),
                 size(frame_w, last.y + last.height - last.gap - top),
             );
             if overflow > px(0.) {
@@ -4327,7 +4563,10 @@ mod tests {
         };
         let (body_h, body_lh, body_font) = metrics(cx, at[0]);
         assert_eq!(body_font, body);
-        assert_eq!(body_lh, (body * 23. / 15.).round());
+        assert_eq!(
+            body_lh,
+            (body * crate::ui::theme::type_scale::BODY_LEADING).round()
+        );
         assert_eq!(body_h, body_lh);
         // A marker line is 0.8 of a body line, to a pixel of rounding.
         for line in [1, 3, 4, 6] {
@@ -4744,6 +4983,80 @@ mod tests {
         assert_eq!(row(cx, 2).1, 2);
     }
 
+    /// A code block, a table and a formula inside a quote or an alert are laid out as at top level: the
+    /// code is the quote's content and folds its fences off the caret, the table is a grid in the room
+    /// the quote leaves, and the formula folds whole. The live line shows its markers.
+    #[gpui::test]
+    fn nested_blocks_are_laid_out_as_at_top_level(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\n\n> ```rust\n> fn main() {}\n> ```\n\n> [!NOTE]\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n\n> [!WARNING]\n> $$\n> a^2\n> $$\n\nafter";
+        let (editor, cx) = laid_out(cx, text);
+        let lines = starts(text);
+        // Line 2 opens the quoted block, 3 is its code, 4 closes it; 6 to 9 are an alert and its table;
+        // 11 to 14 an alert and its formula.
+        let row = |cx: &mut gpui::VisualTestContext, line: usize| {
+            editor.read_with(cx, |e, _| {
+                let r = e.rows.iter().find(|r| r.start == lines[line]).unwrap();
+                (
+                    r.kind,
+                    r.inner,
+                    r.fold.clone(),
+                    r.grid.is_some(),
+                    r.inset,
+                    r.opens,
+                )
+            })
+        };
+        let shown = |cx: &mut gpui::VisualTestContext, line: usize| {
+            editor.read_with(cx, |e, _| displayed(e, lines[line]))
+        };
+        // The opening fence: a quoted fence, folded to its chip; the code is the quote's content.
+        let (kind, inner, fold, _, inset, opens) = row(cx, 2);
+        assert_eq!((kind, inner, opens), (Kind::Quote, Kind::Fence, true));
+        assert!(fold.edges(), "the fence folds off the caret: {fold:?}");
+        assert_eq!(inset, px(0.), "a plain quote's content starts at its bar");
+        let (kind, inner, _, _, _, _) = row(cx, 3);
+        assert_eq!((kind, inner), (Kind::Quote, Kind::Code));
+        assert_eq!(shown(cx, 3), ("fn main() {}".to_string(), false));
+        let (kind, inner, fold, _, _, opens) = row(cx, 4);
+        assert_eq!((kind, inner, opens), (Kind::Quote, Kind::Fence, false));
+        assert!(fold.edges());
+        // The code block is a block of the layout, as at top level: its lines are one frame.
+        editor.read_with(cx, |e, _| {
+            assert!(
+                e.code_meta
+                    .iter()
+                    .any(|m| m.range == (lines[3]..lines[3] + "> fn main() {}".len()))
+            );
+        });
+        // The alert's table: a grid, in the room the alert's box leaves (its inset is the box's padding).
+        let (kind, inner, _, grid, inset, _) = row(cx, 7);
+        assert_eq!((kind, inner), (Kind::Quote, Kind::Table));
+        assert!(
+            grid && inset > px(0.),
+            "the table is a grid inside the alert"
+        );
+        for line in 8..=9 {
+            assert!(row(cx, line).3, "line {line} of the table is a grid row");
+        }
+        editor.read_with(cx, |e, _| {
+            assert_eq!(e.tables.len(), 1, "one table frame, inside the alert");
+            assert!(
+                e.tables[0].1.left() > e.origin.x,
+                "its frame starts at the alert's inset"
+            );
+        });
+        // The alert's formula: its `$$` lines fold whole, and the body is a paragraph of the quote.
+        let (kind, inner, fold, _, _, _) = row(cx, 12);
+        assert_eq!((kind, inner), (Kind::Quote, Kind::Para));
+        assert!(fold.whole(), "a formula folds to its figure: {fold:?}");
+        assert!(row(cx, 14).2.whole());
+        // The live line shows its source, the quote's markers too.
+        editor.update(cx, |e, _| e.revealed = Some(lines[3]));
+        let _ = cx.update(|window, cx| window.draw(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(cx, 3), ("> fn main() {}".to_string(), true));
+    }
+
     /// Each item's hidden prefix, its lead's source bytes (none: decorative), its glyph, its bullet's
     /// shape, its box (its `[` and whether it is checked) and its width: the text starts there.
     #[gpui::test]
@@ -4964,6 +5277,37 @@ mod tests {
         let _ = cx.update(|window, cx| window.draw(cx));
         cx.run_until_parked();
         editor.read_with(cx, |e, _| assert_eq!(hidden(e), [false; 3]));
+    }
+
+    /// An edit above a formula moves its fold span with it: the reused lines keep the span a full layout gives.
+    #[gpui::test]
+    fn a_formula_fold_moves_with_an_edit_above_it(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\n\nUn.\n\nDeux.\n\nTrois.\n\n$$\nx^2\n$$\n\nOutro\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (_, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        editor.update(cx, |e, cx| e.edit(5..5, "abc", cx));
+        cx.run_until_parked();
+        redraw(cx);
+        // Far from the edit, the formula's lines are reused, shifted by the three bytes typed.
+        let (_, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(reused2, reused + 1, "the formula is reused");
+        let edited = "Introabc\n\nUn.\n\nDeux.\n\nTrois.\n\n$$\nx^2\n$$\n\nOutro\n";
+        let span = (
+            edited.find("$$").unwrap(),
+            edited.find("\n\nOutro").unwrap(),
+        );
+        editor.read_with(cx, |e, _| {
+            let folds: Vec<&Fold> = e
+                .rows
+                .iter()
+                .map(|r| &r.fold)
+                .filter(|f| f.whole())
+                .collect();
+            assert_eq!(folds.len(), 3, "the formula's three lines: {folds:?}");
+            for fold in folds {
+                assert_eq!(fold.span(), Some(&(span.0..span.1)), "stale span: {fold:?}");
+            }
+        });
     }
 
     /// Off the caret, a line that is only a picture draws the picture alone: its source is hidden and its text
@@ -5227,5 +5571,170 @@ mod tests {
             under <= second,
             "the second line is not under the text: {under} after {second}, text at {width:?}"
         );
+    }
+
+    /// The kind of the line starting at `start`, as the layout has it.
+    fn kind_at(
+        editor: &gpui::Entity<Editor>,
+        cx: &mut gpui::VisualTestContext,
+        start: usize,
+    ) -> Kind {
+        editor.read_with(cx, |e, _| {
+            e.rows.iter().find(|r| r.start == start).unwrap().kind
+        })
+    }
+
+    /// A display formula elsewhere in the note does not lay the whole note out again: a keystroke in a
+    /// paragraph beside it is laid out from its own lines.
+    #[gpui::test]
+    fn typing_beside_a_formula_is_laid_out_incrementally(cx: &mut gpui::TestAppContext) {
+        let text = "# Titre\n\nUn paragraphe.\n\n$$\na^2 + b^2 = c^2\n$$\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        let end = text.find("paragraphe.").unwrap() + "paragraphe.".len();
+        editor.update(cx, |e, cx| e.edit(end..end, "x", cx));
+        redraw(cx);
+        editor.update(cx, |e, cx| e.edit(end + 1..end + 1, "y", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full, "the formula forced a full layout");
+        assert_eq!(reused2, reused + 2, "two reused layouts");
+    }
+
+    /// The `$$` typed above a formula opens a block of its own, and the note is laid out in full.
+    #[gpui::test]
+    fn typing_a_formula_opener_lays_the_note_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "Un paragraphe.\n\nSuite.\n\n$$\na^2 + b^2 = c^2\n$$\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        let at = text.find("Suite.").unwrap();
+        editor.update(cx, |e, cx| e.edit(at..at, "$$\n", cx));
+        redraw(cx);
+        let (full2, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(
+            full2 > full,
+            "the typed `$$` changes the blocks after it: {full} then {full2}"
+        );
+    }
+
+    /// Removing the closing `$$` of a formula lays the note out in full: the opener left alone is no
+    /// longer a formula.
+    #[gpui::test]
+    fn removing_a_formula_closer_lays_the_note_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "Un paragraphe.\n\n$$\na^2 + b^2 = c^2\n$$\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        let closer = text.rfind("$$").unwrap();
+        editor.update(cx, |e, cx| e.edit(closer..closer + 3, "", cx));
+        redraw(cx);
+        let (full2, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(full2 > full, "a `$$` line was touched: {full} then {full2}");
+    }
+
+    /// A setext underline typed under a paragraph makes it a heading, and removing it makes the
+    /// paragraph again.
+    #[gpui::test]
+    fn a_setext_underline_follows_its_text(cx: &mut gpui::TestAppContext) {
+        let text = "Titre\n\nSuite\n";
+        let (editor, cx) = laid_out(cx, text);
+        let suite = starts(text)[2];
+        let end = text.len();
+        assert_eq!(kind_at(&editor, cx, suite), Kind::Para);
+        editor.update(cx, |e, cx| e.edit(end..end, "===\n", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, suite),
+            Kind::Heading(1),
+            "the underline makes a heading"
+        );
+        assert_eq!(
+            kind_at(&editor, cx, end),
+            Kind::Setext,
+            "the underline is markup"
+        );
+        editor.update(cx, |e, cx| e.edit(end..end + 4, "", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, suite),
+            Kind::Para,
+            "no underline, no heading"
+        );
+    }
+
+    /// A line typed above an existing rule turns the rule into an underline, and removing that line
+    /// turns it back into a rule.
+    #[gpui::test]
+    fn a_line_typed_above_a_rule_makes_it_an_underline(cx: &mut gpui::TestAppContext) {
+        let text = "Un\n\n---\n";
+        let (editor, cx) = laid_out(cx, text);
+        let rule = starts(text)[2];
+        assert_ne!(kind_at(&editor, cx, rule), Kind::Setext);
+        editor.update(cx, |e, cx| e.edit(3..3, "x", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, 0),
+            Kind::Heading(2),
+            "the line above the rule"
+        );
+        assert_eq!(kind_at(&editor, cx, rule + 1), Kind::Setext);
+        editor.update(cx, |e, cx| e.edit(3..4, "", cx));
+        redraw(cx);
+        assert_eq!(
+            kind_at(&editor, cx, 0),
+            Kind::Para,
+            "the line removed again"
+        );
+        assert_ne!(kind_at(&editor, cx, rule), Kind::Setext);
+    }
+
+    /// Front matter changes what its lines mean: a keystroke in the body after it is laid out from its own
+    /// lines, one in the front matter lays the note out in full.
+    #[gpui::test]
+    fn typing_after_the_front_matter_is_laid_out_incrementally(cx: &mut gpui::TestAppContext) {
+        let text = "---\ntitle: x\n---\n\nUn paragraphe.\n\nFin.\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        let end = text.find("Fin.").unwrap() + "Fin.".len();
+        editor.update(cx, |e, cx| e.edit(end..end, "x", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full, "the body after the front matter");
+        assert_eq!(reused2, reused + 1);
+        let at = text.find("title").unwrap() + "title".len();
+        editor.update(cx, |e, cx| e.edit(at..at, "s", cx));
+        redraw(cx);
+        let (full3, _, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert!(full3 > full2, "the front matter is laid out in full");
+    }
+
+    /// A closing `---` with no line ending is still the end of the front matter; typing after it
+    /// ends the front matter, and the note is laid out in full, as a full layout gives.
+    #[gpui::test]
+    fn typing_after_an_unterminated_closer_is_laid_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "---\na: b\n---";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        editor.update(cx, |e, cx| e.edit(text.len()..text.len(), "x", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full + 1, "the front matter is not kept");
+        assert_eq!(reused2, reused, "no reuse across the closer");
+    }
+
+    /// The marks a line keeps are those its text gives, whatever it was read for.
+    #[gpui::test]
+    fn a_line_keeps_the_marks_of_its_text(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\nUn #tag et ==surligne== ici\n";
+        let (editor, cx) = laid_out(cx, text);
+        editor.read_with(cx, |e, _| {
+            let start = starts(text)[1];
+            let row = e.rows.iter().find(|r| r.start == start).unwrap();
+            let line = &e.text()[row.start..row.start + row.len];
+            let marks = row.marks(line);
+            assert_eq!(marks.tags, md::tags(line, false));
+            assert_eq!(marks.highlights, md::highlights(line, false));
+            assert_eq!(marks.highlights.len(), 1);
+            assert_eq!(marks.tags.len(), 1);
+        });
     }
 }

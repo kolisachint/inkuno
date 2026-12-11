@@ -197,6 +197,8 @@ impl Shell {
             // No name, tag or link changed, but the text may have: search follows it.
             self.notes = notes;
         }
+        // The tasks follow the text too: their index is rebuilt when the notes' dates changed.
+        self.refresh_tasks(cx);
         self.each_pane(|this| {
             // The shown note was rewritten elsewhere: reread it. With no modification
             // pending here (the caller makes sure of it), nothing is lost.
@@ -249,6 +251,7 @@ impl Shell {
                     this.dirs = dirs;
                     this.images = images;
                     this.push_names(cx);
+                    this.refresh_tasks(cx);
                     cx.notify();
                 }
             })

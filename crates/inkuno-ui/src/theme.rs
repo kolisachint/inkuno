@@ -16,6 +16,30 @@ pub const BAND_HIDDEN: f32 = 12.;
 /// inside the band that sits at the window's top left in the current state.
 pub const LIGHTS_ROOM: f32 = 78.;
 
+/// The note's type at the body size `Prefs::SIZE` (16 px), from the V4.2 prototype
+/// (`docs/design/prototypes/v4.2-desktop.html`, `.doc`, `.h1` to `.h5`). Sizes are in px at that body
+/// size; the editor scales them with the text size preference. Faces are in `docs/design/typography.md`.
+pub mod type_scale {
+    /// Body text: paragraphs, list items, tasks, quote lines.
+    pub const BODY: f32 = 16.;
+    pub const BODY_LEADING: f32 = 1.68;
+    /// Titles: size, line height (a multiplier of the size), and the room above (px, `.b.k-h`).
+    pub const H1: f32 = 32.;
+    pub const H1_LEADING: f32 = 1.3;
+    pub const H1_ROOM: f32 = 6.;
+    pub const H2: f32 = 23.;
+    pub const H2_LEADING: f32 = 1.3;
+    pub const H2_ROOM: f32 = 22.;
+    pub const H3: f32 = 18.;
+    pub const H3_LEADING: f32 = 1.33;
+    pub const H3_ROOM: f32 = 16.;
+    pub const H4: f32 = 16.;
+    pub const H4_LEADING: f32 = 1.4;
+    pub const H4_ROOM: f32 = 16.;
+    /// H5 and H6 are the body's size and leading; their room is the prototype's default of 22 px.
+    pub const H5_ROOM: f32 = 22.;
+}
+
 /// Width of the text column ("Page width" setting).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Page {
@@ -121,8 +145,12 @@ pub struct Theme {
     pub hover: Hsla,
     /// The same, a little stronger, while the pointer is down (`.active`).
     pub pressed: Hsla,
-    /// The neutral pill of a selected sidebar row: the text at 7.2 % (Quiet; the others keep `selection`).
+    /// The neutral pill of a selected row in the review and the tabs: the text at 7.2 % (Quiet; the others keep
+    /// `selection`). The sidebar's selected row is `accent_soft`.
     pub pill: Hsla,
+    /// The accent tint: the fill of a selected sidebar row in Quiet (the accent at 10 % to 13 %, `palette`
+    /// `tint`), so its icon and name are the accent's.
+    pub accent_soft: Hsla,
     /// Background of a line the agent added to a note, pending (`pending.rs`): a green wash, quiet.
     pub added: Hsla,
     /// Background of a line the agent removed, pending: a red wash, quiet. Its text is `soft`.
@@ -561,6 +589,10 @@ struct Extras {
     caution: u32,
 }
 
+/// The dark alerts of the derived themes. The built-in Dark's tip is a greener tint now, but the
+/// themes derived from a dark base keep the set they were always drawn with.
+const DERIVED_DARK_ALERTS: [u32; 5] = [0x6ea6ff, 0x58c48a, 0xa98bff, 0xe0a23c, 0xff7b72];
+
 /// The Quiet extras of the built-in theme `name`, when it is Dark or Light: the raw values of
 /// `inkuno_logic::palette`.
 fn fixed_extras(name: &str) -> Option<Extras> {
@@ -625,7 +657,7 @@ fn derived_extras(seeds: [u32; 7], dark: bool) -> Extras {
     };
     let syntax = [soft, accent, code(0.33), code(0.6), text, text];
     let alerts = if dark {
-        palette::DARK_SEEDS.alerts
+        DERIVED_DARK_ALERTS
     } else {
         palette::LIGHT_SEEDS.alerts
     };
@@ -705,6 +737,9 @@ impl Theme {
             },
         };
         let [bg, text, dim, accent, code_bg, panel, border] = seeds.map(|c| Hsla::from(rgb(c)));
+        // Dark and Light paint the tokens `inkuno_logic::palette` records for them, not the ones
+        // their contrast rules would derive (a soft grey, the selection and the washes are set there).
+        let pinned = fixed.as_ref().map(|_| palette::quiet(bg.l < 0.5));
         // Every theme has the Quiet look: Dark and Light their own extras, the others derived
         // from their seeds, and the ones their file sets on top.
         let derived = fixed.is_none();
@@ -737,7 +772,10 @@ impl Theme {
             .chain([&code_bg, &ground])
             .fold(text, |c, b| legible(c, *b));
         // The faintest grey between text and background that still reads on the page, the panel and code.
-        let soft = faintest(text, bg, [bg, panel, code_bg, ground]);
+        let soft = pinned.map_or_else(
+            || faintest(text, bg, [bg, panel, code_bg, ground]),
+            |p| Hsla::from(rgb(p.soft)),
+        );
         // Links and tags are written in the accent: it must read like text, selected too, on the ground
         // and in an open pill.
         let accent_read = read_accent(accent, bg, ground, &picked);
@@ -804,11 +842,18 @@ impl Theme {
             accent: accent_read,
             link,
             syntax,
-            line: reach(reach(dim, bg, 3.), code_bg, 3.),
-            selection: accent.opacity(share),
-            hover: text.opacity(palette::HOVER_ALPHA),
-            pressed: text.opacity(palette::PRESSED_ALPHA),
-            pill: text.opacity(palette::PILL_ALPHA),
+            line: pinned.map_or_else(
+                || reach(reach(dim, bg, 3.), code_bg, 3.),
+                |p| Hsla::from(rgb(p.line)),
+            ),
+            selection: pinned.map_or(accent.opacity(share), |p| {
+                Hsla::from(rgb(p.selection)).opacity(p.selection_alpha as f32)
+            }),
+            hover: text.opacity(pinned.map_or(palette::HOVER_ALPHA, |p| p.hover_alpha as f32)),
+            pressed: text
+                .opacity(pinned.map_or(palette::PRESSED_ALPHA, |p| p.pressed_alpha as f32)),
+            pill: text.opacity(pinned.map_or(palette::PILL_ALPHA, |p| p.pill_alpha as f32)),
+            accent_soft: pinned.map_or_else(|| accent.opacity(0.12), |p| Hsla::from(rgb(p.tint))),
             added: pending_wash(GREEN, bg, [text, soft]),
             removed: pending_wash(RED, bg, [text, soft]),
             comment_wash: yellow.opacity(wash),
@@ -875,6 +920,29 @@ impl Theme {
             spread_radius: px(0.),
             inset: false,
         }]
+    }
+
+    /// A floating card (the prototype's `--shadow-menu`): a faint near edge and a soft fall, deeper on a
+    /// dark ground.
+    pub fn menu(&self) -> Vec<BoxShadow> {
+        let dark = self.bg.l < 0.5;
+        let (near, far) = if dark { (0.30, 0.45) } else { (0.05, 0.10) };
+        vec![
+            BoxShadow {
+                color: hsla(0., 0., 0., near),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(3.),
+                spread_radius: px(0.),
+                inset: false,
+            },
+            BoxShadow {
+                color: hsla(0., 0., 0., far),
+                offset: point(px(0.), self.px(if dark { 10. } else { 8. })),
+                blur_radius: self.px(if dark { 28. } else { 24. }),
+                spread_radius: px(0.),
+                inset: false,
+            },
+        ]
     }
 
     /// Quiet's sheet edge (v2 `--shadow-note`): a 1 px hairline and a 10 px fall on the left of the note. Fainter
@@ -1453,13 +1521,13 @@ mod tests {
 
     #[test]
     fn page_width_follows_the_text_size() {
-        assert_eq!(Page::Normal.measure(15.), px(800.));
-        assert_eq!(Page::Normal.measure(30.), px(1600.));
+        assert_eq!(Page::Normal.measure(16.), px(800.));
+        assert_eq!(Page::Normal.measure(32.), px(1600.));
         assert!(
-            Page::Narrow.measure(15.) < Page::Normal.measure(15.)
-                && Page::Normal.measure(15.) < Page::Wide.measure(15.)
+            Page::Narrow.measure(16.) < Page::Normal.measure(16.)
+                && Page::Normal.measure(16.) < Page::Wide.measure(16.)
         );
-        assert!(Page::Wide.measure(15.) < Page::Full.measure(15.));
+        assert!(Page::Wide.measure(16.) < Page::Full.measure(16.));
         // Keys are read back; an unknown or missing key means the default choice.
         assert!(Page::ALL.into_iter().all(|p| Page::of(p.key()) == p));
         assert_eq!((Page::of(""), Page::of("?")), (Page::Normal, Page::Normal));
@@ -1549,6 +1617,20 @@ mod tests {
             same(t.pressed, (p.ink, p.pressed_alpha), name);
             same(t.pill, (p.ink, p.pill_alpha), name);
             same(t.line, opaque(p.line), name);
+            let alerts = t.alerts.expect("Quiet sets its alerts");
+            for (i, want) in [
+                p.alert_note,
+                p.alert_tip,
+                p.alert_important,
+                p.alert_warning,
+                p.alert_caution,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                same(alerts[i], opaque(want), name);
+            }
+            same(t.accent_soft, opaque(p.tint), name);
             same(t.code_bg, opaque(p.code_background), name);
             same(t.code_line, opaque(p.code_line), name);
             same(t.gutter, opaque(p.gutter), name);

@@ -105,6 +105,10 @@ pub(super) struct Pane {
     /// The Settings tab (`settings_tab.rs`): its pages in place of the note. It has no file, and no
     /// note is ever typed into it.
     pub(super) settings: Option<super::settings_tab::SettingsTab>,
+    /// The Home tab (`home.rs`): the day at a glance, in place of the note. No file, no note typed in it.
+    pub(super) home: Option<super::home::HomeTab>,
+    /// The Tasks tab (`tasks_tab.rs`): a filter over the vault's tasks, in place of the note.
+    pub(super) tasks: Option<super::tasks_tab::TasksTab>,
 }
 
 /// A pane of the window: its tabs, left to right (indices in `Shell::panes`), and the one it shows.
@@ -260,6 +264,8 @@ impl Shell {
             scratch: false,
             compare: None,
             settings: None,
+            home: None,
+            tasks: None,
         }
     }
 
@@ -314,6 +320,14 @@ impl Shell {
             || pane.editor.focus_handle(cx).is_focused(window)
             || pane
                 .settings
+                .as_ref()
+                .is_some_and(|page| page.focus.is_focused(window))
+            || pane
+                .home
+                .as_ref()
+                .is_some_and(|page| page.focus.is_focused(window))
+            || pane
+                .tasks
                 .as_ref()
                 .is_some_and(|page| page.focus.is_focused(window))
             || pane
@@ -665,7 +679,11 @@ impl Shell {
     pub(super) fn spare_tab(&self, cx: &App) -> bool {
         let pane = self.pane();
         // A comparison is a tab of its own: what opens next never takes its place.
-        if pane.compare.is_some() || pane.settings.is_some() {
+        if pane.compare.is_some()
+            || pane.settings.is_some()
+            || pane.home.is_some()
+            || pane.tasks.is_some()
+        {
             return false;
         }
         pane.preview

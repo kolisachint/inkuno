@@ -13,6 +13,7 @@ mod enlarge;
 mod feedback;
 mod find_bar;
 mod floating;
+mod home_tasks;
 mod image_tab;
 mod keyboard;
 mod keycaps;
@@ -300,7 +301,7 @@ fn isolated_config(root: &Path) -> std::sync::MutexGuard<'static, ()> {
     guard
 }
 
-/// A shell on a fresh vault in a temporary folder.
+/// A shell on a fresh vault in a temporary folder, on its empty note (not Home).
 pub(super) fn start<'a>(
     cx: &'a mut TestAppContext,
     name: &str,
@@ -321,7 +322,18 @@ pub(super) fn start<'a>(
         |window, cx| Shell::new(Some(root), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
+    // The window opens on Home; these journeys start on the empty note they type into, as before.
+    // Closing the Home tab, as a user does: the last tab closed gives way to a new empty note.
+    shell.update_in(cx, |s, window, cx| s.close_tabs(&[0], None, window, cx));
+    cx.run_until_parked();
     (root, shell, cx, config)
+}
+
+/// Closes the Home tab a window opens on (nothing to restore): these journeys start on the empty note
+/// they type into.
+pub(super) fn blank_note(shell: &Entity<Shell>, cx: &mut gpui::VisualTestContext) {
+    shell.update_in(cx, |s, window, cx| s.close_tabs(&[0], None, window, cx));
+    cx.run_until_parked();
 }
 
 /// The tabs the session kept for the first window: what a window that reopens its folder is given

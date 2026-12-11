@@ -29,9 +29,9 @@ struct ConflictSheet: View {
     /// Set once a clean merge applied silently: the sheet shows a spinner while it closes.
     @State private var mergedCleanly = false
 
-    /// The note the copy belongs to (the copy's name without the conflict marker).
+    /// The note the copy belongs to (the copy's name without the conflict marker, core `conflict_target`).
     private var targetURL: URL? {
-        ConflictMerge.target(ofConflictCopy: conflictURL)
+        VaultEntry.conflictTarget(ofConflictCopy: conflictURL)
     }
 
     var body: some View {
@@ -281,15 +281,5 @@ enum ConflictMerge {
     static func isMissingNote(_ error: Error) -> Bool {
         let issue = error as NSError
         return issue.domain == NSCocoaErrorDomain && issue.code == NSFileReadNoSuchFileError
-    }
-
-    /// The note a conflict copy belongs to (see `VaultEntry.conflictTarget(ofConflictCopy:)`).
-    static func target(ofConflictCopy url: URL) -> URL? {
-        VaultEntry.conflictTarget(ofConflictCopy: url)
-    }
-
-    /// Whether `url` names a conflict copy (`Name (conflict DATE).ext`).
-    static func isConflictCopy(_ url: URL) -> Bool {
-        target(ofConflictCopy: url) != nil
     }
 }

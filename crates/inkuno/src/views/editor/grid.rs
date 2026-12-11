@@ -13,6 +13,7 @@ use gpui::{
     fill, point, px, size,
 };
 
+use super::grid_math::{Formula, column_widths, formulas};
 use crate::{
     logic::{markdown as md, prefs::Prefs},
     ui::theme::Theme,
@@ -30,7 +31,7 @@ pub fn pads(theme: &Theme) -> (Pixels, Pixels) {
 /// Text width of a column whose cells are short or empty, and the narrowest
 /// it is given: below that, the table scrolls.
 const MIN_WIDE: f32 = 48.;
-const NARROWEST: f32 = 36.;
+pub(super) const NARROWEST: f32 = 36.;
 /// Room under a table that scrolls sideways: its thin scrollbar sits there, below the last
 /// line, and never over a cell.
 pub const SCROLL_ROOM: Pixels = px(12.);
@@ -47,7 +48,7 @@ const SHORT: usize = 6;
 
 /// Text of a cell laid out (on one line, or at its column's width).
 pub struct Shape {
-    line: Option<WrappedLine>,
+    pub(super) line: Option<WrappedLine>,
     /// Width of the longest unbreakable piece, measured when the text is on one line.
     narrow: Pixels,
     /// Width of its first `SHORT` characters: what a column keeps when its words break.
@@ -55,6 +56,8 @@ pub struct Shape {
     /// `\|` written, `|` shown: (byte, written length, shown length), as
     /// for the signs of a line.
     subs: Vec<(usize, usize, usize)>,
+    /// Inline formulas drawn over the gap their source left (see `shape`).
+    pub(super) formulas: Vec<Formula>,
 }
 
 /// Layouts from the last frame, reused while their text and width
@@ -185,74 +188,16 @@ fn longest(line: &WrappedLine) -> Pixels {
     widths.fold(px(0.), |a, b| a.max(b))
 }
 
-/// The shared level `l` of columns between `floors` and `sizes` (each one is
-/// `l` clamped to its bounds) that makes their sum `avail`, or 0 if even the floors overflow.
-fn level(floors: &[f32], sizes: &[f32], avail: f32) -> f32 {
-    let take = |l: f32| {
-        floors
-            .iter()
-            .zip(sizes)
-            .map(|(f, s)| l.clamp(*f, *s))
-            .sum::<f32>()
-    };
-    let (mut low, mut high) = (0., sizes.iter().copied().fold(0., f32::max));
-    for _ in 0..40 {
-        let mid = (low + high) / 2.;
-        if take(mid) > avail {
-            high = mid
-        } else {
-            low = mid
-        }
-    }
-    low
-}
-
-/// Content width of each column, like an HTML table: all the text on one
-/// line if the page allows it; otherwise short columns keep their width and long ones
-/// share the rest, without going below their longest word; and if even the words do not
-/// fit, they break, down to `short` (a few characters) each. Beyond that, the table is
-/// wider than the page and scrolls. `narrow`: longest word; `wide`: text on one line.
-pub fn column_widths(narrow: &[f32], wide: &[f32], short: &[f32], avail: f32) -> Vec<f32> {
-    let total = |v: &[f32]| v.iter().sum::<f32>();
-    if total(wide) <= avail {
-        return wide.to_vec();
-    }
-    let narrow: Vec<f32> = narrow.iter().zip(wide).map(|(n, w)| n.min(*w)).collect();
-    if total(&narrow) <= avail {
-        // One shared level for the columns that need it: short ones keep their width,
-        // long ones share the rest, without going below their longest word.
-        let l = level(&narrow, wide, avail);
-        return narrow
-            .iter()
-            .zip(wide)
-            .map(|(n, w)| l.clamp(*n, *w))
-            .collect();
-    }
-    // Lower the widest columns to one shared level, like water in vessels.
-    let l = level(&vec![0.; narrow.len()], &narrow, avail);
-    if l >= NARROWEST {
-        return narrow.iter().map(|n| n.min(l)).collect();
-    }
-    // The longest words do not fit: they break inside their cells, down to `short`.
-    let short: Vec<f32> = short.iter().zip(&narrow).map(|(s, n)| s.min(*n)).collect();
-    let l = level(&short, &narrow, avail);
-    narrow
-        .iter()
-        .zip(&short)
-        .map(|(n, s)| l.clamp(*s, *n))
-        .collect()
-}
-
 /// A cell: its content in the line and its laid-out text.
 #[derive(Clone)]
 pub struct Cell {
     /// Content, without surrounding spaces (bytes of the line); empty at the end of the line
     /// for a column it does not have.
     pub range: Range<usize>,
-    shape: Rc<Shape>,
+    pub(super) shape: Rc<Shape>,
     align: TextAlign,
     /// Text width: that of the column.
-    width: Pixels,
+    pub(super) width: Pixels,
     /// The text does not wrap (very big table): what overflows is cut.
     clip: bool,
 }
@@ -300,7 +245,7 @@ impl Cell {
     }
 
     /// Position of content byte `i`, from the cell's corner.
-    fn position(&self, i: usize, lh: Pixels) -> Point<Pixels> {
+    pub(super) fn position(&self, i: usize, lh: Pixels) -> Point<Pixels> {
         let Some(line) = &self.shape.line else {
             return point(self.shift(0), px(0.));
         };
@@ -368,6 +313,8 @@ pub struct TableRow {
     pad_y: Pixels,
     /// Room under the last line of a table wider than its page, for the scrollbar.
     scroll: Pixels,
+    /// Extra height for the tallest formula of the row, split above and below the text.
+    pub(super) grow: Pixels,
 }
 
 impl TableRow {
@@ -408,9 +355,9 @@ impl TableRow {
         self.xs[c] + LINE + self.pad_x
     }
 
-    /// Space above the text.
+    /// Space above the text: half of the row's growth goes above it.
     pub fn pad(&self) -> Pixels {
-        self.top + self.pad_y
+        self.top + self.pad_y + self.grow / 2.
     }
 
     /// Line height, for visual lines of `lh`.
@@ -418,7 +365,12 @@ impl TableRow {
         if self.hidden() {
             px(0.)
         } else {
-            self.pad() + lh * self.lines as f32 + self.pad_y + self.bottom + self.scroll
+            self.pad()
+                + lh * self.lines as f32
+                + self.pad_y
+                + self.grow / 2.
+                + self.bottom
+                + self.scroll
         }
     }
 
@@ -527,6 +479,7 @@ impl TableRow {
                     line.paint(origin, lh, cell.align, Some(area), window, cx)
                         .ok();
                 }
+                cell.paint_formulas(origin, lh, theme, window, cx);
             }
         }
         let mut rule = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| {
@@ -558,6 +511,7 @@ fn key(
     look: &Look,
     foot: u64,
     hide: bool,
+    gaps: bool,
 ) -> u64 {
     let mut hasher = Fast::default();
     (
@@ -569,6 +523,7 @@ fn key(
         f32::from(font_size(look.theme)).to_bits(),
         foot,
         hide,
+        gaps,
     )
         .hash(&mut hasher);
     hasher.finish()
@@ -578,8 +533,10 @@ fn key(
 /// a defined reference reads as a link, without hiding its brackets (see `footnote_flags`).
 /// `hide`: the markers of the text (`**`, backticks, the address of a link…) are not shown,
 /// as on the lines of the note that the caret is not on (see `layout::elided`).
+/// `gaps`: each inline formula is a gap of spaces as wide as its figure, and the figure is
+/// kept in the shape (`Shape::formulas`); a formula that is invalid keeps its source.
 #[allow(clippy::too_many_arguments)]
-fn shape(
+pub(super) fn shape(
     text_system: &WindowTextSystem,
     text: &str,
     wrap: Option<Pixels>,
@@ -588,6 +545,7 @@ fn shape(
     look: &Look,
     defined: &dyn Fn(&str) -> bool,
     hide: bool,
+    gaps: bool,
 ) -> Shape {
     if text.is_empty() {
         return Shape {
@@ -595,21 +553,46 @@ fn shape(
             narrow: px(0.),
             short: px(0.),
             subs: Vec::new(),
+            formulas: Vec::new(),
         };
     }
     let mut flags = vec![0u32; text.len()];
     md::inline(text, 0, &mut flags);
     md::footnote_flags(text, &mut flags, defined);
-    let hidden = if hide {
+    let mut hidden = if hide {
         super::layout::elided(text, 0, md::Kind::Para, &flags)
     } else {
         Vec::new()
     };
-    shape_flags(text_system, text, flags, wrap, bold, marked, look, &hidden)
+    let placed = if gaps {
+        formulas(text_system, text, look)
+    } else {
+        Vec::new()
+    };
+    // A marker inside a formula's source is part of the gap, not shown on its own.
+    hidden.retain(|&(a, b)| placed.iter().all(|(r, _, _)| b <= r.start || a >= r.end));
+    let ranges: Vec<(Range<usize>, usize)> = placed
+        .iter()
+        .map(|(r, _, spaces)| (r.clone(), *spaces))
+        .collect();
+    let mut shape = shape_flags(
+        text_system,
+        text,
+        flags,
+        wrap,
+        bold,
+        marked,
+        look,
+        &hidden,
+        &ranges,
+    );
+    shape.formulas = placed.into_iter().map(|(_, f, _)| f).collect();
+    shape
 }
 
 /// Shapes `text` with its `flags`; the byte ranges of `hidden` are not shown (they are
 /// substitutions of nothing, so that the caret and the selection still map through them).
+/// Each range of `gaps` (source bytes, and the number of spaces shown for it) is shown as spaces.
 #[allow(clippy::too_many_arguments)]
 fn shape_flags(
     text_system: &WindowTextSystem,
@@ -620,6 +603,7 @@ fn shape_flags(
     marked: &Option<Range<usize>>,
     look: &Look,
     hidden: &[(usize, usize)],
+    gaps: &[(Range<usize>, usize)],
 ) -> Shape {
     if bold {
         flags.iter_mut().for_each(|f| *f |= md::BOLD);
@@ -632,6 +616,17 @@ fn shape_flags(
     );
     let mut chars = text.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
+        if let Some((range, spaces)) = gaps.iter().find(|(r, _)| r.contains(&i)) {
+            if i == range.start {
+                subs.push((range.start, range.len(), *spaces));
+                shown_text.push_str(&" ".repeat(*spaces));
+                styles.resize(styles.len() + spaces, 0);
+            }
+            while chars.peek().is_some_and(|&(j, _)| j < range.end) {
+                chars.next();
+            }
+            continue;
+        }
         if let Some(&(a, b)) = hidden.iter().find(|&&(a, b)| (a..b).contains(&i)) {
             if i == a {
                 subs.push((a, b - a, 0));
@@ -695,6 +690,7 @@ fn shape_flags(
         narrow,
         short,
         subs,
+        formulas: Vec::new(),
     }
 }
 
@@ -837,7 +833,10 @@ fn rows(
     let mut wide = vec![MIN_WIDE; cols];
     let mut narrow = vec![NARROWEST; cols];
     let mut short = vec![0f32; cols];
+    // `alone`: the text as drawn off the caret (formulas as their gaps); `alone_src`: the source,
+    // which the row under the caret shows and wraps by.
     let mut alone = vec![vec![px(0.); cols]; lines.len()];
+    let mut alone_src = vec![vec![px(0.); cols]; lines.len()];
     // The row under the caret shows its source; the others hide their markers.
     let live = |r: usize| (lines[r].0..=lines[r].0 + lines[r].1.len()).contains(&cursor);
     let (pad_x, pad_y) = pads(look.theme);
@@ -855,14 +854,51 @@ fn rows(
             // Measured with the markers shown, whatever row holds the caret: the widths never
             // follow it (the live row shows its source, the others hide their markers when drawn).
             let (text, bold) = (text(r, c), r == 0);
-            let one = cache.shape(key(text, None, bold, &None, look, foot, false), || {
-                shape(text_system, text, None, bold, &None, look, defined, false)
-            });
-            if let Some(line) = &one.line {
+            let source = cache.shape(
+                key(text, None, bold, &None, look, foot, false, false),
+                || {
+                    shape(
+                        text_system,
+                        text,
+                        None,
+                        bold,
+                        &None,
+                        look,
+                        defined,
+                        false,
+                        false,
+                    )
+                },
+            );
+            // Formulas take their figure's width, whatever row holds the caret.
+            let drawn = if md::maths(text).is_empty() {
+                source.clone()
+            } else {
+                cache.shape(
+                    key(text, None, bold, &None, look, foot, false, true),
+                    || {
+                        shape(
+                            text_system,
+                            text,
+                            None,
+                            bold,
+                            &None,
+                            look,
+                            defined,
+                            false,
+                            true,
+                        )
+                    },
+                )
+            };
+            if let Some(line) = &source.line {
+                alone_src[r][c] = line.unwrapped_layout.width;
+            }
+            if let Some(line) = &drawn.line {
                 alone[r][c] = line.unwrapped_layout.width;
                 wide[c] = wide[c].max(f32::from(alone[r][c]) + room(r, c));
-                narrow[c] = narrow[c].max(f32::from(one.narrow) + room(r, c));
-                short[c] = short[c].max(f32::from(one.short) + room(r, c));
+                narrow[c] = narrow[c].max(f32::from(drawn.narrow) + room(r, c));
+                short[c] = short[c].max(f32::from(drawn.short) + room(r, c));
             }
         }
     }
@@ -909,6 +945,7 @@ fn rows(
                     pad_x,
                     pad_y,
                     scroll: px(0.),
+                    grow: px(0.),
                 });
             }
             let cells: Vec<Cell> = (0..cols)
@@ -925,11 +962,24 @@ fn rows(
                     // A text that fits on its line is not cut: GPUI's measure and wrapping
                     // differ by a few fractions of a pixel.
                     let width = widths[c] - px(room(r, c));
-                    let wrap = (alone[r][c] > width).then_some(width);
+                    // Off the caret the text is wrapped as drawn; the live row as its source.
                     let hide = !live(r);
-                    let shape = cache.shape(key(text, wrap, bold, &here, look, foot, hide), || {
-                        shape(text_system, text, wrap, bold, &here, look, defined, hide)
-                    });
+                    let whole = if hide { alone[r][c] } else { alone_src[r][c] };
+                    let wrap = (whole > width).then_some(width);
+                    let shape =
+                        cache.shape(key(text, wrap, bold, &here, look, foot, hide, hide), || {
+                            shape(
+                                text_system,
+                                text,
+                                wrap,
+                                bold,
+                                &here,
+                                look,
+                                defined,
+                                hide,
+                                hide,
+                            )
+                        });
                     Cell {
                         range,
                         shape,
@@ -939,8 +989,10 @@ fn rows(
                     }
                 })
                 .collect();
+            let lh = line_height(look.theme);
             Some(TableRow {
                 lines: cells.iter().map(Cell::lines).max().unwrap_or(1),
+                grow: cells.iter().fold(px(0.), |g, cell| g.max(cell.grow(lh))),
                 cells,
                 xs: xs.clone(),
                 header: r == 0,
@@ -1066,9 +1118,22 @@ pub fn geometry(
             let (text, bold) = (text(r, c), r == 0);
             // Measured with the markers shown, whatever row holds the caret: the shared columns
             // never follow it (see R5 in `rows`); the drawn rows hide them off the live line.
-            let one = cache.shape(key(text, None, bold, &None, look, foot, false), || {
-                shape(text_system, text, None, bold, &None, look, defined, false)
-            });
+            let one = cache.shape(
+                key(text, None, bold, &None, look, foot, false, false),
+                || {
+                    shape(
+                        text_system,
+                        text,
+                        None,
+                        bold,
+                        &None,
+                        look,
+                        defined,
+                        false,
+                        false,
+                    )
+                },
+            );
             if let Some(line) = &one.line {
                 *w = w.max(f32::from(line.unwrapped_layout.width) + room);
             }
@@ -1130,6 +1195,7 @@ pub fn big_row(
             pad_x: geom.pad_x,
             pad_y: geom.pad_y,
             scroll: px(0.),
+            grow: px(0.),
         };
     }
     let cells: Vec<Cell> = (0..geom.cols)
@@ -1143,9 +1209,22 @@ pub fn big_row(
                 });
             // A footnote keeps its source; the other markers hide off the live row (see `rows`).
             let hide = !live;
-            let shape = cache.shape(key(text, None, bold, &here, look, foot, hide), || {
-                shape(text_system, text, None, bold, &here, look, defined, hide)
-            });
+            let shape = cache.shape(
+                key(text, None, bold, &here, look, foot, hide, false),
+                || {
+                    shape(
+                        text_system,
+                        text,
+                        None,
+                        bold,
+                        &here,
+                        look,
+                        defined,
+                        hide,
+                        false,
+                    )
+                },
+            );
             // The header's last cell leaves the word-wrap switch its room.
             let width = if r == 0 && c + 1 == geom.cols {
                 geom.widths[c] - switch_room(geom.pad_x)
@@ -1181,6 +1260,9 @@ pub fn big_row(
         pad_x: geom.pad_x,
         pad_y: geom.pad_y,
         scroll: if last { geom.scroll } else { px(0.) },
+        // ponytail: a very big table shows the source of its formulas, and its cells keep their
+        // text on one line; drawing them needs the wrapped cells of `rows`.
+        grow: px(0.),
     }
 }
 

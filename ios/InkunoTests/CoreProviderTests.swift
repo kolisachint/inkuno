@@ -164,6 +164,9 @@ final class CoreProviderTests: XCTestCase {
 
     func testEnterInsideAFenceKeepsOnlyTheIndent() {
         XCTAssertEqual(provider.onEnter(line: "  - not a list", colUTF16: 14, inFence: true), .insert("  "))
+        // A quoted code block keeps its quote; a plain block's line that starts with `>` does not start one.
+        XCTAssertEqual(provider.onEnter(line: "> let x", colUTF16: 7, inFence: true, quoted: true), .insert("> "))
+        XCTAssertEqual(provider.onEnter(line: "> x", colUTF16: 3, inFence: true, quoted: false), .none)
     }
 
     func testEnterCountsTheCaretInUTF16() {

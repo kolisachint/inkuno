@@ -64,7 +64,7 @@ A **Typora-inspired, document-first writing app**:
   `mono()` (`crates/inkuno-ui/src/assets.rs:43`), overridable from prefs
   (`apply_fonts`, `crates/inkuno-ui/src/assets.rs:67`). IBM Plex Sans and Plex Mono are no
   longer bundled; they stay last in the `apply_fonts` fallback for people who have them
-  installed. Plex Serif ships but nothing draws with it (see `typography.md` §2, §5).
+  installed. The serif is Source Serif 4 SemiBold (`assets::serif()`), bundled; H1 and H2 draw with it, and so does the Home title (see `typography.md` §2, §5).
 - Fallback chain must cover CJK: the app's faces have no CJK glyphs, so
   `needs_system_font` (`crates/inkuno-ui/src/assets.rs:49`) sends those characters to a system font.
 

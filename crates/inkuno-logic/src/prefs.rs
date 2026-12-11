@@ -40,6 +40,9 @@ pub struct Prefs {
     /// in the config folder. Read when Inkuno starts, so a change takes effect at the next start. While a
     /// vault is open the scratch notes are in its `.inkuno/scratch` and this setting is not used.
     pub scratch: String,
+    /// The filters saved in the Tasks view, as (name, query), in the order they were saved: one
+    /// `filter=name<TAB>query` line each. A name is never empty and has no tab or line break.
+    pub filters: Vec<(String, String)>,
 }
 
 /// Which windows open when the app starts: every window of the last session, only the window of the
@@ -76,10 +79,10 @@ impl Launch {
 
 impl Prefs {
     /// The default body size; the reference every size proportion (UI scale, measure, headings) is taken from.
-    pub const SIZE: f32 = 15.;
-    /// Version of the file's layout, written on every save. Files without it (or with an older one) were
-    /// saved with the former default of 16 px, which then reads as `SIZE`.
-    pub const VERSION: u32 = 2;
+    pub const SIZE: f32 = 16.;
+    /// Version of the file's layout, written on every save. Version 3 is the V4.2 body of 16 px; a file
+    /// of an older version saved the former default of 15 px, which then reads as `SIZE`.
+    pub const VERSION: u32 = 3;
     /// The assistant's command when the setting is empty.
     pub const ASSISTANT: &'static str = "hoocode";
 
@@ -145,6 +148,7 @@ impl Prefs {
             launch: String::new(),
             open_folder: String::new(),
             scratch: String::new(),
+            filters: Vec::new(),
         };
         for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
             match key {
@@ -181,11 +185,18 @@ impl Prefs {
                 "launch" => prefs.launch = value.into(),
                 "open_folder" => prefs.open_folder = value.into(),
                 "scratch" => prefs.scratch = value.into(),
+                "filter" => {
+                    if let Some((name, query)) = value.split_once('\t')
+                        && !name.is_empty()
+                    {
+                        prefs.filters.push((name.into(), query.into()));
+                    }
+                }
                 _ => {}
             }
         }
-        // The former default of 16 px, kept by a file of an older version, is the default now.
-        if version < Self::VERSION && prefs.size == 16. {
+        // The former default of 15 px, kept by a file of an older version, is the default now.
+        if version < Self::VERSION && prefs.size == 15. {
             prefs.size = Self::SIZE;
         }
         prefs.size = prefs.size.clamp(11., 32.);
@@ -222,8 +233,21 @@ impl Prefs {
                 text.push_str(&format!("{key}={value}\n"));
             }
         }
+        for (name, query) in &self.filters {
+            // One line each: a line break in a name or a query would write a setting of its own.
+            let name = one_line(name, "\t\r\n");
+            let query = one_line(query, "\r\n");
+            text.push_str(&format!("filter={name}\t{query}\n"));
+        }
         text
     }
+}
+
+/// `text` with each character of `breaks` replaced by a space: what a saved line can hold.
+fn one_line(text: &str, breaks: &str) -> String {
+    text.chars()
+        .map(|c| if breaks.contains(c) { ' ' } else { c })
+        .collect()
 }
 
 #[cfg(test)]
@@ -232,19 +256,20 @@ mod tests {
 
     #[test]
     fn the_former_default_size_moves_to_the_new_one() {
-        // Saved before the Quiet typography (no `prefs` key, or an older one): a size of 16 was the default.
-        assert_eq!(Prefs::parse("theme=Quiet\nsize=16\n").size, 15.);
-        assert_eq!(Prefs::parse("prefs=1\nsize=16\n").size, 15.);
+        // Saved before the V4.2 body (no `prefs` key, or an older one): 15 px was the default, and every save writes it.
+        assert_eq!(Prefs::parse("theme=Quiet\nsize=15\n").size, 16.);
+        assert_eq!(Prefs::parse("prefs=2\nsize=15\n").size, 16.);
         // Any other size is kept as saved.
         assert_eq!(Prefs::parse("size=18\n").size, 18.);
-        // Saved with the version: a size of 16 is a choice.
-        let kept = Prefs::parse("prefs=2\nsize=16\n");
-        assert_eq!(kept.size, 16.);
+        assert_eq!(Prefs::parse("prefs=2\nsize=14\n").size, 14.);
+        // Saved with the version: a size of 15 is a choice.
+        let kept = Prefs::parse("prefs=3\nsize=15\n");
+        assert_eq!(kept.size, 15.);
         // Every save writes the version, and the migrated size is what the next read finds.
         assert_eq!(Prefs::parse(&kept.to_text()), kept);
-        let migrated = Prefs::parse("size=16\n");
-        assert_eq!(Prefs::parse(&migrated.to_text()).size, 15.);
-        assert!(migrated.to_text().starts_with("prefs=2\n"));
+        let migrated = Prefs::parse("size=15\n");
+        assert_eq!(Prefs::parse(&migrated.to_text()).size, 16.);
+        assert!(migrated.to_text().starts_with("prefs=3\n"));
     }
 
     #[test]
@@ -270,9 +295,9 @@ mod tests {
             ("Dracula", "Inter", "")
         );
         // Size clamped, and unreadable value ignored.
-        assert_eq!((prefs.size, Prefs::parse("size=NaN").size), (32., 15.));
+        assert_eq!((prefs.size, Prefs::parse("size=NaN").size), (32., 16.));
         assert_eq!(Prefs::parse(&prefs.to_text()), prefs);
-        assert!(prefs.to_text().contains("prefs=2\n"));
+        assert!(prefs.to_text().contains("prefs=3\n"));
         // Unknown keys are ignored (the removed `updates` setting reads as defaults).
         assert_eq!(Prefs::parse("updates=off\n"), Prefs::parse(""));
         // Page width and wide tables: absent until chosen.
@@ -395,5 +420,46 @@ mod tests {
         assert_eq!(Prefs::parse("theme=Quiet Dark\n").theme, "Dark");
         assert_eq!(Prefs::parse("theme=Quiet Light\n").theme, "Light");
         assert_eq!(Prefs::parse("theme=Quiet\n").theme, "Quiet");
+    }
+}
+
+#[cfg(test)]
+mod saved_filter_tests {
+    use super::*;
+
+    #[test]
+    fn saved_filters_are_kept_in_order_and_read_back() {
+        let prefs = Prefs {
+            filters: vec![
+                ("p1".into(), "p1".into()),
+                ("Work".into(), "#Work & !no date".into()),
+            ],
+            ..Prefs::parse("")
+        };
+        let text = prefs.to_text();
+        assert!(text.contains("filter=Work\t#Work & !no date\n"));
+        assert_eq!(Prefs::parse(&text).filters, prefs.filters);
+        // A line without a query, or with an empty name, is not a filter.
+        assert!(
+            Prefs::parse("filter=nothing\nfilter=\tq\n")
+                .filters
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_saved_filter_with_a_line_break_cannot_change_a_setting() {
+        let prefs = Prefs {
+            size: 18.,
+            filters: vec![("x\nsize=30".into(), "p1\r\nsize=30\ttab".into())],
+            ..Prefs::parse("")
+        };
+        let back = Prefs::parse(&prefs.to_text());
+        assert_eq!(back.size, 18.);
+        // The line breaks become spaces; a tab in the name would split it, so it becomes one too.
+        assert_eq!(
+            back.filters,
+            [("x size=30".into(), "p1  size=30\ttab".into())]
+        );
     }
 }

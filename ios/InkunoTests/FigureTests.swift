@@ -9,6 +9,16 @@ typealias LineLayout = Inkuno.LineLayout
 // The detection rules (fences, `$$` blocks, pandoc's inline rule, code spans) are tested in Rust
 // (`inkuno-logic` markdown/figures.rs, `inkuno-ffi` blocks.rs). These check the adapter's mapping.
 final class FigureBlockTests: XCTestCase {
+    func testQuotedMermaidAndFormulasAreFiguresOfTheirQuote() {
+        // The sources are read after the markers, and the lines are the quote's own.
+        let found = FigureBlock.detect(text: "> ```mermaid\n> graph LR\n> ```\n\n> $$\n> x^2\n> $$\n")
+        XCTAssertEqual(found.map(\.kind), [.mermaid, .mathDisplay])
+        XCTAssertEqual(found[0].source, "graph LR")
+        XCTAssertEqual(found[0].lines, 0...2)
+        XCTAssertEqual(found[1].source, "x^2")
+        XCTAssertEqual(found[1].lines, 4...6)
+    }
+
     func testMapsKindsLinesAndRanges() {
         let text = "# T\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nEuler's $e^{i\\pi}+1=0$ here.\n\n$$\nx\n$$\n"
         let found = FigureBlock.detect(text: text)
@@ -144,6 +154,116 @@ final class FigureLayoutTests: XCTestCase {
         )
     }
 
+    func testLiveFormulasPreviewAtTheirInlineSideBySide() {
+        let provider = CoreMarkdownProvider()
+        let text = "$a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 2)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        // The preview is the formula's inline size (60x30 px is a 10x5 pt natural formula), not its display size.
+        XCTAssertEqual(layout.placed.count, 2)
+        XCTAssertEqual(layout.placed[0].displaySize.width, 10, accuracy: 0.01)
+        // The formulas start after the strip's caption, at the column's left edge; the second follows the first past the gap.
+        let indent = FigureLayout.previewCaptionWidth + FigureLayout.gap
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, indent, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.x, indent + 10 + FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].previewOrigin.y, FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.y, FigureLayout.gap, accuracy: 0.01)
+        // Only the first formula carries the caption; no formula has a header or a magnifier band of its own.
+        XCTAssertTrue(layout.placed[0].previewCaption)
+        XCTAssertFalse(layout.placed[1].previewCaption)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 5, accuracy: 0.01)
+        // The strip is one row as tall as its caption: the gap, the row and the gap.
+        XCTAssertEqual(layout.spacing[0] ?? 0, 2 * FigureLayout.gap + FigureLayout.captionHeight, accuracy: 0.01)
+    }
+
+    func testALiveStripInAQuoteStartsPastTheQuoteInset() {
+        let provider = CoreMarkdownProvider()
+        let text = "> $a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 2)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        let inset = MarkdownLayoutFragment.quotePadding
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            quoteInset: { _ in inset }, lookup: { _ in stub }
+        )
+        // The caption and the formulas move past the quote's inset, so the caption does not sit over the bar.
+        XCTAssertEqual(layout.placed[0].previewInset, inset, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, inset + FigureLayout.previewCaptionWidth + FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.x,
+                       inset + FigureLayout.previewCaptionWidth + FigureLayout.gap + 10 + FigureLayout.gap, accuracy: 0.01)
+    }
+
+    func testABlockInAQuoteFitsTheColumnPastTheQuoteInset() {
+        let provider = CoreMarkdownProvider()
+        let text = "> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n\nafter\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        // A diagram exactly as wide as the whole column, at the probe's rate.
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!,
+            pixels: CGSize(width: 300 * FigureLayout.mermaidProbePixelsPerPoint, height: 100)
+        )
+        let inset = MarkdownLayoutFragment.quotePadding
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 5, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            quoteInset: { $0 < 4 ? inset : 0 }, lookup: { _ in stub }
+        )
+        // It is drawn past the quote's inset, so it shrinks to the narrower column instead of being cut at its right.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300 - inset, accuracy: 0.01)
+    }
+
+    func testAFailedLiveFormulaReservesNoStripRoom() {
+        let provider = CoreMarkdownProvider()
+        let text = "see $\\unknowncommand$ here\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in .failed }
+        )
+        // The source stays as typed: no preview is placed, and the line keeps no room below it.
+        XCTAssertTrue(layout.placed.isEmpty)
+        XCTAssertNil(layout.spacing[0])
+    }
+
+    func testLiveFormulasWrapToANewRowInTheStrip() {
+        let provider = CoreMarkdownProvider()
+        let text = "$a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        // The column fits the caption, one 10 pt formula and its gap, but not the second: 60 + 10 + 8 + 10 > 80.
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 80, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        let indent = FigureLayout.previewCaptionWidth + FigureLayout.gap
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, indent, accuracy: 0.01)
+        // The second formula starts the next row: below the first row (its caption height) and the gap between rows.
+        XCTAssertEqual(layout.placed[1].previewOrigin.x, indent, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.y, FigureLayout.gap + FigureLayout.captionHeight + FigureLayout.gap,
+                       accuracy: 0.01)
+        // Two rows, each as tall as the caption, with the gaps between and around them.
+        XCTAssertEqual(layout.spacing[0] ?? 0, 3 * FigureLayout.gap + 2 * FigureLayout.captionHeight, accuracy: 0.01)
+    }
+
     func testBuildHidesNothingLive() {
         let provider = CoreMarkdownProvider()
         let text = "$a+b$\n"
@@ -236,6 +356,102 @@ final class FigureLayoutTests: XCTestCase {
         // The width keeps the formula's aspect: 504 : 144 is 3.5, so 24 pt high is 84 pt wide.
         XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
     }
+
+    func testLivenessIsCaretOrRevealedLines() {
+        let figure = FigureBlock(kind: .mathDisplay, source: "x", lines: 2...4, range: NSRange(location: 0, length: 1))
+        XCTAssertTrue(FigureLayout.isLive(figure, caretLine: 3, revealedLines: []))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: 5, revealedLines: []))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: nil, revealedLines: []))
+        XCTAssertTrue(FigureLayout.isLive(figure, caretLine: 0, revealedLines: [4]))
+        XCTAssertFalse(FigureLayout.isLive(figure, caretLine: 0, revealedLines: [1]))
+    }
+
+    func testBuildLivenessFollowsRevealedLines() {
+        let text = "$$\n\\int_0^1 x^2\n$$\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 305, height: 322)
+        )
+        func layout(caret: Int?, revealed: Set<Int>) -> FigureLayout {
+            FigureLayout.build(
+                figures: figures, caretLine: caret, revealedLines: revealed, columnWidth: 300, scale: 3, dark: false,
+                ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+            )
+        }
+        XCTAssertFalse(layout(caret: nil, revealed: []).placed[0].live)
+        // A revealed line shows the block's source with the caret anywhere, and the figure previews below it.
+        XCTAssertTrue(layout(caret: nil, revealed: [1]).placed[0].live)
+        XCTAssertTrue(layout(caret: 2, revealed: []).placed[0].live)
+        XCTAssertFalse(layout(caret: 7, revealed: []).placed[0].live)
+    }
+
+    func testLiveInlineFormulaPreviewsBelowItsLine() {
+        let text = "see $e$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 504, height: 144)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        XCTAssertTrue(layout.placed[0].live)
+        // The source shows in its line, so no width is kerned in.
+        XCTAssertTrue(layout.inlineWidths.isEmpty)
+        // The preview is the formula's natural size (84 x 24 pt, under the column), with no header or magnifier of its own.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
+        // The line reserves its strip below it: the gap, the row as tall as the formula, and the gap.
+        XCTAssertEqual(layout.spacing[0] ?? -1, FigureLayout.gap + 24 + FigureLayout.gap, accuracy: 0.01)
+    }
+
+    func testCapToColumnKeepsAspectAndLeavesFittingSizes() {
+        XCTAssertEqual(
+            FigureLayout.capToColumn(CGSize(width: 400, height: 100), columnWidth: 300),
+            CGSize(width: 300, height: 75)
+        )
+        XCTAssertEqual(
+            FigureLayout.capToColumn(CGSize(width: 200, height: 100), columnWidth: 300),
+            CGSize(width: 200, height: 100)
+        )
+    }
+
+    func testWideInlineFormulaIsCappedToTheColumn() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        XCTAssertEqual(figures.count, 1)
+        // 12000 x 600 px at six pixels to the point is a 2000 x 100 pt formula: far wider than a 300 pt column.
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 12000, height: 600)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        let size = layout.placed[0].displaySize
+        XCTAssertEqual(size.width, 300, accuracy: 0.01)
+        // The aspect is kept: 2000 : 100 is 20 : 1, so the height is a twentieth of the width.
+        XCTAssertEqual(size.height / size.width, 0.05, accuracy: 0.0001)
+        // The kern reserves the capped width, so the line keeps the room the image draws in.
+        XCTAssertEqual(layout.inlineWidths[figures[0].range.location] ?? -1, 300, accuracy: 0.01)
+    }
+
+    func testLivePreviewOfAWideFormulaFitsTheColumn() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 12000, height: 600)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in stub }
+        )
+        // The strip's formulas start after the caption, so a live preview fits the column less that indent.
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300 - FigureLayout.previewCaptionWidth - FigureLayout.gap,
+                       accuracy: 0.01)
+    }
 }
 
 final class FigureStylerTests: XCTestCase {
@@ -243,17 +459,19 @@ final class FigureStylerTests: XCTestCase {
     private let provider = CoreMarkdownProvider()
     private let stubImage = UIImage(systemName: "square")!
 
-    private func styled(_ text: String, caretLine: Int?, lookup: ((FigureCache.Request) -> FigureCache.Entry)? = nil)
+    private func styled(_ text: String, caretLine: Int?, showMarkers: Bool = true,
+                        lookup: ((FigureCache.Request) -> FigureCache.Entry)? = nil)
         -> (storage: NSMutableAttributedString, layouts: [LineLayout], figures: FigureLayout) {
         let layouts = provider.documentLayout(text)
         let figures = FigureBlock.detect(layouts: layouts, text: text)
         let layout = FigureLayout.build(
-            figures: figures, caretLine: caretLine, columnWidth: 300, scale: 3, dark: false,
+            figures: figures, caretLine: caretLine, tables: layouts.tableBlocks,
+            showMarkersOnCaretLine: showMarkers, columnWidth: 300, scale: 3, dark: false,
             ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
             lookup: lookup ?? { _ in .loading }
         )
         let storage = NSMutableAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 16)])
-        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: true,
+        let styler = MarkdownStyler(provider: provider, textSize: 16, showMarkersOnCaretLine: showMarkers,
                                      traits: light, figureLayout: layout)
         styler.style(storage, layouts: layouts, lines: Array(layouts.indices), caretLine: caretLine)
         return (storage, layouts, layout)
@@ -313,6 +531,17 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertNil(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil))
     }
 
+    func testLiveInlineFormulaShowsSourceAndReservesItsPreview() {
+        let text = "see $a+b$ here\n\nnext\n"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 60, height: 30))
+        let (storage, layouts, layout) = styled(text, caretLine: 0, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$a+b$")
+        XCTAssertFalse(isHidden(storage, run.location))
+        // The line reserves the preview's room below its source, the room the layout computed.
+        XCTAssertGreaterThan(layout.spacing[0] ?? 0, 0)
+        XCTAssertEqual(spacingAfter(storage, line: layouts[0]), layout.spacing[0] ?? -1, accuracy: 0.01)
+    }
+
     func testFailedInlineStaysAsSource() {
         let text = "see $\\unknowncommand$ here\n"
         let (storage, _, layout) = styled(text, caretLine: nil, lookup: { _ in .failed })
@@ -327,6 +556,62 @@ final class FigureStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, 0))
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.errorHeight + FigureLayout.gap)
         XCTAssertGreaterThan(spacingAfter(storage, line: layouts[2]), 0)
+    }
+
+    func testTableBlocksAreListedInOrder() {
+        let text = "| a |\n| - |\n\npara\n\n| b |\n| - |"
+        XCTAssertEqual(provider.documentLayout(text).tableBlocks, [0...1, 5...6])
+    }
+
+    // A 600 x 30 px formula is 100 x 5 pt: wider than the header cell, so its column is the formula's.
+    func testTableFormulaHidesOffCaretAndWidensItsColumn() {
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let (storage, _, layout) = styled(text, caretLine: nil, lookup: { _ in ready })
+        let run = (text as NSString).range(of: "$x$")
+        XCTAssertTrue(isHidden(storage, run.location))
+        let width = layout.inlineWidths[run.location] ?? -1
+        XCTAssertEqual(width, 100, accuracy: 0.01)
+        XCTAssertEqual(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil) as? CGFloat ?? -1, width)
+        // The formula is placed, not live, so its view draws over the kern in the cell.
+        XCTAssertEqual(layout.placed.count, 1)
+        XCTAssertFalse(layout.placed[0].live)
+
+        // The leading pipe's spaces and the spaces before the trailing pipe are hidden, so the first column is the
+        // formula and the space after it, and the second is " two", in the body's face. The gap between them and the
+        // padding at the edges make up the table's width.
+        let twoAt = (text as NSString).range(of: "two").location
+        let face = storage.attribute(.font, at: twoAt, effectiveRange: nil) as! UIFont
+        let space = (" " as NSString).size(withAttributes: [.font: face]).width
+        let twoCell = (" two" as NSString).size(withAttributes: [.font: face]).width
+        let mark = storage.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark
+        let expected = 2 * MarkdownStyler.tablePadding + (width + space) + 2 * MarkdownStyler.tablePadding + twoCell
+        XCTAssertEqual(mark?.width ?? -1, expected, accuracy: 0.5)
+    }
+
+    func testTableFormulaShowsItsSourceOnTheCaret() {
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let run = (text as NSString).range(of: "$x$")
+        for caret in [0, 2] {
+            // The caret on the formula's row or on another row of the table: the raw Markdown shows, nothing draws.
+            let (storage, _, layout) = styled(text, caretLine: caret, lookup: { _ in ready })
+            XCTAssertFalse(isHidden(storage, run.location), "caret on line \(caret)")
+            XCTAssertNil(storage.attribute(.kern, at: NSMaxRange(run) - 1, effectiveRange: nil), "caret on line \(caret)")
+            XCTAssertTrue(layout.placed.isEmpty, "caret on line \(caret)")
+            XCTAssertNil(storage.attribute(.inkTableRow, at: 0, effectiveRange: nil), "caret on line \(caret)")
+        }
+    }
+
+    func testTableFormulaStaysHiddenWithTheSettingOff() {
+        // With "Show Markdown on the live line" off, a caret in the table does not reveal it: the table is drawn and
+        // its formula hides, as the table's own rule says (`MarkdownStyler.tableIsLive`).
+        let text = "| a | b |\n| - | - |\n| $x$ | two |"
+        let ready = FigureCache.Entry.ready(image: stubImage, pixels: CGSize(width: 600, height: 30))
+        let (storage, _, layout) = styled(text, caretLine: 2, showMarkers: false, lookup: { _ in ready })
+        XCTAssertTrue(isHidden(storage, (text as NSString).range(of: "$x$").location))
+        XCTAssertEqual(layout.placed.count, 1)
+        XCTAssertNotNil(storage.attribute(.inkTableRow, at: 0, effectiveRange: nil))
     }
 }
 
@@ -398,12 +683,36 @@ final class FigureControllerTests: XCTestCase {
         let done = expectation(description: "render lands") // inline math renders once, no probe
         let token = controller.figureCache.observeChanges { done.fulfill() }
         defer { controller.figureCache.removeObserver(token) }
-        controller.update(text: "see $a+b$ here\n")
+        // The caret leaves the formula's line, so the formula draws over its run.
+        controller.update(text: "see $a+b$ here\n\nnext\n")
         wait(for: [done], timeout: 30)
+        controller.textView.selectedRange = NSRange(location: 16, length: 0)
+        controller.selectionChanged()
         let views = figureViews(of: controller)
         XCTAssertEqual(views.count, 1)
         XCTAssertGreaterThan(views[0].frame.width, 10)
         XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
+    }
+
+    func testLiveInlineFormulaPreviewsBelowItsLine() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "render lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "see $a+b$ here\n\nnext\n")
+        wait(for: [done], timeout: 30)
+        // The caret goes into the formula's source: the view is a preview below the line, never over the source.
+        controller.textView.selectedRange = NSRange(location: 6, length: 0)
+        controller.selectionChanged()
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        // The formula sits in the line's strip, after the caption at the column's left edge, and draws no magnifier band:
+        // its view is the formula alone, under the line.
+        let inset = controller.textView.textContainerInset.left
+        XCTAssertGreaterThanOrEqual(views[0].frame.minX, inset + FigureLayout.previewCaptionWidth - 0.5)
+        XCTAssertLessThanOrEqual(views[0].frame.height, 1.6 * 16 * FigureLayout.maxInlineShare + 1)
+        XCTAssertLessThanOrEqual(views[0].frame.maxX, inset + controller.textView.textContainer.size.width + 0.5)
     }
 }
 

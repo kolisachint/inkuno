@@ -45,7 +45,7 @@ struct TrashView: View {
                             Spacer(minLength: 8)
                             Button("Restore") { restore(entry) }
                                 .font(InkType.scaled(15, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(InkColor.onAccent)
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 36)
                                 .background(InkColor.accent, in: RoundedRectangle(cornerRadius: InkRadius.ctaSmall, style: .continuous))

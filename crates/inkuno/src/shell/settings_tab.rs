@@ -279,6 +279,13 @@ impl Shell {
 
     /// Where input goes in the active pane when it is the Settings tab: `None` for a note.
     pub(super) fn settings_focus(&self, cx: &App) -> Option<FocusHandle> {
+        // The Home and Tasks tabs take input the same way: the filter field, or the page.
+        if let Some(tasks) = self.pane().tasks.as_ref() {
+            return Some(tasks.field.focus_handle(cx));
+        }
+        if let Some(home) = self.pane().home.as_ref() {
+            return Some(home.focus.clone());
+        }
         let page = self.pane().settings.as_ref()?;
         match (page.section, self.help.find.as_ref()) {
             (Section::Shortcuts, Some(find)) => Some(find.focus_handle(cx)),

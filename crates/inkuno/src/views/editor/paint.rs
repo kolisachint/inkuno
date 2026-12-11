@@ -1,5 +1,6 @@
 //! Painting the laid-out text, and drawing Mermaid and SVG figures in the background (`Job`).
 
+use super::block_shape::{callout_span, corners, corners_of, shape_span};
 use super::*;
 
 /// A figure drawn off the UI thread: laying out a large Mermaid diagram
@@ -326,6 +327,13 @@ impl Editor {
                     )
                 }
                 Kind::Quote => {
+                    // A quote's code or table is a block of its own: its band (below) has the corners, not the box.
+                    let boxed = !matches!(row.held(), Kind::Code | Kind::Fence | Kind::Table);
+                    let (head, foot) = if boxed {
+                        (row.head, row.foot)
+                    } else {
+                        (false, false)
+                    };
                     // A callout is its tinted shape alone, lined up with the code blocks; a plain quote keeps a thin neutral bar.
                     if let Some(tint) = row.tint {
                         // 7 % of the tint, a 1 px line of 22 %, and the alert's icon on its first line (not live).
@@ -333,14 +341,14 @@ impl Editor {
                         let (y, h) = callout_span(row, top, CALLOUT_ROOM * s);
                         let one = px(1.);
                         let rim = gpui::Edges {
-                            top: if row.head { one } else { px(0.) },
+                            top: if head { one } else { px(0.) },
                             right: one,
-                            bottom: if row.foot { one } else { px(0.) },
+                            bottom: if foot { one } else { px(0.) },
                             left: one,
                         };
                         window.paint_quad(quad(
                             block(px(0.), y, w, h),
-                            corners(t.block_radius(), row),
+                            corners_of(t.block_radius(), head, foot),
                             tint.opacity(0.07),
                             rim,
                             // 22 % of the tint over the page, so the rim is not drawn darker over the fill.
@@ -357,7 +365,7 @@ impl Editor {
                                 .corner_radii(corners(px(1.5), row)),
                             );
                         }
-                        if row.head && !row.live {
+                        if head && !row.live {
                             let icon = px(16. * s);
                             let at = Bounds::new(
                                 point(o.x + px(14. * s), text_top + (row.lh - icon) / 2.),
@@ -386,6 +394,23 @@ impl Editor {
                             );
                         }
                     }
+                    // A quoted code block: its band from the quote's inset, as a block at top level.
+                    if matches!(row.held(), Kind::Code | Kind::Fence) && !row.fold.whole() {
+                        let s = t.size / crate::logic::prefs::Prefs::SIZE;
+                        let right = if row.tint.is_some() {
+                            px(14. * s)
+                        } else {
+                            px(0.)
+                        };
+                        let (y, h) = shape_span(row, top, t.px(3.));
+                        window.paint_quad(
+                            fill(
+                                block(row.inset, y, (w - row.inset - right).max(px(0.)), h),
+                                t.code_bg,
+                            )
+                            .corner_radii(corners(t.band(), row)),
+                        );
+                    }
                 }
                 Kind::Rule if !row.live => {
                     let mid = top + row.height / 2.;
@@ -410,7 +435,7 @@ impl Editor {
                 _ => {}
             }
             // A table wider than the page is cut at its edges.
-            let frame = (row.kind == Kind::Table)
+            let frame = (row.held() == Kind::Table)
                 .then(|| {
                     self.tables
                         .iter()
@@ -419,7 +444,7 @@ impl Editor {
                 })
                 .flatten();
             let (left, wide) = frame.map_or((o.x, w), |f| (f.left(), f.size.width));
-            let mask = (row.kind == Kind::Table).then(|| ContentMask {
+            let mask = (row.held() == Kind::Table).then(|| ContentMask {
                 bounds: Bounds::new(point(left - px(2.), top), size(wide + px(4.), row.height)),
             });
             if row.hidden() {
@@ -436,13 +461,13 @@ impl Editor {
             }
             window.with_content_mask(mask, |window| {
                 // In a table, the header background goes under the selection.
-                let table_top = point(o.x - row.dx, top);
+                let table_top = point(o.x + row.inset - row.dx, top);
                 // In a pending change the header keeps the wash, not its own band.
                 if let (Some(grid), None) = (&row.grid, wash) {
                     // The table ends here when nothing but dash lines follows.
                     let ends = self.rows[i + 1..]
                         .iter()
-                        .take_while(|r| r.kind == Kind::Table)
+                        .take_while(|r| r.held() == Kind::Table)
                         .all(Row::hidden);
                     grid.paint_back(
                         Bounds::new(point(left, top), size(wide, row.height - row.gap)),
@@ -497,7 +522,7 @@ impl Editor {
                                 range.end.min(end) - row.start,
                                 row.lh,
                             ) {
-                                rect(x - row.dx, y, w, row.lh, all);
+                                rect(x + row.inset - row.dx, y, w, row.lh, all);
                             }
                         } else if a.y == b.y {
                             rect(a.x, a.y, b.x - a.x + tail, row.lh, all);
@@ -545,7 +570,7 @@ impl Editor {
                     if let Some(grid) = &row.grid {
                         grid.spans(r.start, r.end, row.lh)
                             .into_iter()
-                            .map(|(x, y, w)| (x - row.dx, y, w))
+                            .map(|(x, y, w)| (x + row.inset - row.dx, y, w))
                             .collect()
                     } else if a.y == b.y {
                         vec![(a.x, a.y, b.x - a.x)]
@@ -555,9 +580,17 @@ impl Editor {
                 };
                 // Tags are pills: the accent at 10 % behind the text, a little wider and shorter than the line, so
                 // that the text and the line's height stay where they are. A tag cut by a wrap is one pill per line.
-                if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
+                if !matches!(
+                    row.held(),
+                    Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule
+                ) {
                     let (pad, tall, lift) = (t.px(3.), row.lh * 0.78, row.lh * 0.11);
-                    for r in md::tags(&self.content[row.start..end], row.kind == Kind::Table) {
+                    for r in row
+                        .marks(&self.content[row.start..end])
+                        .tags
+                        .iter()
+                        .cloned()
+                    {
                         for (x, y, width) in spans_of(r) {
                             window.paint_quad(
                                 fill(
@@ -572,7 +605,7 @@ impl Editor {
                     if let Some(chip) = t.chip {
                         let scale = t.size / crate::logic::prefs::Prefs::SIZE;
                         let (pad, tall, lift) = (px(4. * scale), row.lh * 0.82, row.lh * 0.09);
-                        let flags = md::flags(&self.content[row.start..end], 0);
+                        let flags = &row.marks(&self.content[row.start..end]).flags;
                         let mut i = 0;
                         while i < flags.len() {
                             if flags[i] & md::CODE == 0 {
@@ -597,10 +630,11 @@ impl Editor {
                     }
                 }
                 // Highlighted text (`==text==`), under the selection; matches and comments go over it.
-                if !matches!(row.kind, Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule) {
-                    for (r, color) in
-                        md::highlights(&self.content[row.start..end], row.kind == Kind::Table)
-                    {
+                if !matches!(
+                    row.held(),
+                    Kind::Code | Kind::Fence | Kind::Meta | Kind::Rule
+                ) {
+                    for &(ref r, color) in &row.marks(&self.content[row.start..end]).highlights {
                         mark(
                             &(row.start + r.start..row.start + r.end),
                             t.highlight(color),
@@ -618,8 +652,13 @@ impl Editor {
                 }
                 // Text that carries a comment (v2 `.cm`): a yellow wash and a 1.5 px gold underline under each piece
                 // of it on the line. The comment is opened from its passage, the sidebar or the menu, not a margin dot.
-                if !matches!(row.kind, Kind::Code | Kind::Fence) {
-                    for (_, noted, _) in md::comments(&self.content[row.start..end]) {
+                if !matches!(row.held(), Kind::Code | Kind::Fence) {
+                    for (_, noted, _) in row
+                        .marks(&self.content[row.start..end])
+                        .comments
+                        .iter()
+                        .cloned()
+                    {
                         mark(
                             &(row.start + noted.start..row.start + noted.end),
                             crate::ui::widgets::passage_tint(t),
@@ -759,7 +798,7 @@ impl Editor {
                     if let Some(line) = row.shaped.line.as_ref().filter(|_| !row.src_hidden()) {
                         let at = lead.map_or(px(0.), |l| l.width);
                         // A code line scrolls under its gutter, which stays in view: its text is cut there.
-                        let mask = (row.kind == Kind::Code).then(|| ContentMask {
+                        let mask = (row.held() == Kind::Code).then(|| ContentMask {
                             bounds: Bounds::new(
                                 point(o.x + row.gutter, top),
                                 size(self.width - row.gutter, row.height),
@@ -850,7 +889,7 @@ impl Editor {
             }
             if let Some((image, s)) = &row.image {
                 let at = block(
-                    centred(w, s.width),
+                    row.inset + centred(w - row.inset, s.width),
                     o.y + row.image_top(),
                     s.width,
                     s.height,
@@ -889,17 +928,20 @@ impl Editor {
                     );
                     caption
                         .paint(
-                            point(o.x, o.y + row.image_top() + s.height.max(COPY_SIZE)),
+                            point(
+                                o.x + row.inset,
+                                o.y + row.image_top() + s.height.max(COPY_SIZE),
+                            ),
                             CAPTION,
                             TextAlign::Center,
-                            Some(w),
+                            Some(w - row.inset),
                             window,
                             cx,
                         )
                         .ok();
                 }
             } else if let Some(frame) = &row.frame {
-                let left = centred(w, frame.size.width);
+                let left = row.inset + centred(w - row.inset, frame.size.width);
                 let at = block(
                     left,
                     o.y + row.image_top(),
@@ -1020,7 +1062,7 @@ impl Editor {
             }
         }
         if self.content.is_empty() {
-            // The rest of the empty page (date, keys, notes to reread) is in `Shell::render_empty`.
+            // Only the placeholder: Home is a tab of its own, never drawn over a note.
             label(tr("Write here…", "Écrivez ici…"), t.soft, window)
                 .paint(
                     point(o.x + px(8.), o.y + px(3.)),
@@ -1101,6 +1143,19 @@ impl Editor {
                 size(w + px(12.), px(2.)),
             );
             window.paint_quad(fill(line, t.accent).corner_radii(px(1.)));
+        }
+        // The current line: a 2 px accent bar in the left margin, 14 px from the text (the prototype's `.b.live`,
+        // inset 4 px from the line's top and bottom), so the line the caret is on reads at a glance.
+        if focused
+            && !self.readonly
+            && let Some(row) = self.row_at(cursor).map(|r| &self.rows[r])
+            && !row.collapsed
+        {
+            let s = t.size / crate::logic::prefs::Prefs::SIZE;
+            let top = o.y + row.y + row.pad + px(4. * s);
+            let height = (row.height - row.pad - px(8. * s)).max(px(0.));
+            let bar = Bounds::new(point(o.x - px(14. * s), top), size(px(2.), height));
+            window.paint_quad(fill(bar, t.accent).corner_radii(px(1.)));
         }
         for (n, (range, frame)) in self.tables.iter().enumerate() {
             let hover = self.table_hover.filter(|(at, _)| *at == range.start);
@@ -1416,39 +1471,4 @@ impl Editor {
             .ok();
         }
     }
-}
-
-/// The corners a line of a block rounds: the top ones if it starts the block, the bottom ones if it ends it.
-fn corners(radius: Pixels, row: &Row) -> Corners<Pixels> {
-    let (top, bottom) = (
-        if row.head { radius } else { px(0.) },
-        if row.foot { radius } else { px(0.) },
-    );
-    Corners {
-        top_left: top,
-        top_right: top,
-        bottom_right: bottom,
-        bottom_left: bottom,
-    }
-}
-
-/// Where a line of a filled block is drawn, from the top of the line and for its height: the first and last
-/// lines stay `clear` of their edge, so that two blocks one after the other do not touch.
-/// A callout's box: the block gap above its label stays outside it, so the room of the box (`room`) is
-/// its padding; the box runs to the bottom of the last line's room.
-fn callout_span(row: &Row, top: Pixels, room: Pixels) -> (Pixels, Pixels) {
-    let gap = if row.head {
-        (row.pad - room).max(px(0.))
-    } else {
-        px(0.)
-    };
-    (top + gap, row.height - gap)
-}
-
-fn shape_span(row: &Row, top: Pixels, clear: Pixels) -> (Pixels, Pixels) {
-    let (above, below) = (
-        if row.head { clear } else { px(0.) },
-        if row.foot { clear } else { px(0.) },
-    );
-    (top + above, row.height - above - below)
 }

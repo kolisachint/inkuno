@@ -26,14 +26,47 @@ final class FigureView: UIView {
     private let showSource = UIButton(type: .system)
 
     private var contentWidth: CGFloat = 0
-    /// An inline formula draws tight in its line: no gaps, no caption, no magnifier.
+    /// The bar of a figure in a quote, drawn at the quote's left edge: the view starts `quoteInset` past it. 0 off a quote,
+    /// and then no bar is drawn.
+    var quoteInset: CGFloat = 0 {
+        didSet {
+            quoteBar.isHidden = quoteInset <= 0
+            calloutTint.isHidden = calloutKind == nil || quoteInset <= 0
+            setNeedsLayout()
+        }
+    }
+    private let quoteBar = UIView()
+    /// The kind of the callout (`> [!TYPE]`) a block figure sits in, if any: its bar takes the kind's colour and its
+    /// background the same tint as the callout's lines (`MarkdownLayoutFragment.drawCallout`), since the figure's source
+    /// hides and the styler drops the callout's attributes from its lines. Nil off a callout: the plain quote bar.
+    var calloutKind: String? {
+        didSet {
+            updateBarColours()
+            setNeedsLayout()
+        }
+    }
+    private let calloutTint = UIView()
+    /// An inline formula draws tight: no gaps, no header, no magnifier. Off the caret it sits in its line; live, it
+    /// sits in its line's preview strip. A block figure sits below its line with the gaps, the Preview caption and the magnifier.
     var tight = false
+    /// A live inline formula, drawn in its line's preview strip. Its caption (only on the strip's first formula) sits
+    /// at the quote's text edge (the column's left edge off a quote), `captionX` from the view's left edge, beside the formulas.
+    private var strip = false
+    private var captionX: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
+        // Sideways only, and only while the image is wider than the column (`layoutSubviews`): a vertical drag over the
+        // figure scrolls the note, and a horizontal one scrolls the figure once it locks to that direction.
+        scrollView.alwaysBounceVertical = false
+        scrollView.alwaysBounceHorizontal = false
+        scrollView.isDirectionalLockEnabled = true
         scrollView.delegate = self
+        // The callout's tint sits behind the figure, from the bar to the column's right edge (`layoutSubviews`).
+        calloutTint.isHidden = true
+        addSubview(calloutTint)
         addSubview(scrollView)
         scrollView.addSubview(imageView)
         imageView.isAccessibilityElement = true
@@ -55,6 +88,10 @@ final class FigureView: UIView {
         showSource.addTarget(self, action: #selector(showSourceTapped), for: .touchUpInside)
         showSource.isHidden = true
         addSubview(showSource)
+        quoteBar.backgroundColor = UIColor(InkColor.line)
+        quoteBar.layer.cornerRadius = MarkdownLayoutFragment.quoteBarWidth / 2
+        quoteBar.isHidden = true
+        addSubview(quoteBar)
         indicator.backgroundColor = UIColor.tertiaryLabel
         indicator.layer.cornerRadius = 1
         indicator.isHidden = true
@@ -62,7 +99,11 @@ final class FigureView: UIView {
         indicator.addSubview(thumb)
         thumb.backgroundColor = UIColor.secondaryLabel
         thumb.layer.cornerRadius = 1
+        // The tap must not cancel touches: a cancelled touch would stop the magnifier and Show source buttons, which
+        // sit under it. The delegate hands the buttons' own taps to the buttons (`shouldReceive`).
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
         addGestureRecognizer(tap)
     }
 
@@ -76,7 +117,11 @@ final class FigureView: UIView {
     func configure(placed: PlacedFigure, columnWidth: CGFloat) {
         imageView.accessibilityLabel = placed.figure.source
         errorLabel.accessibilityLabel = placed.figure.source
-        captionLabel.isHidden = tight || !placed.live
+        strip = placed.figure.kind == .mathInline && placed.live
+        // The strip's caption starts at the line's text edge: past a quote's inset, so it does not sit over the bar.
+        captionX = placed.previewInset - placed.previewOrigin.x
+        // A block's caption shows while its source does; a strip's shows on its first formula only.
+        captionLabel.isHidden = !placed.live || (tight && !placed.previewCaption)
         magnifier.isHidden = tight
         scrollView.isHidden = true
         imageView.isHidden = true
@@ -106,11 +151,18 @@ final class FigureView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // The quote's bar sits left of the view, in the quote's inset (`quoteInset`), over the whole figure.
+        quoteBar.frame = CGRect(x: -quoteInset, y: 0, width: MarkdownLayoutFragment.quoteBarWidth, height: bounds.height)
+        calloutTint.frame = CGRect(x: -quoteInset, y: 0, width: quoteInset + bounds.width, height: bounds.height)
         var top: CGFloat = tight ? 0 : FigureLayout.gap
-        // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band.
-        let header = magnifier.isHidden ? (captionLabel.isHidden ? 0 : FigureLayout.captionHeight) : FigureLayout.magnifierBand
+        // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band. A strip's
+        // caption sits beside its formula at the column's left edge, so the formula takes the whole view.
+        let header = strip ? 0
+            : (magnifier.isHidden ? (captionLabel.isHidden ? 0 : FigureLayout.captionHeight) : FigureLayout.magnifierBand)
         if !captionLabel.isHidden {
-            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width - Self.magnifierSize, height: header)
+            captionLabel.frame = strip
+                ? CGRect(x: captionX, y: 0, width: FigureLayout.previewCaptionWidth, height: FigureLayout.captionHeight)
+                : CGRect(x: 0, y: top, width: bounds.width - Self.magnifierSize, height: header)
         }
         // The 44 pt hit area is centred on the band.
         magnifier.frame = CGRect(
@@ -126,8 +178,12 @@ final class FigureView: UIView {
             let bottomGap = tight ? 0 : FigureLayout.gap
             let imageHeight = max(0, bounds.height - top - bottomGap)
             scrollView.frame = CGRect(x: 0, y: top, width: bounds.width, height: imageHeight)
-            scrollView.contentSize = CGSize(width: contentWidth, height: imageHeight)
-            if contentWidth > scrollView.bounds.width + 1 {
+            // A wider image is the content, so it scrolls sideways at its display width; one that fits is centred and
+            // does not scroll (the scroll view is disabled, so the note's own pan is the only one over it).
+            let overflows = contentWidth > scrollView.bounds.width + 1
+            scrollView.isScrollEnabled = overflows
+            scrollView.contentSize = CGSize(width: max(contentWidth, scrollView.bounds.width), height: imageHeight)
+            if overflows {
                 indicator.isHidden = false
                 imageView.frame = CGRect(x: 0, y: 0, width: contentWidth, height: imageHeight)
             } else {
@@ -153,6 +209,22 @@ final class FigureView: UIView {
         }
     }
 
+    /// The bar and the tint of the figure's quote: the callout's colour under an alert, else the soft quote bar.
+    private func updateBarColours() {
+        guard let calloutKind else {
+            quoteBar.backgroundColor = UIColor(InkColor.line)
+            quoteBar.layer.cornerRadius = MarkdownLayoutFragment.quoteBarWidth / 2
+            calloutTint.isHidden = true
+            return
+        }
+        // The callout's bar is square, as `drawCallout` draws it; its tint is the kind's colour at a tenth.
+        let colour = UIColor(CalloutMark.color(for: calloutKind))
+        quoteBar.backgroundColor = colour
+        quoteBar.layer.cornerRadius = 0
+        calloutTint.backgroundColor = colour.withAlphaComponent(0.1)
+        calloutTint.isHidden = quoteInset <= 0
+    }
+
     @objc private func tapped() {
         onTap?()
     }
@@ -163,6 +235,14 @@ final class FigureView: UIView {
 
     @objc private func showSourceTapped() {
         onShowSource?()
+    }
+}
+
+extension FigureView: UIGestureRecognizerDelegate {
+    /// A touch on a button is the button's: the figure's tap ignores it, so the magnifier does not also reveal the source.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let view = touch.view else { return true }
+        return !(view.isDescendant(of: magnifier) || view.isDescendant(of: showSource))
     }
 }
 

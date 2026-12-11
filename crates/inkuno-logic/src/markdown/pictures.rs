@@ -148,6 +148,22 @@ fn source(raw: &str) -> String {
     }
 }
 
+/// The size `(width, height)` a picture of `natural` size draws at in a text column `column` wide,
+/// when the markup gives no `width=` or `height=`: a picture narrower than half the column keeps its
+/// natural size, and one at or above half fills the column, the aspect kept. So it never draws wider
+/// than the column (the desktop's `fit`, without attributes). `(0, 0)` when a size or the column is
+/// not above zero.
+pub fn display_size(natural: (f64, f64), column: f64) -> (f64, f64) {
+    let (w, h) = natural;
+    if !(w > 0.0 && h > 0.0 && column > 0.0) {
+        return (0.0, 0.0);
+    }
+    if w < column / 2.0 {
+        return (w, h);
+    }
+    (column, column * h / w)
+}
+
 /// Whether the source is an http or https URL.
 pub fn is_remote(src: &str) -> bool {
     let lower = src.get(..8).unwrap_or(src).to_ascii_lowercase();
@@ -247,6 +263,28 @@ pub fn free_name(name: &str, slot: impl Fn(&str) -> Slot) -> (String, Slot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_narrower_than_half_the_column_keeps_its_size() {
+        assert_eq!(display_size((140.0, 70.0), 300.0), (140.0, 70.0));
+        assert_eq!(display_size((149.0, 10.0), 300.0), (149.0, 10.0));
+    }
+
+    #[test]
+    fn a_picture_of_half_the_column_or_more_fills_it() {
+        assert_eq!(display_size((150.0, 75.0), 300.0), (300.0, 150.0));
+        assert_eq!(display_size((200.0, 100.0), 300.0), (300.0, 150.0));
+        assert_eq!(display_size((400.0, 200.0), 300.0), (300.0, 150.0));
+        assert_eq!(display_size((100.0, 300.0), 200.0), (200.0, 600.0));
+    }
+
+    #[test]
+    fn no_size_without_a_positive_picture_and_column() {
+        assert_eq!(display_size((0.0, 10.0), 300.0), (0.0, 0.0));
+        assert_eq!(display_size((10.0, 0.0), 300.0), (0.0, 0.0));
+        assert_eq!(display_size((10.0, 10.0), 0.0), (0.0, 0.0));
+        assert_eq!(display_size((f64::NAN, 10.0), 300.0), (0.0, 0.0));
+    }
 
     #[test]
     fn html_and_markdown_pictures() {

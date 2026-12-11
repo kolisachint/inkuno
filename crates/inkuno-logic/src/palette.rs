@@ -40,55 +40,55 @@ pub struct Seeds {
 /// The raw inputs of Dark, the built-in theme that follows a dark system.
 pub const DARK_SEEDS: Seeds = Seeds {
     seeds: [
-        0x1c1c1e, 0xe6e6e6, 0x737477, 0x3a85f7, 0x232325, 0x2c2c2e, 0x38393b,
+        0x1b1f1d, 0xe8ebe8, 0x7a837d, 0x7cc4a0, 0x202523, 0x232825, 0x3a423d,
     ],
-    link: 0x8ab4f8,
-    ground: 0x141517,
+    link: 0x93d1b1,
+    ground: 0x131614,
     syntax: [0x8d9096, 0xe06c75, 0xd8b25c, 0xc58af9, 0x6cb6ff, 0x98c379],
     todo_box: 0.40,
     dots: 0.40,
-    quote_bar: 0x676767,
-    chip: 0x262628,
-    chip_line: 0x3a3b3e,
-    code_line: 0x36373a,
-    gutter: 0x1f1f21,
-    gutter_num: 0x868686,
-    th: 0x232325,
+    quote_bar: 0x4e5f54,
+    chip: 0x252b28,
+    chip_line: 0x364039,
+    code_line: 0x2e3531,
+    gutter: 0x1e2321,
+    gutter_num: 0x5b645e,
+    th: 0x232926,
     grid: 0xffffff,
     table_alpha: 0.12,
     ring_alpha: 0.12,
-    alerts: [0x6ea6ff, 0x58c48a, 0xa98bff, 0xe0a23c, 0xff7b72],
-    popover: 0x2a2a2c,
+    alerts: [0x6ea6ff, 0x7cc4a0, 0xa98bff, 0xe0a23c, 0xff7b72],
+    popover: 0x232825,
     caution: 0xff7b72,
 };
 
 /// The raw inputs of Light, the built-in theme that follows a light system.
 pub const LIGHT_SEEDS: Seeds = Seeds {
     seeds: [
-        0xffffff, 0x1f2225, 0x9c9fa0, 0x3a85f7, 0xfbfbfb, 0xffffff, 0xeaebeb,
+        0xffffff, 0x1c1f1d, 0x858b86, 0x2f6f57, 0xf7f7f3, 0xffffff, 0xcfd2cc,
     ],
-    link: 0x105592,
-    ground: 0xeff0f1,
+    link: 0x2f6f57,
+    ground: 0xf2f1ec,
     syntax: [0x8d9096, 0xb2565c, 0x89713a, 0x9759b3, 0x3878b1, 0x5f7e43],
     todo_box: 0.40,
     dots: 0.45,
-    quote_bar: 0xc9cacb,
-    chip: 0xf6f6f7,
-    chip_line: 0xe2e3e3,
-    code_line: 0xeaebeb,
-    gutter: 0xf8f8f8,
-    gutter_num: 0xb9babc,
-    th: 0xf8f8f8,
+    quote_bar: 0xb7c4b9,
+    chip: 0xf1f2ec,
+    chip_line: 0xe0e3db,
+    code_line: 0xe5e6df,
+    gutter: 0xf2f2ed,
+    gutter_num: 0xa3a8a3,
+    th: 0xf4f4ef,
     grid: 0x000000,
     table_alpha: 0.09,
     ring_alpha: 0.08,
     alerts: [0x2f6fd6, 0x2f8a57, 0x7c4dd6, 0xa8650a, 0xc93a3a],
-    popover: 0xfafafa,
+    popover: 0xfdfdfb,
     caution: 0xc93a3a,
 };
 
-/// The alphas of the hover, pressed and pill washes: the text colour at these alphas, the same
-/// in both themes and in every derived one (`theme.rs` `Theme::of`).
+/// The alphas of the hover, pressed and pill washes: the text colour at these alphas, in Dark and in
+/// every derived theme (`theme.rs` `Theme::of`). Light has its own (`LIGHT.hover_alpha` and the others).
 pub const HOVER_ALPHA: f32 = 0.07;
 pub const PRESSED_ALPHA: f32 = 0.13;
 pub const PILL_ALPHA: f32 = 0.072;
@@ -122,6 +122,9 @@ pub struct Palette {
 
     // Accent and links
     pub accent: u32,
+    /// Text and icons drawn on the accent (a filled button or chip): white on the light accent, deep green on the
+    /// dark theme's mint, as the prototype's `--on-accent`.
+    pub on_accent: u32,
     /// The selection: `selection` at `selection_alpha`.
     pub selection: u32,
     pub selection_alpha: f64,
@@ -188,25 +191,28 @@ pub struct Palette {
 
 /// Dark: the desktop's Dark look, as its contrast rules resolve it.
 pub const DARK: Palette = Palette {
-    page: 0x0b0b0c,
+    page: 0x0e100f,
     ground: DARK_SEEDS.ground,
     sheet: DARK_SEEDS.seeds[0],
     ink: DARK_SEEDS.seeds[1],
-    soft: 0x959596,
+    soft: 0xa3aba5,
     faint: DARK_SEEDS.seeds[2],
-    icon: 0xc9cacb,
-    side_ink_alpha: 0.82,
-    line: 0x737477,
+    icon: 0xc2c9c4,
+    side_ink_alpha: 0.84,
+    line: DARK_SEEDS.seeds[2],
     hover_alpha: HOVER_ALPHA as f64,
     pressed_alpha: PRESSED_ALPHA as f64,
     pill_alpha: PILL_ALPHA as f64,
-    accent: 0x7faffa,
+    // The prototype's #7cc4a0, lifted by the desktop's contrast rule (4.5:1 as text on the sheet and the selection).
+    accent: 0x8acaaa,
+    on_accent: 0x0f1f17,
     selection: DARK_SEEDS.seeds[3],
-    selection_alpha: 0.25,
+    selection_alpha: 0.26,
     link: DARK_SEEDS.link,
-    tint: 0x3a85f7,
-    highlight: 0x4b8ff8,
-    highlight_alpha: 0.24,
+    // Pre-blended: the accent at 13 % over the sheet.
+    tint: 0x28342e,
+    highlight: DARK_SEEDS.seeds[3],
+    highlight_alpha: 0.16,
     code_background: DARK_SEEDS.seeds[4],
     code_line: DARK_SEEDS.code_line,
     gutter: DARK_SEEDS.gutter,
@@ -218,9 +224,9 @@ pub const DARK: Palette = Palette {
     chip_line: DARK_SEEDS.chip_line,
     popover: DARK_SEEDS.popover,
     quote: DARK_SEEDS.quote_bar,
-    segment: 0x202022,
-    segment_on: 0x3a3a3c,
-    field: 0x6f7174,
+    segment: 0x202523,
+    segment_on: 0x3a433e,
+    field: DARK_SEEDS.seeds[6],
     syntax_comment: DARK_SEEDS.syntax[0],
     syntax_keyword: DARK_SEEDS.syntax[1],
     syntax_string: DARK_SEEDS.syntax[2],
@@ -232,14 +238,14 @@ pub const DARK: Palette = Palette {
     alert_important: DARK_SEEDS.alerts[2],
     alert_warning: DARK_SEEDS.alerts[3],
     alert_caution: DARK_SEEDS.alerts[4],
-    toast: 0xe6e6e6,
-    toast_ink: 0x1c1c1e,
-    add_wash: 0x1f3326,
-    delete_wash: 0x432123,
+    toast: 0xe8ebe8,
+    toast_ink: 0x1b1f1d,
+    add_wash: 0x20452b,
+    delete_wash: 0x422322,
     add_ink: 0x7fe0a6,
     delete_ink: 0xff9d96,
     comment_wash: 0xe8b01e,
-    comment_wash_alpha: 0.16,
+    comment_wash_alpha: 0.22,
     comment_dot: 0xf0c040,
     scrim: 0x000000,
     scrim_alpha: 0.45,
@@ -248,25 +254,28 @@ pub const DARK: Palette = Palette {
 
 /// Light: the desktop's Light look, as its contrast rules resolve it.
 pub const LIGHT: Palette = Palette {
-    page: 0xe4e5e7,
+    page: 0xe7e6e1,
     ground: LIGHT_SEEDS.ground,
     sheet: LIGHT_SEEDS.seeds[0],
     ink: LIGHT_SEEDS.seeds[1],
-    soft: 0x686a6c,
+    soft: 0x646b66,
     faint: LIGHT_SEEDS.seeds[2],
-    icon: 0x3f4143,
-    side_ink_alpha: 0.85,
-    line: 0x8c9091,
-    hover_alpha: HOVER_ALPHA as f64,
-    pressed_alpha: PRESSED_ALPHA as f64,
-    pill_alpha: PILL_ALPHA as f64,
-    accent: 0x095ad7,
+    icon: 0x4a514c,
+    side_ink_alpha: 0.86,
+    line: LIGHT_SEEDS.seeds[2],
+    hover_alpha: 0.045,
+    pressed_alpha: 0.10,
+    pill_alpha: 0.07,
+    // The prototype's #2f6f57, lifted by the desktop's contrast rule as text (the link too).
+    accent: 0x2c6851,
+    on_accent: 0xffffff,
     selection: LIGHT_SEEDS.seeds[3],
     selection_alpha: 0.20,
-    link: LIGHT_SEEDS.link,
-    tint: 0x3a85f7,
-    highlight: 0x3a85f7,
-    highlight_alpha: 0.16,
+    link: 0x2c6851,
+    // Pre-blended: the accent at 10 % over the sheet.
+    tint: 0xeaf1ee,
+    highlight: LIGHT_SEEDS.seeds[3],
+    highlight_alpha: 0.14,
     code_background: LIGHT_SEEDS.seeds[4],
     code_line: LIGHT_SEEDS.code_line,
     gutter: LIGHT_SEEDS.gutter,
@@ -278,24 +287,25 @@ pub const LIGHT: Palette = Palette {
     chip_line: LIGHT_SEEDS.chip_line,
     popover: LIGHT_SEEDS.popover,
     quote: LIGHT_SEEDS.quote_bar,
-    segment: 0xebeced,
+    segment: 0xecede7,
     segment_on: 0xffffff,
-    field: 0x8a8d91,
+    field: LIGHT_SEEDS.seeds[6],
     syntax_comment: 0x6e7178,
-    syntax_keyword: LIGHT_SEEDS.syntax[1],
-    syntax_string: LIGHT_SEEDS.syntax[2],
-    syntax_number: LIGHT_SEEDS.syntax[3],
-    syntax_type: LIGHT_SEEDS.syntax[4],
+    // The syntax colours as the desktop's contrast rule lifts them on the sheet and the code block.
+    syntax_keyword: 0xae4f56,
+    syntax_string: 0x826b37,
+    syntax_number: 0x9352b0,
+    syntax_type: 0x3673a9,
     syntax_function: 0x5a773f,
     alert_note: 0x296ad2,
     alert_tip: 0x2a7b4d,
     alert_important: 0x7c4dd6,
     alert_warning: 0x9e5f09,
     alert_caution: 0xc93a3a,
-    toast: 0x1f2225,
+    toast: 0x1f2622,
     toast_ink: 0xffffff,
     add_wash: 0xd2f4dc,
-    delete_wash: 0xf9e7e7,
+    delete_wash: 0xf8e4e4,
     add_ink: 0x1f7a43,
     delete_ink: 0xb3322f,
     comment_wash: 0xe8b01e,
@@ -351,11 +361,38 @@ mod tests {
         }
     }
 
+    /// WCAG relative luminance of 0xRRGGBB.
+    fn luminance(c: u32) -> f64 {
+        let lin = |v: u32| {
+            let v = f64::from(v & 0xff) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
+    }
+
+    #[test]
+    fn text_on_the_accent_reads() {
+        for p in [&DARK, &LIGHT] {
+            let (a, b) = (luminance(p.accent), luminance(p.on_accent));
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(
+                ratio >= 4.5,
+                "{:06x} on {:06x}: {ratio:.2}",
+                p.on_accent,
+                p.accent
+            );
+        }
+    }
+
     #[test]
     fn quiet_picks_the_look() {
         assert_eq!(quiet(true), &DARK);
         assert_eq!(quiet(false), &LIGHT);
-        assert_eq!(DARK_SEEDS.seeds[0], 0x1c1c1e);
+        assert_eq!(DARK_SEEDS.seeds[0], 0x1b1f1d);
         assert_eq!(LIGHT_SEEDS.seeds[0], 0xffffff);
     }
 }

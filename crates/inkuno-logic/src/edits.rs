@@ -425,13 +425,21 @@ pub fn code_body(text: &str, line: usize) -> Option<String> {
         .into_iter()
         .find(|b| b.open <= start && start <= b.close)?;
     let body_start = line_range(text, block.open).end + 1;
-    Some(
-        text.get(body_start..block.close)
-            .unwrap_or("")
-            .strip_suffix('\n')
-            .unwrap_or("")
-            .to_string(),
-    )
+    let code = text
+        .get(body_start..block.close)
+        .unwrap_or("")
+        .strip_suffix('\n')
+        .unwrap_or("");
+    // A block of a block quote copies its code after the markers of its quote.
+    if block.fence.quote > 0 {
+        return Some(
+            code.split('\n')
+                .map(|l| md::strip_quote(l, block.fence.quote))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    Some(code.to_string())
 }
 
 /// The changed part between `old` and `new`: the length of their common start, and where the
@@ -598,6 +606,25 @@ mod tests {
         assert_eq!(code_body(text, 4).as_deref(), Some("let a = 1;\n\nb"));
         assert_eq!(code_body(text, 5), None);
         assert_eq!(code_body("```\n```", 1).as_deref(), Some(""));
+        // A quoted block copies its code without the markers; a `>` in a plain block is code.
+        let quoted = "> ```rust\n> let a = 1;\n>\n> b\n> ```";
+        assert_eq!(code_body(quoted, 1).as_deref(), Some("let a = 1;\n\nb"));
+        assert_eq!(code_body("```\n> kept\n```", 1).as_deref(), Some("> kept"));
+    }
+
+    #[test]
+    fn a_quoted_code_body_strips_only_the_markers_of_its_quote() {
+        // The code's own `>` markers stay: the block is in one quote, so one marker is stripped per line.
+        assert_eq!(
+            code_body("> ```\n> >>> print(1)\n> ```", 1).as_deref(),
+            Some(">>> print(1)")
+        );
+        assert_eq!(code_body("> ```\n> > x\n> ```", 1).as_deref(), Some("> x"));
+        // A block two quotes deep strips two markers.
+        assert_eq!(
+            code_body("> > ```\n> > > x\n> > ```", 1).as_deref(),
+            Some("> x")
+        );
     }
 
     #[test]

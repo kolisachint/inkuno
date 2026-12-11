@@ -5,26 +5,37 @@
 
 ## 1. North-star tokens
 
+Desktop note, V4.2 (owner decision, 2026-12-10; the prototype `docs/design/prototypes/v4.2-desktop.html`
+is the reference for the CSS). The body is 16 px; the UI chrome keeps its size.
+
 | Role | Face | Size (px @1x) | Line-height / spacing |
 |------|------|---------------|------------------------|
-| Body (paragraph, list item, task, quote line) | Inter Regular | 15 | 23/15 (≈1.53) |
+| Body (paragraph, list item, task, quote line) | Inter Regular | 16 | 27/16 (1.68) |
 | Block gap | — | 9 px above each body block (paragraph, list item, quote or callout line) | — |
-| H1 | Inter Bold (700) | 26 | 1.25 |
-| H2 | Inter SemiBold (600) | 21.5 | 1.3 |
-| H3 | Inter SemiBold (600) | 18 | 1.3 |
-| H4 | Inter SemiBold (600) | 16 | 1.35 |
-| H5 / H6 | Inter Medium (500), soft colour | 15 | 1.35 |
+| H1 | Source Serif 4 SemiBold (600) | 32 | 1.3; room above 6 px |
+| H2 | Source Serif 4 SemiBold (600) | 23 | 1.3; room above 22 px |
+| H3 | Inter SemiBold (600) | 18 | 1.33; room above 16 px |
+| H4 | Inter SemiBold (600) | 16 | 1.4; room above 16 px |
+| H5 / H6 | Inter Medium (500); H6 soft colour | 16 (the body) | the body's line; room above 22 px |
 | Inline code (in body) | JetBrains Mono Regular | 15 (same as the line: see below) | follows the line |
 | Inline code (in a heading) | JetBrains Mono Regular | the heading's size | follows the heading |
 | Code blocks | JetBrains Mono Regular | 13 | 20/13 (≈1.54) |
 | Table cells, table rows (source) | Inter Regular | 14 | 20/14 (≈1.43) |
 | Table header | Inter SemiBold (600) | 14 | 20/14 |
-| Quote, list, task, footnote text | Inter Regular, as body | 15 | as body |
+| Quote, list, task, footnote text | Inter Regular, as body | 16 | as body |
 | Metadata, front matter, footnote lines | Inter Regular, `soft` token | 13 | 20/13 |
 | Metadata (counts, hints) | Inter | 12 | `soft` token, WCAG AA 4.5:1 |
-| Measure | — | **800 px** at body 15 | follows zoom (`Page::measure`) |
+| Measure | — | **800 px** at body 16 | follows zoom (`Page::measure`) |
 
-Sizes scale with the text size preference (`t.size / 15`). Weights are the static Inter cuts;
+Sizes scale with the text size preference (`t.size / 16`, `Prefs::SIZE`). The table's values are
+`theme::type_scale` (`crates/inkuno-ui/src/theme.rs`); the editor reads them in
+`crates/inkuno/src/views/editor/layout.rs`.
+
+**Current line.** The line the caret is on has a 2 px accent bar in the left margin, 14 px from the
+text and inset 4 px top and bottom (the prototype's `.b.live::before`). It is drawn in
+`crates/inkuno/src/views/editor/paint.rs` while the editor has focus.
+
+**Sidebar rows** are 30 px high and the tab is 28 px, both as the prototype's CSS (`.row`, `.tab`). Weights are the static Inter cuts;
 gpui 0.2.2 has no letter-spacing, so headings get no tracking.
 
 **iOS follows the same tokens (2026-12-08, owner).** The iPhone note editor draws this table as
@@ -83,9 +94,10 @@ exposes them through `math_font_names` and `set_math_font` in `inkuno-ffi`.
   The iOS core exports the same choice (`set_math_font`, `math_font_names` in `inkuno-ffi`).
 - Plex Sans and Plex Mono are no longer bundled nor in any chain; they match only for people who
   have them installed and choose them.
-- Plex Serif is bundled but unused: `IBMPlexSerif-SemiBold.ttf` and
-  `IBMPlexSerif-SemiBoldItalic.ttf` are in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`),
-  and no code selects them. See §5, question 5.
+- The serif is Source Serif 4 SemiBold (SIL OFL, `SourceSerif4-Semibold.otf`, licence in
+  `LICENSE-Source-Serif.txt`), in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`) and in the iOS
+  resources. Its family is `assets::serif()` (`BUNDLED_SERIF`, "Source Serif 4"). H1 and H2 are drawn
+  in it (`layout.rs`, the run's font, weight semibold). See §5, question 5.
 - Page widths are Narrow 560 / **Normal 800** / Wide 960 / Full
   (`crates/inkuno-ui/src/theme.rs:47-56`), width follows zoom
   (`Page::measure`, `crates/inkuno-ui/src/theme.rs:44-54`), default Normal
@@ -173,7 +185,7 @@ Landed per the user's final call (option (a) in `app-ui.md` §14): Normal is now
    still TBD beyond that routing.
 4. **Weight tokens** (`semibold` headings? medium UI?) ship with the
    `theme.rs` flip, not here.
-5. **Plex Serif (bundled, unused).** `IBMPlexSerif-SemiBold.ttf` and its italic ship in the
-   binary (`crates/inkuno-ui/src/assets.rs:35-36`), but titles draw with `sans()`. Owner to
-   decide: wire the serif to titles, or drop the two files, and their license notice, from
-   the binary and `crates/inkuno-ui/assets/fonts/`.
+5. **Serif for H1/H2** → resolved (V4.2, 2026-12-10): the IBM Plex Serif files were replaced by
+   Source Serif 4 SemiBold (`assets::serif()`), and H1 and H2 are drawn in it.
+6. **iOS is not yet on the 16 px body.** The desktop default moved to 16 px (`Prefs::SIZE`);
+   `ios/Inkuno/Theme/Tokens.swift` still holds the 15 px table above.

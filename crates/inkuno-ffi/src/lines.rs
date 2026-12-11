@@ -86,6 +86,13 @@ pub struct LineLayout {
     /// the nesting shows. Empty (0 and 0) for the other kinds: an ordered item keeps its number.
     pub hidden_marker_start_utf16: u64,
     pub hidden_marker_len_utf16: u64,
+    /// The kind of the block the line holds: `kind` for an unquoted line, and for a quoted one the kind
+    /// its content has (`Fence`, `Code`, `Table`, `Para`…). A quoted fence, code line or table row is read
+    /// as the block it is, so the editor styles it as at top level; `kind` stays `Quote` (its bar).
+    pub inner: LineKind,
+    /// The UTF-16 length of the quote markers at the start of the line (`> `, `> > `), 0 when it is not
+    /// quoted. The content starts there.
+    pub quote_prefix_utf16: u32,
 }
 
 /// A run of lines, by the 0-based indices of its first and last line.
@@ -242,9 +249,17 @@ pub fn document_layout(text: String) -> DocumentLayout {
             .filter(|b| b.open <= at && at <= b.close)
             .map(|_| next_block);
         if block.is_some() && blocks[next_block].open == at {
-            lang = md::fence_of(line).map_or_else(String::new, |(_, info)| info.to_lowercase());
+            lang = md::fence_in(line).map_or_else(String::new, |(_, info)| info.to_lowercase());
         }
         in_block.push(block);
+        // A quoted line holds the block its content is: read after the markers, in the block's own terms.
+        let quoted = if kind == Kind::Quote {
+            md::quote_in(line, open)
+        } else {
+            None
+        };
+        let inner = quoted.map_or(kind, |q| q.inner);
+        let quote_prefix = quoted.map_or(0, |q| offset_utf16(line, q.at));
         // A callout runs from its `> [!TYPE]` line to the end of its run of quote lines.
         let mut marker_at = (0, 0);
         if kind == Kind::Quote {
@@ -256,6 +271,8 @@ pub fn document_layout(text: String) -> DocumentLayout {
             callout = None;
         }
         let hidden = match kind {
+            // A quoted fence is hidden whole, as a top-level one is: its markers and its fence.
+            Kind::Quote if inner == Kind::Fence => 0..line.len(),
             Kind::Heading(_) | Kind::Quote | Kind::Fence | Kind::Setext => 0..marker,
             Kind::Bullet | Kind::Task(_) => md::indent_len(line).min(marker)..marker,
             _ => 0..0,
@@ -268,7 +285,9 @@ pub fn document_layout(text: String) -> DocumentLayout {
             kind: kind.into(),
             heading_level,
             marker_len_utf16: offset_utf16(line, marker),
-            in_code_block: open.is_some() || kind == Kind::Fence,
+            in_code_block: open.is_some()
+                || kind == Kind::Fence
+                || (inner == Kind::Fence && block.is_some()),
             code_lang: if block.is_some() {
                 lang.clone()
             } else {
@@ -281,6 +300,8 @@ pub fn document_layout(text: String) -> DocumentLayout {
             callout_marker_len_utf16: marker_at.1,
             hidden_marker_start_utf16: hidden_start,
             hidden_marker_len_utf16: offset_utf16(line, hidden.end) - hidden_start,
+            inner: inner.into(),
+            quote_prefix_utf16: quote_prefix as u32,
         });
         at += line.len() + 1;
         start_utf16 += len_utf16 + 1;
@@ -291,7 +312,7 @@ pub fn document_layout(text: String) -> DocumentLayout {
         let mut last = first;
         let same = |i: usize, lines: &[LineLayout]| match in_block[first] {
             Some(b) => in_block[i] == Some(b),
-            None => lines[first].kind == LineKind::Table && lines[i].kind == LineKind::Table,
+            None => lines[first].inner == LineKind::Table && lines[i].inner == LineKind::Table,
         };
         while last + 1 < lines.len() && same(last + 1, &lines) {
             last += 1;
@@ -303,7 +324,7 @@ pub fn document_layout(text: String) -> DocumentLayout {
         for line in &mut lines[first..=last] {
             if in_block[first].is_some() {
                 line.code_block = Some(span);
-            } else if line.kind == LineKind::Table {
+            } else if line.inner == LineKind::Table {
                 line.table_block = Some(span);
             }
         }
@@ -630,6 +651,97 @@ mod tests {
         assert_eq!(marker(&layout[2]), (2, 6));
         // A quote without a marker above it in its run is no callout.
         assert_eq!(document_layout("> a\n> [!x]".into()).lines[0].callout, None);
+    }
+
+    #[test]
+    fn a_quoted_block_line_holds_the_kind_of_its_content() {
+        let text = "> ```rust\n> let x = 1;\n> ```\n> | a |\n> | - |\n> $$\n> x\n> $$\n> plain";
+        let layout = document_layout(text.into()).lines;
+        let inner: Vec<LineKind> = layout.iter().map(|l| l.inner).collect();
+        assert_eq!(
+            inner,
+            [
+                LineKind::Fence,
+                LineKind::Code,
+                LineKind::Fence,
+                LineKind::Table,
+                LineKind::Table,
+                LineKind::Para,
+                LineKind::Para,
+                LineKind::Para,
+                LineKind::Para,
+            ]
+        );
+        // The kind stays the quote's: its bar and its callout read it.
+        assert!(layout.iter().all(|l| l.kind == LineKind::Quote));
+        // The markers are `> ` (two units), the quoted fence's is its whole line hidden.
+        assert!(layout.iter().all(|l| l.quote_prefix_utf16 == 2));
+        assert_eq!(
+            (
+                layout[0].hidden_marker_start_utf16,
+                layout[0].hidden_marker_len_utf16
+            ),
+            (0, 9)
+        );
+        assert_eq!(
+            (
+                layout[1].hidden_marker_start_utf16,
+                layout[1].hidden_marker_len_utf16
+            ),
+            (0, 2)
+        );
+        // Code and fences of the quote are a code block, its fences included; a table is a table block.
+        assert!(layout[..3].iter().all(|l| l.in_code_block));
+        assert_eq!(layout[0].code_block, Some(LineSpan { first: 0, last: 2 }));
+        assert_eq!(layout[1].code_lang, "rust");
+        assert_eq!(layout[3].table_block, Some(LineSpan { first: 3, last: 4 }));
+        assert_eq!(layout[5].code_block, None);
+        assert!(!layout[5].in_code_block);
+    }
+
+    #[test]
+    fn a_plain_line_holds_its_own_kind_and_no_quote_prefix() {
+        let layout = document_layout("# Title\n> quoted\n- item".into()).lines;
+        assert_eq!(
+            layout.iter().map(|l| l.inner).collect::<Vec<_>>(),
+            [
+                LineKind::Heading { level: 1 },
+                LineKind::Para,
+                LineKind::Bullet
+            ]
+        );
+        assert_eq!(layout[0].quote_prefix_utf16, 0);
+        assert_eq!(layout[1].quote_prefix_utf16, 2);
+        assert_eq!(layout[2].quote_prefix_utf16, 0);
+    }
+
+    #[test]
+    fn a_quoted_fence_that_never_closes_opens_no_block() {
+        let layout = document_layout("> ```rust\n> x".into()).lines;
+        assert!(
+            layout
+                .iter()
+                .all(|l| !l.in_code_block && l.code_block.is_none())
+        );
+        assert_eq!(layout[0].inner, LineKind::Fence);
+    }
+
+    #[test]
+    fn a_lone_quoted_fence_hides_its_line_as_a_top_level_one_does() {
+        // A fence that never closes is no block, quoted or not: its line hides whole, as a top-level lone fence's does
+        // (`hidden_marker_len_utf16` is the line's length). A quoted fence of a closed block hides whole too.
+        let lone = |text: &str| {
+            let l = &document_layout(text.into()).lines[0];
+            (l.hidden_marker_len_utf16, l.len_utf16)
+        };
+        let (top_hidden, top_len) = lone("```rust\nx");
+        let (quoted_hidden, quoted_len) = lone("> ```rust\n> x");
+        assert_eq!(top_hidden, top_len);
+        assert_eq!(quoted_hidden, quoted_len);
+        let closed = document_layout("> ```rust\n> x\n> ```".into()).lines;
+        assert_eq!(closed[0].hidden_marker_len_utf16, closed[0].len_utf16);
+        assert_eq!(closed[2].hidden_marker_len_utf16, closed[2].len_utf16);
+        assert!(closed[0].in_code_block && closed[0].code_block.is_some());
     }
 
     #[test]

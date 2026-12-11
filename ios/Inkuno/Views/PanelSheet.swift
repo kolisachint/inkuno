@@ -190,7 +190,7 @@ struct PanelSheet: View {
         } label: {
             Text("Save version")
                 .font(InkType.scaled(17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(InkColor.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(InkColor.accent, in: RoundedRectangle(cornerRadius: InkRadius.cta, style: .continuous))
         }

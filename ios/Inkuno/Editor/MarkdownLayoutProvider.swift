@@ -49,6 +49,21 @@ struct LineLayout: Equatable {
     /// The block marker hidden off the live line, relative to the line start: a list item keeps its
     /// indentation, so the nesting shows, and an ordered item its number (empty then).
     var hiddenMarker: Range<Int> = 0..<0
+    /// The kind of the block the line holds: a quoted line's fence, code line or table row holds its block (`.fence`,
+    /// `.code`, `.table`), while `kind` stays `.quote` for its bar and callout. `.para` on the other lines.
+    var inner: LineKind = .para
+    /// The UTF-16 length of the quote markers at the start of the line (`> `); 0 when the line is not quoted.
+    var quotePrefixUTF16 = 0
+
+    /// The kind the block styling reads: the block a quoted fence, code line or table row holds, else `kind`.
+    /// A quote's bar and callout still read `kind`.
+    var content: LineKind {
+        guard quotePrefixUTF16 > 0 else { return kind }
+        switch inner {
+        case .fence, .code, .table: return inner
+        default: return kind
+        }
+    }
 }
 
 /// Bits of a `StyleRun`. The editor's own bits: `CoreMarkdownProvider` maps the core's bits onto them.
@@ -103,8 +118,9 @@ protocol MarkdownLayoutProvider {
     func styleRuns(line: String) -> [StyleRun]
     /// The colouring of one line of a code block in language `lang`.
     func codeStyleRuns(line: String, lang: String) -> [StyleRun]
-    /// What Enter does at `colUTF16` (relative to the line start) of `line`.
-    func onEnter(line: String, colUTF16: Int, inFence: Bool) -> EnterOutcome
+    /// What Enter does at `colUTF16` (relative to the line start) of `line`. `quoted`: the line is a quote line, so a
+    /// code block it belongs to is inside the quote and Enter keeps the quote's markers.
+    func onEnter(line: String, colUTF16: Int, inFence: Bool, quoted: Bool) -> EnterOutcome
     /// Indents (or outdents) every line the range touches. Returns the new text and the range that
     /// still covers the same lines.
     func indent(_ text: String, rangeUTF16: NSRange, outdent: Bool) -> (newText: String, newRange: NSRange)
@@ -129,6 +145,18 @@ extension Array where Element == LineLayout {
 }
 
 extension Array where Element == LineLayout {
+    /// The table blocks of the text, as the ranges of their lines, in order (`tableBlock(containing:)` of each table line).
+    var tableBlocks: [ClosedRange<Int>] {
+        var blocks: [ClosedRange<Int>] = []
+        for index in indices where self[index].content == .table {
+            let block = tableBlock(containing: index)
+            if block != blocks.last {
+                blocks.append(block)
+            }
+        }
+        return blocks
+    }
+
     /// The fenced code blocks of the text, as the ranges of their lines with both fences, in order.
     var codeBlocks: [ClosedRange<Int>] {
         var blocks: [ClosedRange<Int>] = []
@@ -148,5 +176,12 @@ extension Array where Element == LineLayout {
     /// The lines of the table block that holds line `index` (a table line): the run of table lines around it.
     func tableBlock(containing index: Int) -> ClosedRange<Int> {
         self[index].tableBlock ?? index...index
+    }
+}
+
+extension MarkdownLayoutProvider {
+    /// What Enter does on a line that is not a quote line (see `onEnter(line:colUTF16:inFence:quoted:)`).
+    func onEnter(line: String, colUTF16: Int, inFence: Bool) -> EnterOutcome {
+        onEnter(line: line, colUTF16: colUTF16, inFence: inFence, quoted: false)
     }
 }

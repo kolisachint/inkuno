@@ -227,25 +227,45 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The empty page: today's date, the useful keys and the notes to revisit, under the line
-/// where one writes. Everything fits in a narrow window, and disappears on the first keystroke.
+/// The tabs of last time come back first: Home opens only when there is nothing to restore.
+#[gpui::test]
+fn the_tabs_of_last_time_come_back_before_home(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("inkuno-restore-home-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let _config = isolated_config(&root);
+    fs::write(root.join("Ancienne.md"), "# Ancienne\n").unwrap();
+    cx.update(bind_keys);
+    cx.update(init_fonts);
+    let (first, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
+    });
+    cx.run_until_parked();
+    first.update(cx, |s, cx| s.open_note(&root.join("Ancienne.md"), cx));
+    cx.run_until_parked();
+    let saved = first.read_with(cx, |s, _| s.panes_state());
+    let (again, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Some(root.clone()), Vec::new(), saved, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        again.read_with(cx, |s, _| s.pane().path.clone()),
+        Some(root.join("Ancienne.md"))
+    );
+    assert!(again.read_with(cx, |s, _| s.pane().home.is_none()));
+    assert!(cx.debug_bounds("home-page").is_none());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// With nothing open, the window opens on Home: today's date and the actions, the daily note and the
+/// tasks of the day. It fits a narrow window. A new (empty) note has its placeholder and no Home over it.
 #[gpui::test]
 fn empty_page(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("inkuno-empty-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let _config = isolated_config(&root);
-    let week = date_name(markdown::day_of(markdown::day_number(today()) - 7));
-    let (daily, old) = (root.join(format!("{week}.md")), root.join("Ancienne.md"));
-    fs::write(&daily, format!("# {week}\n")).unwrap();
-    fs::write(&old, "# Ancienne\n").unwrap();
-    let long_ago = std::time::SystemTime::now() - Duration::from_secs(100 * 86_400);
-    fs::File::options()
-        .write(true)
-        .open(&old)
-        .unwrap()
-        .set_modified(long_ago)
-        .unwrap();
+    fs::write(root.join("Ancienne.md"), "# Ancienne\n").unwrap();
     cx.update(bind_keys);
     cx.update(init_fonts);
     let (shell, cx) = cx.add_window_view(|window, cx| {
@@ -256,31 +276,17 @@ fn empty_page(cx: &mut TestAppContext) {
     let text_of = |cx: &mut gpui::VisualTestContext| {
         shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string())
     };
+    // Nothing to restore: the one tab is Home, and no empty note is drawn over it.
     assert_eq!(open(cx), None);
+    assert!(shell.read_with(cx, |s, _| s.pane().home.is_some() && s.panes.len() == 1));
+    assert!(cx.debug_bounds("home-page").is_some());
 
-    // The sidebar is hidden at first: its toggle is in the top strip of the note.
-    assert!(cx.debug_bounds("nav-sidebar").is_some());
-    // The notes to revisit: the daily note from a week ago, then an old note.
-    assert_eq!(
-        shell.read_with(cx, |s, _| s
-            .recalled()
-            .iter()
-            .map(|r| r.name.clone())
-            .collect::<Vec<_>>()),
-        [week.clone(), "Ancienne".to_string()]
-    );
     // In the narrowest window, nothing overflows the pane.
     cx.simulate_resize(size(px(360.), px(640.)));
     cx.run_until_parked();
     let pane = cx.debug_bounds("pane-0").unwrap();
     assert!(pane.size.width <= px(360.), "{pane:?}");
-    for part in [
-        "empty-today",
-        "empty-key-0",
-        "empty-key-1",
-        "empty-recall-0",
-        "empty-recall-1",
-    ] {
+    for part in ["empty-today", "home-new", "home-scratch", "home-search"] {
         let bounds = cx
             .debug_bounds(part)
             .unwrap_or_else(|| panic!("{part} absent"));
@@ -292,26 +298,13 @@ fn empty_page(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(860.), px(720.)));
     cx.run_until_parked();
 
-    // A click on a note to revisit opens it.
-    let date = cx.debug_bounds("empty-today").unwrap().center();
-    let at = cx.debug_bounds("empty-recall-1").unwrap().center();
-    cx.simulate_click(at, gpui::Modifiers::none());
-    assert_eq!(open(cx), Some(old.clone()));
-    // A note with text does not show the empty page: where the date was, the click
-    // lands in the note. (gpui drops the bounds of a vanished element: the spot was read before.)
+    // An action of the page opens the palette: its shortcut does here (a click's release would land on
+    // the palette it opens, in the test).
+    cx.simulate_keystrokes("secondary-p");
     cx.run_until_parked();
-    let at = date;
-    cx.simulate_click(at, gpui::Modifiers::none());
-    cx.run_until_parked();
-    assert_eq!(open(cx), Some(old.clone()));
-
-    // A key of the empty page can be clicked: here the palette.
-    cx.simulate_keystrokes("secondary-n");
-    cx.run_until_parked();
-    let at = cx.debug_bounds("empty-key-0").unwrap().center();
-    cx.simulate_click(at, gpui::Modifiers::none());
     assert!(shell.read_with(cx, |s, _| s.palette.is_some()));
     cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
 
     // The date opens the daily note.
     let at = cx.debug_bounds("empty-today").unwrap().center();
@@ -322,12 +315,11 @@ fn empty_page(cx: &mut TestAppContext) {
         Some(root.join(format!("{}.md", date_name(today()))))
     );
 
-    // The first keystroke clears everything: the page belongs to what is written.
+    // A new note is an empty note: its placeholder, no Home over it. The first keystroke is its text.
     cx.simulate_keystrokes("secondary-n");
     cx.run_until_parked();
+    assert!(cx.debug_bounds("home-page").is_none());
     cx.simulate_input("x");
-    cx.run_until_parked();
-    cx.simulate_click(at, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(text_of(cx), "x");
     let _ = fs::remove_dir_all(&root);
@@ -856,10 +848,10 @@ fn interface_follows_the_zoom(cx: &mut TestAppContext) {
     };
     let base = measure(cx);
     for (keys, size, scale) in [
-        ("secondary-= ".repeat(9), 24., 1.5),
-        ("secondary-= ".repeat(6), 30., 1.5),
-        ("secondary-0 ".into(), 15., 1.),
-        ("secondary-- ".repeat(4), 11., 0.85),
+        ("secondary-= ".repeat(9), 25., 1.5),
+        ("secondary-= ".repeat(6), 31., 1.5),
+        ("secondary-0 ".into(), 16., 1.),
+        ("secondary-- ".repeat(4), 12., 0.85),
     ] {
         cx.simulate_keystrokes(keys.trim_end());
         cx.run_until_parked();

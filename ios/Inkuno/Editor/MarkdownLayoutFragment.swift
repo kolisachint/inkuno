@@ -35,6 +35,8 @@ extension NSAttributedString.Key {
     static let inkComment = NSAttributedString.Key("inkuno.comment")
     /// On every character of a fenced code block's lines, fences included: a `CodeBlockMark`.
     static let inkCodeBlock = NSAttributedString.Key("inkuno.codeBlock")
+    /// On every character of a plain quote line (not a callout's): an `NSNumber` (true). The line gets a bar at its left edge.
+    static let inkQuote = NSAttributedString.Key("inkuno.quote")
 }
 
 /// A line of a fenced code block, fences included. `MarkdownLayoutFragment` draws the block's fill from it: the first
@@ -45,20 +47,24 @@ final class CodeBlockMark: NSObject {
     let isFirst: Bool
     let isLast: Bool
     let holdsCopyButton: Bool
+    /// The fill starts this far from the column's left edge: the quote's inset for a block in a quote, else 0.
+    let inset: CGFloat
 
-    init(isFirst: Bool, isLast: Bool, holdsCopyButton: Bool = false) {
+    init(isFirst: Bool, isLast: Bool, holdsCopyButton: Bool = false, inset: CGFloat = 0) {
         self.isFirst = isFirst
         self.isLast = isLast
         self.holdsCopyButton = holdsCopyButton
+        self.inset = inset
     }
 
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? CodeBlockMark else { return false }
         return other.isFirst == isFirst && other.isLast == isLast && other.holdsCopyButton == holdsCopyButton
+            && other.inset == inset
     }
 
     override var hash: Int {
-        (isFirst ? 1 : 0) | (isLast ? 2 : 0) | (holdsCopyButton ? 4 : 0)
+        (isFirst ? 1 : 0) | (isLast ? 2 : 0) | (holdsCopyButton ? 4 : 0) | Int(inset * 8)
     }
 }
 
@@ -108,17 +114,21 @@ final class TableRowMark: NSObject {
     let width: CGFloat
     /// How far the table's text is scrolled to the left, in points: 0 when it fits, and kept within the table's width.
     let offset: CGFloat
+    /// The table starts this far from the column's left edge: the quote's inset for a table in a quote, else 0.
+    let inset: CGFloat
 
-    init(isHeader: Bool, isLast: Bool, width: CGFloat, offset: CGFloat) {
+    init(isHeader: Bool, isLast: Bool, width: CGFloat, offset: CGFloat, inset: CGFloat = 0) {
         self.isHeader = isHeader
         self.isLast = isLast
         self.width = width
         self.offset = offset
+        self.inset = inset
     }
 
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? TableRowMark else { return false }
         return other.isHeader == isHeader && other.isLast == isLast && other.width == width && other.offset == offset
+            && other.inset == inset
     }
 
     override var hash: Int {
@@ -127,6 +137,7 @@ final class TableRowMark: NSObject {
         hasher.combine(isLast)
         hasher.combine(width)
         hasher.combine(offset)
+        hasher.combine(inset)
         return hasher.finalize()
     }
 }
@@ -155,6 +166,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     static let fencePadding: CGFloat = 10
     /// The corner radius of a code block's fill.
     static let codeCornerRadius: CGFloat = 8
+    /// The width of a quote's bar at the left edge, and the space between the bar and the quote's text.
+    static let quoteBarWidth: CGFloat = 3
+    static let quotePadding: CGFloat = 16
     /// The side of a code block's copy button, its inset from the block's fill, and the side of its
     /// tap area: the icon is small, but the tap lands anywhere in the 44 pt square around its centre.
     static let copyButtonSize: CGFloat = 26
@@ -191,6 +205,9 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
             let width = max(mark.width, containerWidth) + 2
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: width, height: layoutFragmentFrame.height))
         }
+        if text.attribute(.inkQuote, at: 0, effectiveRange: nil) != nil {
+            bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: Self.quoteBarWidth, height: layoutFragmentFrame.height))
+        }
         if text.attribute(.inkCallout, at: 0, effectiveRange: nil) != nil || text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) != nil {
             bounds = bounds.union(CGRect(x: -layoutFragmentFrame.minX, y: 0, width: containerWidth, height: layoutFragmentFrame.height))
         }
@@ -213,18 +230,21 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         if let callout = text.attribute(.inkCallout, at: 0, effectiveRange: nil) as? CalloutMark {
             drawCallout(callout, origin: renderingOrigin)
         }
+        if text.attribute(.inkQuote, at: 0, effectiveRange: nil) != nil {
+            drawQuoteBar(origin: renderingOrigin)
+        }
         let codeBlock = text.attribute(.inkCodeBlock, at: 0, effectiveRange: nil) as? CodeBlockMark
         if let codeBlock {
             drawCodeBlock(codeBlock, origin: renderingOrigin, in: context)
         }
         if let mark = text.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark {
-            // The box is the table's width, or the container's (less a point, so the border stays inside it) when the
-            // table is wider. The text is shifted by the mark's offset and clipped to the box, so the cells scroll in it.
-            let fit = containerWidth - 1
+            // The box is the table's width, or the container's (less its inset and a point, so the border stays inside it)
+            // when the table is wider. The text is shifted by the mark's offset and clipped to the box, so the cells scroll in it.
+            let fit = containerWidth - 1 - mark.inset
             let visible = fit > 0 ? min(mark.width, fit) : mark.width
             drawTableRow(mark, width: visible, origin: renderingOrigin, in: context)
             let offset = min(max(0, mark.offset), max(0, mark.width - visible))
-            context.clip(to: CGRect(x: -layoutFragmentFrame.minX, y: renderingOrigin.y, width: visible,
+            context.clip(to: CGRect(x: -layoutFragmentFrame.minX + mark.inset, y: renderingOrigin.y, width: visible,
                                     height: layoutFragmentFrame.height))
             context.translateBy(x: -offset, y: 0)
         }
@@ -290,12 +310,21 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         UIBezierPath(rect: CGRect(x: box.minX, y: box.minY, width: 3, height: box.height)).fill()
     }
 
+    /// A plain quote line's bar: a rounded 3 pt bar at the container's left edge, in the soft line colour.
+    private func drawQuoteBar(origin: CGPoint) {
+        let colour = UIColor(InkColor.line).resolvedColor(with: UITraitCollection.current)
+        let bar = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: Self.quoteBarWidth, height: layoutFragmentFrame.height)
+        colour.setFill()
+        UIBezierPath(roundedRect: bar, cornerRadius: Self.quoteBarWidth / 2).fill()
+    }
+
     /// A code block's fill over the width of the text container, from its first line to its last: the block's
     /// corners are rounded where it starts and where it ends. The fill is one rounded box per line, run past the
     /// line where the block goes on and clipped to the line, so every line fills its whole height and a short last
-    /// line still rounds its corners in full.
+    /// line still rounds its corners in full. A block in a quote starts past the quote's inset (`CodeBlockMark.inset`).
     private func drawCodeBlock(_ mark: CodeBlockMark, origin: CGPoint, in context: CGContext) {
-        let line = CGRect(x: -layoutFragmentFrame.minX, y: origin.y, width: containerWidth, height: layoutFragmentFrame.height)
+        let line = CGRect(x: -layoutFragmentFrame.minX + mark.inset, y: origin.y, width: containerWidth - mark.inset,
+                          height: layoutFragmentFrame.height)
         let radius = Self.codeCornerRadius
         let top = mark.isFirst ? line.minY : line.minY - 2 * radius
         let bottom = mark.isLast ? line.maxY : line.maxY + 2 * radius
@@ -325,8 +354,8 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         let traits = UITraitCollection.current
         func resolved(_ token: Color) -> UIColor { UIColor(token).resolvedColor(with: traits) }
 
-        // The drawing is in the fragment's space: the margin is `-minX`, where the table's box starts.
-        let left = -layoutFragmentFrame.minX
+        // The drawing is in the fragment's space: the margin is `-minX`, where the table's box starts (past its quote's inset).
+        let left = -layoutFragmentFrame.minX + mark.inset
         let height = layoutFragmentFrame.height
 
         // The border is a rounded rectangle that runs past the row where the table goes on, so each row strokes

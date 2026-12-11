@@ -91,11 +91,14 @@ pub fn indent_len(line: &str) -> usize {
     line.len() - line.trim_start_matches([' ', '\t']).len()
 }
 
-/// The opener of a code fence: its character (`` ` `` or `~`) and the length of its run.
+/// The opener of a code fence: its character (`` ` `` or `~`), the length of its run, and the depth of
+/// the block quote it is in (0: not quoted). A quoted fence (`> ```rust`) is a fence of the quote's
+/// content: its lines are the lines of that quote, marked by the same `>` depth (see `fence_in`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fence {
     pub ch: u8,
     pub len: usize,
+    pub quote: usize,
 }
 
 /// The fence of `line` and its info string (what follows the run, trimmed), if it is a fence:
@@ -113,17 +116,27 @@ pub fn fence_of(line: &str) -> Option<(Fence, &str)> {
     if len < 3 || (ch == b'`' && info.contains('`')) {
         return None;
     }
-    Some((Fence { ch, len }, info))
+    Some((Fence { ch, len, quote: 0 }, info))
 }
 
+/// The fence of `line` as `fence_of` reads it, the line being quoted or not: a fence inside a block
+/// quote is read after its markers, and its `quote` is their depth.
+pub fn fence_in(line: &str) -> Option<(Fence, &str)> {
+    let (quote, at) = quote_prefix(line).unwrap_or((0, 0));
+    let (fence, info) = fence_of(&line[at..])?;
+    Some((Fence { quote, ..fence }, info))
+}
+
+/// Whether `line` is a plain fence (not inside a block quote). See `fence_in` for the quoted ones.
 pub fn is_fence(line: &str) -> bool {
     fence_of(line).is_some()
 }
 
 /// Whether `line` closes a block opened by `open`: a fence of the same character, at least as long,
-/// with nothing after it.
+/// with nothing after it, in the same block quote.
 pub fn closes(line: &str, open: Fence) -> bool {
-    matches!(fence_of(line), Some((f, info)) if info.is_empty() && f.ch == open.ch && f.len >= open.len)
+    matches!(fence_in(line), Some((f, info))
+        if info.is_empty() && f.ch == open.ch && f.len >= open.len && f.quote == open.quote)
 }
 
 /// A fenced code block: its opener, the byte offsets of the starts of its opening and closing lines,
@@ -134,6 +147,16 @@ pub struct Block {
     pub open: usize,
     pub close: usize,
     pub end: usize,
+}
+
+/// A line of the note as the block scan reads it.
+struct ScanLine {
+    start: usize,
+    end: usize,
+    /// The block quote depth of the line (0: not quoted).
+    depth: usize,
+    /// The fence the line is, and whether it can close (nothing after its run).
+    fence: Option<(Fence, bool)>,
 }
 
 /// The code blocks of `text`, in order. A fence opens a block only if a fence closing it comes
@@ -147,34 +170,57 @@ pub fn blocks(text: &str) -> Vec<Block> {
 /// keeps its code.
 /// One pass forward, one back: the cost does not grow with the square of the fences.
 pub fn blocks_with(text: &str, set_aside: Option<usize>) -> Vec<Block> {
-    // The fence lines: start, end, fence, and whether the line can close (nothing after the run).
-    let mut fences: Vec<(usize, usize, Fence, bool)> = Vec::new();
+    let mut lines: Vec<ScanLine> = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
-        if let Some((fence, info)) = fence_of(line)
-            && set_aside != Some(at)
-        {
-            fences.push((at, at + line.len(), fence, info.is_empty()));
-        }
+        let fence = match fence_in(line) {
+            Some((fence, info)) if set_aside != Some(at) => Some((fence, info.is_empty())),
+            _ => None,
+        };
+        lines.push(ScanLine {
+            start: at,
+            end: at + line.len(),
+            depth: quote_depth(line),
+            fence,
+        });
         at += line.len() + 1;
     }
     // Scanning back: an opener has a closer after it when the longest closing run of its character
-    // after it is at least as long.
-    let mut longest = [0usize; 2];
-    let mut has_closer = vec![false; fences.len()];
-    for (i, &(_, _, fence, closable)) in fences.iter().enumerate().rev() {
-        let k = (fence.ch == b'~') as usize;
-        has_closer[i] = longest[k] >= fence.len;
-        if closable {
-            longest[k] = longest[k].max(fence.len);
+    // in its quote, after it, is at least as long. Fences of another quote depth never pair with it,
+    // and a line of a shallower quote (or none) ends the deeper quotes: the closers behind it do not count.
+    let mut longest: Vec<((usize, bool), usize)> = Vec::new();
+    let mut has_closer = vec![false; lines.len()];
+    for (i, line) in lines.iter().enumerate().rev() {
+        if let Some((fence, closable)) = line.fence {
+            let k = (fence.quote, fence.ch == b'~');
+            let seen = longest
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map_or(0, |(_, n)| *n);
+            has_closer[i] = seen >= fence.len;
+            if closable {
+                match longest.iter_mut().find(|(key, _)| *key == k) {
+                    Some((_, n)) => *n = (*n).max(fence.len),
+                    None => longest.push((k, fence.len)),
+                }
+            }
         }
+        longest.retain(|((quote, _), _)| *quote <= line.depth);
     }
+    // Forward: the first closer after an opener with a closer pairs with it (the one found is reachable,
+    // since no shallower line stands before it).
     let mut out = Vec::new();
     let mut open: Option<(Fence, usize)> = None;
-    for (i, &(start, end, fence, closable)) in fences.iter().enumerate() {
+    for (i, line) in lines.iter().enumerate() {
+        let Some((fence, closable)) = line.fence else {
+            continue;
+        };
+        let (start, end) = (line.start, line.end);
         match open {
             None if has_closer[i] => open = Some((fence, start)),
-            Some((o, from)) if closable && fence.ch == o.ch && fence.len >= o.len => {
+            Some((o, from))
+                if closable && fence.ch == o.ch && fence.len >= o.len && fence.quote == o.quote =>
+            {
                 out.push(Block {
                     fence: o,
                     open: from,
@@ -207,7 +253,7 @@ pub fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
-        if !is_fence(line) && open_at(&blocks, at).is_none() && !in_ranges(&code, at) {
+        if fence_in(line).is_none() && open_at(&blocks, at).is_none() && !in_ranges(&code, at) {
             out.push((at, line));
         }
         at += line.len() + 1;
@@ -220,30 +266,30 @@ pub fn is_table_line(line: &str) -> bool {
     line[indent_len(line)..].starts_with('|')
 }
 
-/// Number of lines reduced to `$$` in the text.
+/// Number of lines reduced to `$$` in the text, quoted or not.
 pub fn count_dollars(text: &str) -> usize {
-    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |i| at + i);
-    let (mut dollars, mut last) = (0, usize::MAX);
-    for (at, _) in text.match_indices("$$") {
-        let start = line_start(at);
-        if start != last && text[start..line_end(at)].trim() == "$$" {
-            dollars += 1;
-            last = start;
-        }
-    }
-    dollars
+    text.split('\n')
+        .filter(|line| body(line).trim() == "$$")
+        .count()
 }
 
 /// Kind of the line and length (in bytes) of its marker, for a line that is inside a code block
 /// when `in_code` (taken as a ``` block: see `classify_in` for the opener of any block).
 pub fn classify(line: &str, in_code: bool) -> (Kind, usize) {
-    classify_in(line, in_code.then_some(Fence { ch: b'`', len: 3 }))
+    classify_in(
+        line,
+        in_code.then_some(Fence {
+            ch: b'`',
+            len: 3,
+            quote: 0,
+        }),
+    )
 }
 
 /// A block quote line: its depth (the `>` markers), the byte where its content starts (after the last
 /// marker and one optional space, with up to three spaces before a nested marker) and the kind the
-/// content has on its own line (`Para`, `Heading`, `Bullet`, `Ordered`, `Task`, `Fence`, `Rule`, `Table`).
+/// content has on its own line (`Para`, `Heading`, `Bullet`, `Ordered`, `Task`, `Fence`, `Code`, `Rule`,
+/// `Table`). Inside a quoted code block the content is `Code`, or the `Fence` that closes it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Quoted {
     pub depth: usize,
@@ -251,11 +297,17 @@ pub struct Quoted {
     pub inner: Kind,
 }
 
-/// The quote of `line`, if it is a block quote line (`>` after its indent, with or without a space).
-pub fn quote(line: &str) -> Option<Quoted> {
+/// The depth of the block quote `line` is in and the byte where its content starts, if it is quoted:
+/// the `>` markers after the indent, each with an optional space.
+fn quote_prefix(line: &str) -> Option<(usize, usize)> {
+    quote_prefix_up_to(line, usize::MAX)
+}
+
+/// `quote_prefix` reading at most `max` markers: the markers past `max` are content.
+fn quote_prefix_up_to(line: &str, max: usize) -> Option<(usize, usize)> {
     let mut at = indent_len(line);
     let mut depth = 0;
-    while line[at..].starts_with('>') {
+    while depth < max && line[at..].starts_with('>') {
         depth += 1;
         at += 1;
         if line[at..].starts_with(' ') {
@@ -266,15 +318,50 @@ pub fn quote(line: &str) -> Option<Quoted> {
             .take(3)
             .take_while(|&b| b == b' ')
             .count();
-        if line[at + gap..].starts_with('>') {
+        if depth < max && line[at + gap..].starts_with('>') {
             at += gap;
         }
     }
-    (depth > 0).then(|| Quoted {
-        depth,
-        at,
-        inner: classify_in(&line[at..], None).0,
-    })
+    (depth > 0).then_some((depth, at))
+}
+
+/// The content of `line` after at most `depth` of its block quote markers (each with its optional
+/// space): the markers past those are content. A code block in a quote of depth `depth` reads its
+/// lines this way, so that `> > x` in a depth-1 block is `> x`.
+pub fn strip_quote(line: &str, depth: usize) -> &str {
+    quote_prefix_up_to(line, depth).map_or(line, |(_, at)| &line[at..])
+}
+
+/// The content of `line` after its block quote markers: the whole line when it is not quoted.
+pub fn body(line: &str) -> &str {
+    quote_prefix(line).map_or(line, |(_, at)| &line[at..])
+}
+
+/// The depth of the block quote `line` is in (0: not quoted).
+pub fn quote_depth(line: &str) -> usize {
+    quote_prefix(line).map_or(0, |(depth, _)| depth)
+}
+
+/// The quote of `line`, if it is a block quote line (`>` after its indent, with or without a space).
+pub fn quote(line: &str) -> Option<Quoted> {
+    quote_in(line, None)
+}
+
+/// `quote`, the line being in the code block `open` when given: a line of the block's quote holds
+/// the block's code (or its closing fence), not a paragraph.
+pub fn quote_in(line: &str, open: Option<Fence>) -> Option<Quoted> {
+    let (depth, at) = quote_prefix(line)?;
+    let inner = match open {
+        Some(open) if open.quote == depth => {
+            if closes(line, open) {
+                Kind::Fence
+            } else {
+                Kind::Code
+            }
+        }
+        _ => classify_in(&line[at..], None).0,
+    };
+    Some(Quoted { depth, at, inner })
 }
 
 /// Kind of the line and length (in bytes) of its marker, indentation included. `open` is the opener of
@@ -283,8 +370,21 @@ pub fn classify_in(line: &str, open: Option<Fence>) -> (Kind, usize) {
     let indent = indent_len(line);
     let rest = &line[indent..];
     match open {
-        Some(open) if closes(line, open) => return (Kind::Fence, line.len()),
-        Some(_) => return (Kind::Code, 0),
+        // A plain block: only its closing fence is a fence, the rest is code.
+        Some(open) if open.quote == 0 => {
+            return if closes(line, open) {
+                (Kind::Fence, line.len())
+            } else {
+                (Kind::Code, 0)
+            };
+        }
+        // A block in a block quote: the lines of that quote are quoted, their content is the block's.
+        Some(open) => {
+            return match quote_prefix(line) {
+                Some((depth, at)) if depth == open.quote => (Kind::Quote, at),
+                _ => (Kind::Code, 0),
+            };
+        }
         None if is_fence(line) => return (Kind::Fence, line.len()),
         None => {}
     }
@@ -751,11 +851,7 @@ pub fn links(line: &str) -> Vec<(Range<usize>, Link)> {
             }
         }
         if b[i] == b'#' && (i == 0 || b[i - 1].is_ascii_whitespace()) {
-            let n: usize = rest[1..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
-                .map(char::len_utf8)
-                .sum();
+            let n = tag_len(&rest[1..]);
             let tag = &rest[1..1 + n];
             if tag.chars().any(|c| !c.is_ascii_digit()) {
                 out.push((i..i + 1 + n, Link::Tag(tag.to_lowercase())));
@@ -804,6 +900,15 @@ pub fn links(line: &str) -> Vec<(Range<usize>, Link)> {
     }
     out.sort_by_key(|(r, _)| r.start);
     out
+}
+
+/// Length in bytes of the tag name at the start of `s` (what follows a `#`): its letters, digits, `_`,
+/// `-` and `/`. A tag is a name that is not all digits; `markdown::tags` and the tasks read it so.
+pub fn tag_len(s: &str) -> usize {
+    s.chars()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'))
+        .map(char::len_utf8)
+        .sum()
 }
 
 /// Length of the raw HTML tag at the start of `rest` (`<name …>` or `</name>`), if it holds no `<`.
@@ -1669,7 +1774,7 @@ pub fn relink(text: &str, old: &str, new: &str) -> Option<String> {
     let mut at = 0;
     for line in body.split_inclusive('\n') {
         let mut done = 0;
-        let prose = !is_fence(line) && open_at(&fenced, at).is_none();
+        let prose = fence_in(line).is_none() && open_at(&fenced, at).is_none();
         at += line.len();
         if prose {
             for (range, link) in links(line) {
@@ -1696,7 +1801,7 @@ fn reembed(text: &str, old: &str, new: &str) -> String {
     let fenced = blocks(text);
     let mut at = 0;
     for line in text.split_inclusive('\n') {
-        let prose = !is_fence(line) && open_at(&fenced, at).is_none();
+        let prose = fence_in(line).is_none() && open_at(&fenced, at).is_none();
         at += line.len();
         if prose
             && let Some((range, path)) = image(line)
@@ -2422,6 +2527,58 @@ mod tests {
         // A quote's marker is the whole prefix up to the content's own marker.
         assert_eq!(classify("> > - a", false), (Kind::Quote, 6));
         assert_eq!(classify("  > > # a", false), (Kind::Quote, 8));
+    }
+
+    #[test]
+    fn a_code_block_inside_a_quote_is_read_after_its_markers() {
+        // The block is the quote's: its fences are quoted at its depth, and its lines are its code.
+        let text = "> ```rust\n> fn main() {}\n> ```\n\nafter";
+        let found = blocks(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fence.quote, 1);
+        assert_eq!(
+            (found[0].open, found[0].close),
+            (0, text.find("> ```\n").unwrap())
+        );
+        let open = Some(found[0].fence);
+        assert_eq!(classify_in("> fn main() {}", open), (Kind::Quote, 2));
+        assert_eq!(
+            quote_in("> fn main() {}", open).map(|q| q.inner),
+            Some(Kind::Code)
+        );
+        assert_eq!(quote_in("> ```", open).map(|q| q.inner), Some(Kind::Fence));
+        assert_eq!(classify_in("> ```", open), (Kind::Quote, 2));
+        // Outside the block, the quoted opener reads as a fence of the quote.
+        assert_eq!(
+            quote_in("> ```rust", None).map(|q| q.inner),
+            Some(Kind::Fence)
+        );
+        assert_eq!(open_at(&found, text.find("after").unwrap()), None);
+        // A quoted fence that never closes opens nothing; a fence of another depth does not close it.
+        assert!(blocks("> ```\n> x").is_empty());
+        assert!(blocks("> ```\n> > ```").is_empty());
+        // Nested quotes: a block of depth two.
+        let nested = "> > ```\n> > x\n> > ```";
+        assert_eq!(blocks(nested)[0].fence.quote, 2);
+        assert_eq!(
+            classify_in("> > x", Some(blocks(nested)[0].fence)),
+            (Kind::Quote, 4)
+        );
+    }
+
+    #[test]
+    fn a_plain_block_holds_quoted_fences_as_code_and_formulas_count_in_quotes() {
+        let text = "```\n> ```\n```";
+        let found = blocks(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fence.quote, 0);
+        assert_eq!(classify_in("> ```", Some(found[0].fence)), (Kind::Code, 0));
+        assert_eq!(classify_in("```", Some(found[0].fence)).0, Kind::Fence);
+        // A display formula in a quote is a `$$` line of the quote, as in the open.
+        assert_eq!(count_dollars("> $$\n> a^2\n> $$\n\n$$\nb\n$$"), 4);
+        assert_eq!(body("> > text"), "text");
+        assert_eq!(body("plain"), "plain");
+        assert_eq!((quote_depth("> > x"), quote_depth("x")), (2, 0));
     }
 
     #[test]
@@ -3282,7 +3439,15 @@ mod tests {
         assert_eq!(on_enter("- ", 2, None), Enter::Clear);
         assert_eq!(on_enter("  x", 3, None), Enter::Insert("\n  ".into()));
         assert_eq!(
-            on_enter("- a", 3, Some(Fence { ch: b'`', len: 3 })),
+            on_enter(
+                "- a",
+                3,
+                Some(Fence {
+                    ch: b'`',
+                    len: 3,
+                    quote: 0
+                })
+            ),
             Enter::Insert("\n".into())
         );
     }
@@ -3980,14 +4145,35 @@ mod tests {
     }
 
     fn backtick() -> Fence {
-        Fence { ch: b'`', len: 3 }
+        Fence {
+            ch: b'`',
+            len: 3,
+            quote: 0,
+        }
     }
 
     #[test]
     fn fences_are_backticks_or_tildes_of_three_or_more() {
         let (f, info) = fence_of("~~~python").unwrap();
-        assert_eq!((f, info), (Fence { ch: b'~', len: 3 }, "python"));
-        assert_eq!(fence_of("````").unwrap().0, Fence { ch: b'`', len: 4 });
+        assert_eq!(
+            (f, info),
+            (
+                Fence {
+                    ch: b'~',
+                    len: 3,
+                    quote: 0
+                },
+                "python"
+            )
+        );
+        assert_eq!(
+            fence_of("````").unwrap().0,
+            Fence {
+                ch: b'`',
+                len: 4,
+                quote: 0
+            }
+        );
         assert_eq!(fence_of("~~~ a`b").unwrap().1, "a`b");
         // A backtick fence's info string holds no backtick: that line is text.
         assert!(fence_of("``x`").is_none());
@@ -4005,9 +4191,24 @@ mod tests {
         // A tilde block holds backtick fences as text, and closes at its own tildes.
         let text = "~~~python\n```\nx\n~~~";
         assert_eq!(blocks(text).len(), 1);
-        assert_eq!(blocks(text)[0].fence, Fence { ch: b'~', len: 3 });
         assert_eq!(
-            classify_in("```", Some(Fence { ch: b'~', len: 3 })).0,
+            blocks(text)[0].fence,
+            Fence {
+                ch: b'~',
+                len: 3,
+                quote: 0
+            }
+        );
+        assert_eq!(
+            classify_in(
+                "```",
+                Some(Fence {
+                    ch: b'~',
+                    len: 3,
+                    quote: 0
+                })
+            )
+            .0,
             Kind::Code
         );
         // A closer of another character does not close a backtick block.
@@ -4043,6 +4244,31 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].open, set);
         assert_eq!(blocks(text)[0].open, 0);
+    }
+
+    #[test]
+    fn strip_quote_removes_at_most_the_given_markers() {
+        assert_eq!(strip_quote("> > x", 1), "> x");
+        assert_eq!(strip_quote("> > x", 2), "x");
+        assert_eq!(strip_quote("> > x", 3), "x");
+        assert_eq!(strip_quote(">>> a", 1), ">> a");
+        assert_eq!(strip_quote("> q", 0), "> q");
+        // The gap spaces before a further marker are taken only when that marker is taken too.
+        assert_eq!(strip_quote(">   > x", 1), "  > x");
+    }
+
+    #[test]
+    fn a_quoted_block_ends_where_its_quote_ends() {
+        // The first quoted fence is never closed: the blank line after its quote ends the quote, so it
+        // cannot pair with the fences after the task; those two form the only block.
+        let text = "> ```\n> unclosed\n\n- [ ] real task\n\n> ```js\n> x\n> ```";
+        let found = blocks(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fence.quote, 1);
+        assert_eq!(found[0].open, text.find("> ```js").unwrap());
+        assert_eq!(found[0].close, text.rfind("> ```").unwrap());
+        // A closer behind a line of a shallower quote does not close a deeper block: the inner quote ended.
+        assert!(blocks("> > ```\n> y\n> > ```").is_empty());
     }
 
     #[test]
