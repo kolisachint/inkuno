@@ -1185,6 +1185,13 @@ mod tests {
     }
 
     #[test]
+    fn a_task_after_an_unclosed_quoted_fence_is_read() {
+        let note = "> ```\n> unclosed\n\n- [ ] real task\n\n> ```js\n> x\n> ```";
+        assert_eq!(tasks_in(note).len(), 1);
+        assert_eq!(tasks_in(note)[0].title, "real task");
+    }
+
+    #[test]
     fn every_due_word_gets_a_chip_and_an_empty_task_line_is_a_task() {
         let line = "- [ ] a due:2026-12-10 due:2026-12-11";
         let dues = chips(line)

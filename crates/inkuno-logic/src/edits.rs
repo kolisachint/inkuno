@@ -619,10 +619,7 @@ mod tests {
             code_body("> ```\n> >>> print(1)\n> ```", 1).as_deref(),
             Some(">>> print(1)")
         );
-        assert_eq!(
-            code_body("> ```\n> > x\n> ```", 1).as_deref(),
-            Some("> x")
-        );
+        assert_eq!(code_body("> ```\n> > x\n> ```", 1).as_deref(), Some("> x"));
         // A block two quotes deep strips two markers.
         assert_eq!(
             code_body("> > ```\n> > > x\n> > ```", 1).as_deref(),
