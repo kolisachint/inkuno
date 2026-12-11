@@ -50,7 +50,7 @@ final class FigureView: UIView {
     /// sits in its line's preview strip. A block figure sits below its line with the gaps, the Preview caption and the magnifier.
     var tight = false
     /// A live inline formula, drawn in its line's preview strip. Its caption (only on the strip's first formula) sits
-    /// at the column's left edge, `captionX` from the view's left edge, beside the formulas.
+    /// at the quote's text edge (the column's left edge off a quote), `captionX` from the view's left edge, beside the formulas.
     private var strip = false
     private var captionX: CGFloat = 0
 
@@ -118,7 +118,8 @@ final class FigureView: UIView {
         imageView.accessibilityLabel = placed.figure.source
         errorLabel.accessibilityLabel = placed.figure.source
         strip = placed.figure.kind == .mathInline && placed.live
-        captionX = -placed.previewOrigin.x
+        // The strip's caption starts at the line's text edge: past a quote's inset, so it does not sit over the bar.
+        captionX = placed.previewInset - placed.previewOrigin.x
         // A block's caption shows while its source does; a strip's shows on its first formula only.
         captionLabel.isHidden = !placed.live || (tight && !placed.previewCaption)
         magnifier.isHidden = tight

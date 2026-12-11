@@ -378,11 +378,14 @@ final class MarkdownEditorController: NSObject {
         UIColor(InkColor.ink).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         let ink = FigureCache.Ink(red: UInt8(red * 255), green: UInt8(green * 255), blue: UInt8(blue * 255))
         // The same caret and revealed lines the styling pass uses (`style`), so each figure's `live` matches the styler's.
+        let lines = self.layouts
         figureLayout = FigureLayout.build(
             figures: figures, caretLine: caret, revealedLines: revealedLines,
-            tables: layouts.tableBlocks, showMarkersOnCaretLine: showMarkers,
+            tables: lines.tableBlocks, showMarkersOnCaretLine: showMarkers,
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
-            bodySize: scaledTextSize, lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
+            bodySize: scaledTextSize,
+            quoteInset: { lines.indices.contains($0) ? MarkdownStyler.quoteInset(of: lines[$0]) : 0 },
+            lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
         let editing = figures.contains { $0.lines.contains(caret) }
         if editing != figureEditing {

@@ -184,6 +184,41 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertEqual(layout.spacing[0] ?? 0, 2 * FigureLayout.gap + FigureLayout.captionHeight, accuracy: 0.01)
     }
 
+    func testALiveStripInAQuoteStartsPastTheQuoteInset() {
+        let provider = CoreMarkdownProvider()
+        let text = "> $a+b$ and $c+d$\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
+        )
+        let inset = MarkdownLayoutFragment.quotePadding
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            quoteInset: { _ in inset }, lookup: { _ in stub }
+        )
+        // The caption and the formulas move past the quote's inset, so the caption does not sit over the bar.
+        XCTAssertEqual(layout.placed[0].previewInset, inset, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].previewOrigin.x, inset + FigureLayout.previewCaptionWidth + FigureLayout.gap, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[1].previewOrigin.x,
+                       inset + FigureLayout.previewCaptionWidth + FigureLayout.gap + 10 + FigureLayout.gap, accuracy: 0.01)
+    }
+
+    func testAFailedLiveFormulaReservesNoStripRoom() {
+        let provider = CoreMarkdownProvider()
+        let text = "see $\\unknowncommand$ here\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16, lookup: { _ in .failed }
+        )
+        // The source stays as typed: no preview is placed, and the line keeps no room below it.
+        XCTAssertTrue(layout.placed.isEmpty)
+        XCTAssertNil(layout.spacing[0])
+    }
+
     func testLiveFormulasWrapToANewRowInTheStrip() {
         let provider = CoreMarkdownProvider()
         let text = "$a+b$ and $c+d$\n"
