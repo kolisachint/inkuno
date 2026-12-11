@@ -1086,7 +1086,8 @@ final class MarkdownEditorController: NSObject {
             guard at < storage.length,
                   let mark = storage.attribute(.inkTableRow, at: at, effectiveRange: nil) as? TableRowMark
             else { continue }
-            let fit = textView.textContainer.size.width - 1
+            // The box is the container less the quote's inset, as `tableScroll` reads it: a table in a quote scrolls to its end.
+            let fit = textView.textContainer.size.width - 1 - mark.inset
             return (mark.width, fit > 0 ? min(mark.width, fit) : mark.width)
         }
         return nil
