@@ -364,6 +364,11 @@ struct MarkdownStyler {
         let paragraph = (storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?
             .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
         paragraph.paragraphSpacingBefore = before
+        // A table row keeps the padding above its text that `styleTable` gave it, on top of the rhythm's gap; the
+        // collapsed delimiter row takes none.
+        if height == nil, line.content == .table, paragraph.maximumLineHeight != Self.collapsedLineHeight {
+            paragraph.paragraphSpacingBefore = before + Self.tableRowPadding
+        }
         if let height {
             paragraph.lineHeightMultiple = 0
             paragraph.minimumLineHeight = height
