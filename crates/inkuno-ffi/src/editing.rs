@@ -20,10 +20,11 @@ pub enum EnterOutcome {
 /// is read as code by this call, so it is not an exact answer for those.
 #[uniffi::export]
 pub fn on_enter(line: String, col_utf16: u64, in_fence: bool) -> EnterOutcome {
-    let open = in_fence.then_some(Fence {
+    // A line of a quoted block carries its quote markers: the block's depth is the line's own.
+    let open = in_fence.then(|| Fence {
         ch: b'`',
         len: 3,
-        quote: 0,
+        quote: md::quote_depth(&line),
     });
     let col = byte_offset(&line, col_utf16);
     match md::on_enter(&line, col, open) {
@@ -178,6 +179,16 @@ mod tests {
             on_enter("  - not a list".into(), 13, true),
             EnterOutcome::Insert {
                 text: "\n  ".into()
+            }
+        );
+    }
+
+    #[test]
+    fn enter_in_a_quoted_code_block_keeps_the_quote() {
+        assert_eq!(
+            on_enter("> let x".into(), 7, true),
+            EnterOutcome::Insert {
+                text: "\n> ".into()
             }
         );
     }
