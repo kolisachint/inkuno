@@ -24,12 +24,14 @@ struct TasksView: View {
     }
 
     var body: some View {
+        // One filter per body: the hint and the lists read the same result, which the FFI filters once.
+        let current = result
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 filterField
-                hint
+                hint(current)
                 chips
-                results
+                results(current)
             }
             .padding(.top, 8)
             .padding(.bottom, 32)
@@ -89,7 +91,7 @@ struct TasksView: View {
     }
 
     /// The count of open tasks, or the parse error of the query in faint text.
-    private var hint: some View {
+    private func hint(_ result: FilterResult) -> some View {
         HStack(spacing: 8) {
             if let error = result.error {
                 Text(error)
@@ -170,7 +172,7 @@ struct TasksView: View {
     }
 
     @ViewBuilder
-    private var results: some View {
+    private func results(_ result: FilterResult) -> some View {
         if result.error == nil {
             let groups = result.groups
             ForEach(groups.indices, id: \.self) { index in
