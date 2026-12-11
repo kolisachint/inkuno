@@ -47,6 +47,9 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertTrue(isHidden(storage, 0), "# should be hidden")
         XCTAssertTrue(isHidden(storage, 1), "the space after # should be hidden")
         XCTAssertEqual(font(storage, 2).pointSize, 32, accuracy: 0.01)
+        // InkFont.serif falls back to the system serif when the bundled face fails to load, so the family alone would pass
+        // either way: the bundled face must load too.
+        XCTAssertNotNil(UIFont(name: "SourceSerif4-Semibold", size: 12), "the bundled serif face is registered")
         XCTAssertEqual(font(storage, 2).familyName, InkFont.serif(size: 32).familyName, "H1 is the serif face")
         let stars = location(of: "**", in: text)
         XCTAssertTrue(isHidden(storage, stars))
