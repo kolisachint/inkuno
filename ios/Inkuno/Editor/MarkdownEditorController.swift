@@ -251,7 +251,7 @@ final class MarkdownEditorController: NSObject {
         if scrolledTables {
             // The offsets were cleared, so every table is drawn at offset 0 from now on. Restyle them all, or a
             // table the edit did not touch keeps drawing at the offset the pan left it at.
-            lines.formUnion(layouts.indices.filter { layouts[$0].kind == .table })
+            lines.formUnion(layouts.indices.filter { layouts[$0].content == .table })
         }
         style(lines.sorted())
     }
@@ -274,7 +274,7 @@ final class MarkdownEditorController: NSObject {
         let blocks = [layouts.codeBlock(containing: before), layouts.codeBlock(containing: after)]
         if blocks[0] != blocks[1] {
             for block in blocks.compactMap({ $0 }) {
-                changed.formUnion(block.filter { layouts[$0].kind == .fence || $0 == block.lowerBound + 1 })
+                changed.formUnion(block.filter { layouts[$0].content == .fence || $0 == block.lowerBound + 1 })
             }
         }
         if !revealedLines.isEmpty, !revealedLines.contains(after) {
@@ -415,6 +415,8 @@ final class MarkdownEditorController: NSObject {
         for placed in figureLayout.placed {
             let key = placed.figure.range.location
             seen.insert(key)
+            // A block figure in a quote is inset past the quote, and its bar is drawn at the quote's edge (`FigureView`).
+            let indent = figureIndent(placed)
             let drawable: Bool
             switch placed.entry {
             case .ready: drawable = true
@@ -437,8 +439,9 @@ final class MarkdownEditorController: NSObject {
             }()
             // A formula draws tight: an off-caret one in its line, a live one in its preview strip (no gaps, no header).
             view.tight = placed.figure.kind == .mathInline
+            view.quoteInset = indent
             view.frame = frame
-            view.configure(placed: placed, columnWidth: columnWidth)
+            view.configure(placed: placed, columnWidth: columnWidth - indent)
         }
         for (key, view) in figureViews where !seen.contains(key) {
             view.removeFromSuperview()
@@ -571,7 +574,15 @@ final class MarkdownEditorController: NSObject {
                           width: placed.displaySize.width, height: placed.displaySize.height)
         }
         let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
-        return CGRect(x: inset.left, y: bottom, width: columnWidth, height: height)
+        let indent = figureIndent(placed)
+        return CGRect(x: inset.left + indent, y: bottom, width: columnWidth - indent, height: height)
+    }
+
+    /// How far a block figure is inset from the column's left edge: its quote's inset when its lines are quoted, else 0.
+    /// Inline formulas sit in their line's text, which already holds the quote's inset.
+    private func figureIndent(_ placed: PlacedFigure) -> CGFloat {
+        guard placed.figure.kind != .mathInline, layouts.indices.contains(placed.figure.lines.lowerBound) else { return 0 }
+        return MarkdownStyler.quoteInset(of: layouts[placed.figure.lines.lowerBound])
     }
 
     /// The visible box and scroll offset of the table row on `line`, in the text view's content space: the table's
@@ -581,10 +592,10 @@ final class MarkdownEditorController: NSObject {
         let start = layouts[line].startUTF16
         guard start >= 0, start < storage.length,
               let mark = storage.attribute(.inkTableRow, at: start, effectiveRange: nil) as? TableRowMark else { return nil }
-        let fit = textView.textContainer.size.width - 1
+        let fit = textView.textContainer.size.width - 1 - mark.inset
         let visible = fit > 0 ? min(mark.width, fit) : mark.width
         let offset = min(max(0, mark.offset), max(0, mark.width - visible))
-        return (textView.textContainerInset.left, visible, offset)
+        return (textView.textContainerInset.left + mark.inset, visible, offset)
     }
 
     /// Makes the layout of the source `lines` current, so their fragments hold the frames the figures read. Nothing is
@@ -1062,7 +1073,7 @@ final class MarkdownEditorController: NSObject {
     private func tableStart(at point: CGPoint) -> Int? {
         guard let position = textView.closestPosition(to: point) else { return nil }
         let index = layouts.lineIndex(containing: textView.offset(from: textView.beginningOfDocument, to: position))
-        guard layouts[index].kind == .table else { return nil }
+        guard layouts[index].content == .table else { return nil }
         return layouts.tableBlock(containing: index).lowerBound
     }
 
@@ -1150,7 +1161,7 @@ extension MarkdownEditorController: UITextViewDelegate {
     /// The long-press that selects a block's text opens this menu, so the block menu needs no gesture of its own:
     /// a UIContextMenuInteraction on the text view would compete with the system's selection long-press.
     func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-        let isTable = layouts[layouts.lineIndex(containing: textView.selectedRange.location)].kind == .table
+        let isTable = layouts[layouts.lineIndex(containing: textView.selectedRange.location)].content == .table
         var items: [UIMenuElement] = [
             UIAction(title: "Comment", image: UIImage(systemName: "text.bubble")) { [weak self] _ in
                 self?.beginComment()

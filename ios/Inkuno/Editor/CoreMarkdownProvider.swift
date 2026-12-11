@@ -47,6 +47,7 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
             let kind = LineKind(line.kind)
             let markerStart = Int(line.calloutMarkerStartUtf16)
             let hiddenStart = Int(line.hiddenMarkerStartUtf16)
+            let inner = LineKind(line.inner)
             return LineLayout(
                 startUTF16: Int(line.startUtf16),
                 // The core's length leaves out the line break; the editor's counts it, except on the last line.
@@ -55,13 +56,15 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
                 headingLevel: Int(line.headingLevel),
                 markerLenUTF16: Int(line.markerLenUtf16),
                 inCodeBlock: line.inCodeBlock,
-                codeLang: kind == .code ? line.codeLang : "",
+                codeLang: inner == .code ? line.codeLang : "",
                 codeBlock: range(line.codeBlock),
                 tableBlock: range(line.tableBlock),
                 callout: line.callout,
                 calloutMarker: line.calloutMarkerLenUtf16 > 0
                     ? markerStart..<markerStart + Int(line.calloutMarkerLenUtf16) : nil,
-                hiddenMarker: hiddenStart..<hiddenStart + Int(line.hiddenMarkerLenUtf16)
+                hiddenMarker: hiddenStart..<hiddenStart + Int(line.hiddenMarkerLenUtf16),
+                inner: inner,
+                quotePrefixUTF16: Int(line.quotePrefixUtf16)
             )
         }
     }

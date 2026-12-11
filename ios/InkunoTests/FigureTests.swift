@@ -9,6 +9,16 @@ typealias LineLayout = Inkuno.LineLayout
 // The detection rules (fences, `$$` blocks, pandoc's inline rule, code spans) are tested in Rust
 // (`inkuno-logic` markdown/figures.rs, `inkuno-ffi` blocks.rs). These check the adapter's mapping.
 final class FigureBlockTests: XCTestCase {
+    func testQuotedMermaidAndFormulasAreFiguresOfTheirQuote() {
+        // The sources are read after the markers, and the lines are the quote's own.
+        let found = FigureBlock.detect(text: "> ```mermaid\n> graph LR\n> ```\n\n> $$\n> x^2\n> $$\n")
+        XCTAssertEqual(found.map(\.kind), [.mermaid, .mathDisplay])
+        XCTAssertEqual(found[0].source, "graph LR")
+        XCTAssertEqual(found[0].lines, 0...2)
+        XCTAssertEqual(found[1].source, "x^2")
+        XCTAssertEqual(found[1].lines, 4...6)
+    }
+
     func testMapsKindsLinesAndRanges() {
         let text = "# T\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nEuler's $e^{i\\pi}+1=0$ here.\n\n$$\nx\n$$\n"
         let found = FigureBlock.detect(text: text)

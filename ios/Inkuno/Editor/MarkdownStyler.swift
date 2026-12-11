@@ -58,14 +58,15 @@ struct MarkdownStyler {
         var done: Set<Int> = []
         let caretBlock = caretLine.flatMap { layouts.codeBlock(containing: $0) }
         for index in lines where layouts.indices.contains(index) && !done.contains(index) {
-            if layouts[index].kind == .table {
-                // A table is styled as a whole: its columns are padded to the widest cell of each column.
+            if layouts[index].content == .table {
+                // A table is styled as a whole: its columns are padded to the widest cell of each column. A table in a
+                // quote or an alert takes its callout the same way as the quote's other lines.
                 let block = layouts.tableBlock(containing: index)
                 done.formUnion(block)
                 let live = Self.tableIsLive(block, caretLine: caretLine, revealedLines: revealedLines,
                                             showMarkersOnCaretLine: showMarkersOnCaretLine)
                 for line in block {
-                    styleLine(layouts[line], text: text, storage: storage, live: live)
+                    styleLine(layouts[line], text: text, storage: storage, live: live, callout: callout(of: layouts[line]))
                 }
                 if !live {
                     // The formulas hide before `styleTable` measures the cells, so each column fits its formula.
@@ -75,7 +76,7 @@ struct MarkdownStyler {
             } else {
                 // The fences of a code block show while the caret is anywhere in it, as the caret line's markers do.
                 let block = layouts[index].codeBlock
-                let fenceLive = showMarkersOnCaretLine && layouts[index].kind == .fence && block != nil && block == caretBlock
+                let fenceLive = showMarkersOnCaretLine && layouts[index].content == .fence && block != nil && block == caretBlock
                 let live = revealedLines.contains(index) || (index == caretLine && showMarkersOnCaretLine) || fenceLive
                 // A figure block off the caret shows its figure, not its source: the source hides and the last
                 // line reserves the figure's room. On the caret the source shows and the figure previews below it.
@@ -90,7 +91,8 @@ struct MarkdownStyler {
                 let codeMark = block.map { block in
                     CodeBlockMark(isFirst: block.lowerBound == index, isLast: block.upperBound == index,
                                   holdsCopyButton: index == copyButtonLine(of: block, layouts: layouts, caretLine: caretLine,
-                                                                           revealedLines: revealedLines))
+                                                                           revealedLines: revealedLines),
+                                  inset: Self.quoteInset(of: layouts[index]))
                 }
                 styleLine(layouts[index], text: text, storage: storage, live: live, callout: calloutLine, codeBlock: codeMark)
                 styleInlineFigure(at: index, layouts: layouts, text: text, storage: storage)
@@ -183,7 +185,7 @@ struct MarkdownStyler {
             // A hidden fence is a thin band of fill (`fencePadding`), so the block's text starts and ends close to its
             // rounded edges. A hidden opening fence that holds the copy button (an empty block) keeps the button's
             // height instead, inset included, so the button draws in full.
-            if line.kind == .fence, !live,
+            if line.content == .fence, !live,
                let base = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle,
                let paragraph = base.mutableCopy() as? NSMutableParagraphStyle {
                 let height = codeBlock.holdsCopyButton
@@ -212,10 +214,15 @@ struct MarkdownStyler {
         guard length > 0 else { return }
         let lineText = text.substring(with: NSRange(location: line.startUTF16, length: length))
 
-        // A code line takes the core's colouring only; a fence line and the rest of a block take nothing.
+        // A code line takes the core's colouring only; a fence line and the rest of a block take nothing. A quoted code
+        // line is coloured after its markers, so its runs move past them.
         let runs: [StyleRun]
-        if line.kind == .code {
-            runs = provider.codeStyleRuns(line: lineText, lang: line.codeLang)
+        if line.content == .code {
+            let prefix = min(line.quotePrefixUTF16, length)
+            let code = (lineText as NSString).substring(from: prefix)
+            runs = provider.codeStyleRuns(line: code, lang: line.codeLang).map { run in
+                StyleRun(startUTF16: run.startUTF16 + prefix, lenUTF16: run.lenUTF16, bits: run.bits)
+            }
         } else if line.inCodeBlock {
             runs = []
         } else {
@@ -270,8 +277,9 @@ struct MarkdownStyler {
     /// hidden off the caret line, its first character taking the label's width as a kern (`MarkdownLayoutFragment`
     /// draws the label there). On the caret line the marker shows faint, as the other syntax does.
     private func styleCallout(_ callout: CalloutLine, line: LineLayout, storage: NSMutableAttributedString, live: Bool) {
-        // The block marker's last character takes the padding as its kern, so the text starts past the bar.
-        if line.markerLenUTF16 > 0 {
+        // The block marker's last character takes the padding as its kern, so the text starts past the bar. A code or
+        // table line takes its indent from its paragraph style instead (`contentInset`).
+        if line.markerLenUTF16 > 0, !Self.holdsBlock(line) {
             storage.addAttribute(.kern, value: CalloutMark.padding,
                                  range: NSRange(location: line.startUTF16 + line.markerLenUTF16 - 1, length: 1))
         }
@@ -285,6 +293,32 @@ struct MarkdownStyler {
         if let label = callout.label {
             storage.addAttributes([.inkCalloutLabel: label, .kern: label.size().width],
                                   range: NSRange(location: range.location, length: 1))
+        }
+    }
+
+    /// Whether a line holds a code or table block's content (a fence, a code line, a table row): its text is indented by
+    /// `contentInset`, the same off a quote and in one.
+    private static func holdsBlock(_ line: LineLayout) -> Bool {
+        switch line.content {
+        case .fence, .code, .table: return true
+        default: return false
+        }
+    }
+
+    /// The inset of a quoted line's content past the quote's left edge: the callout's padding on an alert's line, the
+    /// quote's padding on a plain quote line, 0 off a quote. A code block or table the quote holds is drawn from it.
+    static func quoteInset(of line: LineLayout) -> CGFloat {
+        guard line.quotePrefixUTF16 > 0 else { return 0 }
+        return line.callout != nil ? CalloutMark.padding : MarkdownLayoutFragment.quotePadding
+    }
+
+    /// The left inset of a line's text: its quote's inset (`quoteInset`), then the block's own padding (`codePadding` of a
+    /// code line, `tablePadding` of a table row). The same on a top-level block as in a quote.
+    static func contentInset(of line: LineLayout) -> CGFloat {
+        switch line.content {
+        case .fence, .code: return quoteInset(of: line) + MarkdownLayoutFragment.codePadding
+        case .table: return quoteInset(of: line) + tablePadding
+        default: return quoteInset(of: line)
         }
     }
 
@@ -348,12 +382,12 @@ struct MarkdownStyler {
             // A blank line before the title gives its gap, so the title takes the room less that gap.
             return isCollapsedBlank(index - 1, context: context) ? max(0, room - gap) : room
         }
-        switch line.kind {
+        switch line.content {
         case .para, .bullet, .ordered, .task, .quote: break
         default: return 0
         }
         // The line after a table takes the table gap, or its own block gap when that is larger.
-        if previous.kind == .table { return max(InkType.tableGap, gap) }
+        if previous.content == .table { return max(InkType.tableGap, gap) }
         // A blank line that is not collapsed keeps its own room. A block after a collapsed line takes the gap it gives.
         if isBlank(index, context: context) || isCollapsedBlank(index - 1, context: context) { return 0 }
         // A callout's body follows its label, and so does a quote under it: no gap between them.
@@ -399,7 +433,7 @@ struct MarkdownStyler {
 
     private func lineFont(_ line: LineLayout) -> FontSpec {
         let scale = textSize / InkType.bodyPoints
-        switch line.kind {
+        switch line.content {
         case .heading:
             let level = min(max(line.headingLevel, 1), 6)
             let size = InkType.headingSize(level, base: textSize)
@@ -420,7 +454,7 @@ struct MarkdownStyler {
     /// height on the desktop; the line's text is centred by the font's own leading.
     private func lineHeight(_ line: LineLayout) -> CGFloat {
         let scale = textSize / InkType.bodyPoints
-        switch line.kind {
+        switch line.content {
         case .heading:
             let level = min(max(line.headingLevel, 1), 6)
             return InkType.headingPoints[level - 1] * InkType.headingLeading[level - 1] * scale
@@ -443,7 +477,7 @@ struct MarkdownStyler {
         if callout { return color(InkColor.ink) }
         // Heading six is soft (the type scale's H6 colour, the desktop's `soft` token).
         if line.headingLevel == 6 { return color(InkColor.soft) }
-        switch line.kind {
+        switch line.content {
         case .quote, .meta, .task(checked: true): return color(InkColor.soft)
         case .rule: return color(InkColor.faint)
         default: return color(InkColor.ink)
@@ -459,7 +493,7 @@ struct MarkdownStyler {
         paragraph.minimumLineHeight = height
         paragraph.maximumLineHeight = height
         // A table line is not wrapped, so its columns keep their alignment; a wide one scrolls in its box (`TableRowMark`).
-        paragraph.lineBreakMode = line.kind == .table ? .byClipping : .byWordWrapping
+        paragraph.lineBreakMode = line.content == .table ? .byClipping : .byWordWrapping
         // A wrapped line of a callout keeps the padding; its first line gets it from the kern in `styleCallout`.
         if callout != nil {
             paragraph.headIndent = CalloutMark.padding
@@ -469,10 +503,10 @@ struct MarkdownStyler {
             paragraph.firstLineHeadIndent = MarkdownLayoutFragment.quotePadding
             paragraph.headIndent = MarkdownLayoutFragment.quotePadding
         }
-        // A code line keeps its text off the block's edges (`MarkdownLayoutFragment` draws the fill).
-        if line.kind == .fence || line.kind == .code {
-            paragraph.firstLineHeadIndent = MarkdownLayoutFragment.codePadding
-            paragraph.headIndent = MarkdownLayoutFragment.codePadding
+        // A code line keeps its text off the block's edges (`MarkdownLayoutFragment` draws the fill), past its quote's inset.
+        if line.content == .fence || line.content == .code {
+            paragraph.firstLineHeadIndent = Self.contentInset(of: line)
+            paragraph.headIndent = Self.contentInset(of: line)
         }
         var attributes: [NSAttributedString.Key: Any] = [
             .font: lineFont(line).font(),
@@ -510,7 +544,7 @@ struct MarkdownStyler {
         var foreground = lineColor(line, callout: callout)
         var extra: [NSAttributedString.Key: Any] = [:]
         // Inline code is the size of its line (the desktop cannot draw a smaller span: `typography.md` §1).
-        if bits & StyleBit.code != 0 && line.kind != .fence && line.kind != .code && line.kind != .table {
+        if bits & StyleBit.code != 0 && line.content != .fence && line.content != .code && line.content != .table {
             spec.mono = true
             extra[.backgroundColor] = color(InkColor.codeBackground)
         }
@@ -699,13 +733,14 @@ struct MarkdownStyler {
             let mark = TableRowMark(isHeader: row.index == header,
                                     isLast: row.index == lastBody,
                                     width: ruleWidth,
-                                    offset: tableOffsets[block.lowerBound] ?? 0)
+                                    offset: tableOffsets[block.lowerBound] ?? 0,
+                                    inset: Self.quoteInset(of: layouts[row.index]))
             storage.addAttribute(.inkTableRow, value: mark, range: lineRange)
             // The text is inset from the border on both sides; the paragraph keeps its other attributes.
             let paragraph = (storage.attribute(.paragraphStyle, at: row.start, effectiveRange: nil) as? NSParagraphStyle)?
                 .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-            paragraph.firstLineHeadIndent = Self.tablePadding
-            paragraph.headIndent = Self.tablePadding
+            paragraph.firstLineHeadIndent = Self.contentInset(of: layouts[row.index])
+            paragraph.headIndent = Self.contentInset(of: layouts[row.index])
             // The row's text keeps its own line height, so it sits centred in the line. The padding above and below is
             // paragraph spacing, which the row's fragment covers: a taller line height would push the text to one edge,
             // since the extra leading lands above the glyphs.

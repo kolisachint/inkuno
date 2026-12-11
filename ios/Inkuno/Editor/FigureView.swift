@@ -26,6 +26,15 @@ final class FigureView: UIView {
     private let showSource = UIButton(type: .system)
 
     private var contentWidth: CGFloat = 0
+    /// The bar of a figure in a quote, drawn at the quote's left edge: the view starts `quoteInset` past it. 0 off a quote,
+    /// and then no bar is drawn.
+    var quoteInset: CGFloat = 0 {
+        didSet {
+            quoteBar.isHidden = quoteInset <= 0
+            setNeedsLayout()
+        }
+    }
+    private let quoteBar = UIView()
     /// An inline formula draws tight: no gaps, no header, no magnifier. Off the caret it sits in its line; live, it
     /// sits in its line's preview strip. A block figure sits below its line with the gaps, the Preview caption and the magnifier.
     var tight = false
@@ -65,6 +74,10 @@ final class FigureView: UIView {
         showSource.addTarget(self, action: #selector(showSourceTapped), for: .touchUpInside)
         showSource.isHidden = true
         addSubview(showSource)
+        quoteBar.backgroundColor = UIColor(InkColor.line)
+        quoteBar.layer.cornerRadius = MarkdownLayoutFragment.quoteBarWidth / 2
+        quoteBar.isHidden = true
+        addSubview(quoteBar)
         indicator.backgroundColor = UIColor.tertiaryLabel
         indicator.layer.cornerRadius = 1
         indicator.isHidden = true
@@ -123,6 +136,8 @@ final class FigureView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // The quote's bar sits left of the view, in the quote's inset (`quoteInset`), over the whole figure.
+        quoteBar.frame = CGRect(x: -quoteInset, y: 0, width: MarkdownLayoutFragment.quoteBarWidth, height: bounds.height)
         var top: CGFloat = tight ? 0 : FigureLayout.gap
         // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band. A strip's
         // caption sits beside its formula at the column's left edge, so the formula takes the whole view.
