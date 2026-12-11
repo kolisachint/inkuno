@@ -108,6 +108,7 @@ struct TasksView: View {
                 showHelp = true
             }
             .font(InkType.caption)
+            .foregroundStyle(InkColor.accent)
         }
         .padding(.horizontal, InkMetrics.cardMarginH + 4)
     }
@@ -154,7 +155,7 @@ struct TasksView: View {
         } label: {
             Text(title)
                 .font(InkType.scaled(15, weight: .medium))
-                .foregroundStyle(selected ? Color.white : InkColor.ink)
+                .foregroundStyle(selected ? InkColor.onAccent : InkColor.ink)
                 .padding(.horizontal, 15)
                 .frame(minHeight: 44)
                 .background(selected ? InkColor.accent : InkColor.sheet, in: Capsule())

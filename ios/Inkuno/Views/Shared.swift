@@ -10,7 +10,7 @@ struct InkMark: View {
             .overlay {
                 Image(systemName: "pencil.line")
                     .font(InkType.scaled(30, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(InkColor.onAccent)
             }
             .accessibilityHidden(true)
     }

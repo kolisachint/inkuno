@@ -419,7 +419,7 @@ struct HomeView: View {
             } label: {
                 Image(systemName: "square.and.pencil")
                     .font(InkType.scaled(22, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(InkColor.onAccent)
                     .frame(width: 50, height: 50)
                     .background(InkColor.accent, in: Circle())
                     .shadow(color: .black.opacity(0.12), radius: 12, y: 6)

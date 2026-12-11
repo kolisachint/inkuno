@@ -42,6 +42,8 @@ final class TokensTests: XCTestCase {
         assertHex(InkColor.ink, dark, darkPalette.ink)
         assertHex(InkColor.accent, light, lightPalette.accent)
         assertHex(InkColor.accent, dark, darkPalette.accent)
+        assertHex(InkColor.onAccent, light, lightPalette.onAccent)
+        assertHex(InkColor.onAccent, dark, darkPalette.onAccent)
         assertHex(InkColor.link, dark, darkPalette.link)
     }
 

@@ -28,7 +28,7 @@ struct OnboardingView: View {
                 Text("Choose folder")
                     .font(InkType.scaled(17, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(InkColor.onAccent)
                     .background(InkColor.accent, in: RoundedRectangle(cornerRadius: InkRadius.cta, style: .continuous))
             }
             .padding(.horizontal, 32)

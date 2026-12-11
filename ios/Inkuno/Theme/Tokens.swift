@@ -60,6 +60,8 @@ enum InkColor {
 
     // Accent and links
     static let accent = token(\.accent)
+    /// Text and icons on a filled accent: white in light, deep green on the dark theme's mint.
+    static let onAccent = token(\.onAccent)
     static let selection = token(\.selection, alpha: \.selectionAlpha)
     static let link = token(\.link)
     static let tint = token(\.tint)

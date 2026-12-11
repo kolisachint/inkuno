@@ -22,7 +22,7 @@ struct TaskBoxMark: View {
                 Circle().fill(InkColor.accent)
                 Image(systemName: "checkmark")
                     .font(InkType.scaled(11, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(InkColor.onAccent)
             } else {
                 Circle().strokeBorder(ringColor, lineWidth: priority < 4 ? 1.5 : 1)
             }

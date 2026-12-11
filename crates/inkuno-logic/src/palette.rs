@@ -122,6 +122,9 @@ pub struct Palette {
 
     // Accent and links
     pub accent: u32,
+    /// Text and icons drawn on the accent (a filled button or chip): white on the light accent, deep green on the
+    /// dark theme's mint, as the prototype's `--on-accent`.
+    pub on_accent: u32,
     /// The selection: `selection` at `selection_alpha`.
     pub selection: u32,
     pub selection_alpha: f64,
@@ -202,6 +205,7 @@ pub const DARK: Palette = Palette {
     pill_alpha: PILL_ALPHA as f64,
     // The prototype's #7cc4a0, lifted by the desktop's contrast rule (4.5:1 as text on the sheet and the selection).
     accent: 0x8acaaa,
+    on_accent: 0x0f1f17,
     selection: DARK_SEEDS.seeds[3],
     selection_alpha: 0.26,
     link: DARK_SEEDS.link,
@@ -264,6 +268,7 @@ pub const LIGHT: Palette = Palette {
     pill_alpha: 0.07,
     // The prototype's #2f6f57, lifted by the desktop's contrast rule as text (the link too).
     accent: 0x2c6851,
+    on_accent: 0xffffff,
     selection: LIGHT_SEEDS.seeds[3],
     selection_alpha: 0.20,
     link: 0x2c6851,
@@ -353,6 +358,33 @@ mod tests {
             ] {
                 assert!(c <= 0xffffff, "{c:06x}");
             }
+        }
+    }
+
+    /// WCAG relative luminance of 0xRRGGBB.
+    fn luminance(c: u32) -> f64 {
+        let lin = |v: u32| {
+            let v = f64::from(v & 0xff) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
+    }
+
+    #[test]
+    fn text_on_the_accent_reads() {
+        for p in [&DARK, &LIGHT] {
+            let (a, b) = (luminance(p.accent), luminance(p.on_accent));
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(
+                ratio >= 4.5,
+                "{:06x} on {:06x}: {ratio:.2}",
+                p.on_accent,
+                p.accent
+            );
         }
     }
 
