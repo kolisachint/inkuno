@@ -149,6 +149,16 @@ pub struct Block {
     pub end: usize,
 }
 
+/// A line of the note as the block scan reads it.
+struct ScanLine {
+    start: usize,
+    end: usize,
+    /// The block quote depth of the line (0: not quoted).
+    depth: usize,
+    /// The fence the line is, and whether it can close (nothing after its run).
+    fence: Option<(Fence, bool)>,
+}
+
 /// The code blocks of `text`, in order. A fence opens a block only if a fence closing it comes
 /// later (a lone ``` opens nothing); a block ends at the first closing fence, as in CommonMark.
 pub fn blocks(text: &str) -> Vec<Block> {
@@ -160,16 +170,19 @@ pub fn blocks(text: &str) -> Vec<Block> {
 /// keeps its code.
 /// One pass forward, one back: the cost does not grow with the square of the fences.
 pub fn blocks_with(text: &str, set_aside: Option<usize>) -> Vec<Block> {
-    // Every line: its start, its end, its block quote depth, and its fence with whether it can close
-    // (nothing after the run).
-    let mut lines: Vec<(usize, usize, usize, Option<(Fence, bool)>)> = Vec::new();
+    let mut lines: Vec<ScanLine> = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
         let fence = match fence_in(line) {
             Some((fence, info)) if set_aside != Some(at) => Some((fence, info.is_empty())),
             _ => None,
         };
-        lines.push((at, at + line.len(), quote_depth(line), fence));
+        lines.push(ScanLine {
+            start: at,
+            end: at + line.len(),
+            depth: quote_depth(line),
+            fence,
+        });
         at += line.len() + 1;
     }
     // Scanning back: an opener has a closer after it when the longest closing run of its character
@@ -177,8 +190,8 @@ pub fn blocks_with(text: &str, set_aside: Option<usize>) -> Vec<Block> {
     // and a line of a shallower quote (or none) ends the deeper quotes: the closers behind it do not count.
     let mut longest: Vec<((usize, bool), usize)> = Vec::new();
     let mut has_closer = vec![false; lines.len()];
-    for (i, &(_, _, depth, fence)) in lines.iter().enumerate().rev() {
-        if let Some((fence, closable)) = fence {
+    for (i, line) in lines.iter().enumerate().rev() {
+        if let Some((fence, closable)) = line.fence {
             let k = (fence.quote, fence.ch == b'~');
             let seen = longest
                 .iter()
@@ -192,16 +205,17 @@ pub fn blocks_with(text: &str, set_aside: Option<usize>) -> Vec<Block> {
                 }
             }
         }
-        longest.retain(|((quote, _), _)| *quote <= depth);
+        longest.retain(|((quote, _), _)| *quote <= line.depth);
     }
     // Forward: the first closer after an opener with a closer pairs with it (the one found is reachable,
     // since no shallower line stands before it).
     let mut out = Vec::new();
     let mut open: Option<(Fence, usize)> = None;
-    for (i, &(start, end, _, fence)) in lines.iter().enumerate() {
-        let Some((fence, closable)) = fence else {
+    for (i, line) in lines.iter().enumerate() {
+        let Some((fence, closable)) = line.fence else {
             continue;
         };
+        let (start, end) = (line.start, line.end);
         match open {
             None if has_closer[i] => open = Some((fence, start)),
             Some((o, from))

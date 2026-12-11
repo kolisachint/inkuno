@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(presets[0].name, "Today & overdue");
         assert_eq!(presets[0].query, logic::DEFAULT_FILTER);
         let help = filter_help();
-        assert_eq!(help.len(), 11);
-        assert_eq!(help[10].name, "today, overdue");
+        assert_eq!(help.len(), 12);
+        assert_eq!(help[11].name, "today, overdue");
     }
 }
