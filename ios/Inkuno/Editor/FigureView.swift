@@ -26,9 +26,13 @@ final class FigureView: UIView {
     private let showSource = UIButton(type: .system)
 
     private var contentWidth: CGFloat = 0
-    /// An off-caret inline formula draws tight in its line: no gaps, no caption, no magnifier. A live one, and a
-    /// block figure, sit below their line with the gaps and the Preview caption.
+    /// An inline formula draws tight: no gaps, no header, no magnifier. Off the caret it sits in its line; live, it
+    /// sits in its line's preview strip. A block figure sits below its line with the gaps, the Preview caption and the magnifier.
     var tight = false
+    /// A live inline formula, drawn in its line's preview strip. Its caption (only on the strip's first formula) sits
+    /// at the column's left edge, `captionX` from the view's left edge, beside the formulas.
+    private var strip = false
+    private var captionX: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -86,7 +90,10 @@ final class FigureView: UIView {
     func configure(placed: PlacedFigure, columnWidth: CGFloat) {
         imageView.accessibilityLabel = placed.figure.source
         errorLabel.accessibilityLabel = placed.figure.source
-        captionLabel.isHidden = tight || !placed.live
+        strip = placed.figure.kind == .mathInline && placed.live
+        captionX = -placed.previewOrigin.x
+        // A block's caption shows while its source does; a strip's shows on its first formula only.
+        captionLabel.isHidden = !placed.live || (tight && !placed.previewCaption)
         magnifier.isHidden = tight
         scrollView.isHidden = true
         imageView.isHidden = true
@@ -117,10 +124,14 @@ final class FigureView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         var top: CGFloat = tight ? 0 : FigureLayout.gap
-        // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band.
-        let header = magnifier.isHidden ? (captionLabel.isHidden ? 0 : FigureLayout.captionHeight) : FigureLayout.magnifierBand
+        // The magnifier's band sits over the figure, so the button never covers it; the caption shares the band. A strip's
+        // caption sits beside its formula at the column's left edge, so the formula takes the whole view.
+        let header = strip ? 0
+            : (magnifier.isHidden ? (captionLabel.isHidden ? 0 : FigureLayout.captionHeight) : FigureLayout.magnifierBand)
         if !captionLabel.isHidden {
-            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width - Self.magnifierSize, height: header)
+            captionLabel.frame = strip
+                ? CGRect(x: captionX, y: 0, width: FigureLayout.previewCaptionWidth, height: FigureLayout.captionHeight)
+                : CGRect(x: 0, y: top, width: bounds.width - Self.magnifierSize, height: header)
         }
         // The 44 pt hit area is centred on the band.
         magnifier.frame = CGRect(

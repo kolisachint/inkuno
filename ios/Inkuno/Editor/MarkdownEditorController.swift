@@ -435,8 +435,8 @@ final class MarkdownEditorController: NSObject {
                 figureViews[key] = created
                 return created
             }()
-            // An off-caret formula draws tight in its line; a live one previews below its line, as a block does.
-            view.tight = placed.figure.kind == .mathInline && !placed.live
+            // A formula draws tight: an off-caret one in its line, a live one in its preview strip (no gaps, no header).
+            view.tight = placed.figure.kind == .mathInline
             view.frame = frame
             view.configure(placed: placed, columnWidth: columnWidth)
         }
@@ -565,11 +565,12 @@ final class MarkdownEditorController: NSObject {
         }
         // The room is the paragraph spacing after the block's last line: the figure starts where that line ends.
         guard let bottom = lineBottom(of: layouts[placed.figure.lines.upperBound]) else { return nil }
-        let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         if placed.figure.kind == .mathInline {
-            // A live formula's preview sits under its line, in the row of its line's previews, at the formula's own width.
-            return CGRect(x: inset.left + placed.previewX, y: bottom, width: placed.displaySize.width, height: height)
+            // A live formula's view sits in its line's preview strip, at the origin the layout gave it, at its own size.
+            return CGRect(x: inset.left + placed.previewOrigin.x, y: bottom + placed.previewOrigin.y,
+                          width: placed.displaySize.width, height: placed.displaySize.height)
         }
+        let height = figureLayout.spacing[placed.figure.lines.lowerBound] ?? placed.displaySize.height
         return CGRect(x: inset.left, y: bottom, width: columnWidth, height: height)
     }
 
@@ -584,6 +585,20 @@ final class MarkdownEditorController: NSObject {
         let visible = fit > 0 ? min(mark.width, fit) : mark.width
         let offset = min(max(0, mark.offset), max(0, mark.width - visible))
         return (textView.textContainerInset.left, visible, offset)
+    }
+
+    /// Makes the layout of the source `lines` current, so their fragments hold the frames the figures read. Nothing is
+    /// laid out when the lines are not in the document.
+    private func ensureLayout(lines: ClosedRange<Int>) {
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              lines.upperBound < layouts.count else { return }
+        let first = layouts[lines.lowerBound]
+        let last = layouts[lines.upperBound]
+        guard let start = content.location(content.documentRange.location, offsetBy: first.startUTF16),
+              let end = content.location(content.documentRange.location, offsetBy: last.startUTF16 + max(1, last.lenUTF16)),
+              let range = NSTextRange(location: start, end: end) else { return }
+        manager.ensureLayout(for: range)
     }
 
     /// The bottom of a source line's text, in the text view's content space, without the paragraph spacing after
@@ -605,8 +620,13 @@ final class MarkdownEditorController: NSObject {
     private func lineBaseline(at location: Int) -> CGFloat? {
         guard let manager = textView.textLayoutManager,
               let content = manager.textContentManager,
-              let at = content.location(content.documentRange.location, offsetBy: location),
-              let fragment = manager.textLayoutFragment(for: at),
+              let at = content.location(content.documentRange.location, offsetBy: location) else { return nil }
+        // The character's own layout is made current before its fragment's frame is read, as `lineBottom` does: a row
+        // restyled by a table scroll would otherwise hand back a frame from before the restyle.
+        if let next = content.location(at, offsetBy: 1), let range = NSTextRange(location: at, end: next) {
+            manager.ensureLayout(for: range)
+        }
+        guard let fragment = manager.textLayoutFragment(for: at),
               let paragraph = fragment.textElement?.elementRange else { return nil }
         let offset = content.offset(from: paragraph.location, to: at)
         guard let line = fragment.textLineFragments.first(where: { $0.characterRange.contains(offset) })
@@ -1076,7 +1096,12 @@ final class MarkdownEditorController: NSObject {
         let scrollable = max(0, widths.table - widths.visible)
         tableOffsets[start] = min(max(0, (tableOffsets[start] ?? 0) - dragged), scrollable)
         // Restyling the table's lines sets their new offset, and the text view redraws the fragments that show it.
-        style(Array(layouts.tableBlock(containing: start)))
+        let block = layouts.tableBlock(containing: start)
+        style(Array(block))
+        // The restyle invalidates the table's layout: its formulas are placed again once that layout is current, so
+        // they stay in their rows and do not read the frames from before the scroll.
+        ensureLayout(lines: block)
+        syncFigureViews()
         textView.setNeedsDisplay()
     }
 }

@@ -269,14 +269,18 @@ final class EditorStylerTests: XCTestCase {
     func testTableRowsArePaddedAboveAndBelow() {
         let text = "| a | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: nil)
-        // The table line at the reference size 16, plus the padding above and below each row's text.
+        // The table line at the reference size 16 holds each row's text, which sits centred in it; the padding above and
+        // below each row is paragraph spacing, so the text is not pushed to one edge of a taller line.
         let line = InkType.tableLine * 16 / InkType.bodyPoints
         let header = paragraphStyle(storage, location(of: "a", in: text))
         let body = paragraphStyle(storage, location(of: "1", in: text))
 
-        XCTAssertEqual(header.minimumLineHeight, line + 2 * MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(header.minimumLineHeight, line, accuracy: 0.01)
         XCTAssertEqual(body.minimumLineHeight, header.minimumLineHeight, accuracy: 0.01)
         XCTAssertEqual(body.maximumLineHeight, body.minimumLineHeight, accuracy: 0.01)
+        XCTAssertEqual(header.paragraphSpacingBefore, MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(header.paragraphSpacing, MarkdownStyler.tableRowPadding, accuracy: 0.01)
+        XCTAssertEqual(body.paragraphSpacingBefore, MarkdownStyler.tableRowPadding, accuracy: 0.01)
     }
 
     func testAPlainQuoteLineCarriesItsBarAndIndentsItsText() {

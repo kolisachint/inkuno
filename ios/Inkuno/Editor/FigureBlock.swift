@@ -73,9 +73,11 @@ struct PlacedFigure: Equatable {
     /// The figure's source shows (`FigureLayout.isLive`): the caret is in its lines, or they are revealed. The
     /// figure then previews below its lines (block figures and inline math alike), never over the source.
     let live: Bool
-    /// A live inline formula's preview: its x in the line's preview row, from the column's left edge. Formulas of one line
-    /// preview side by side (`FigureLayout.build`); a block figure's is 0.
-    var previewX: CGFloat = 0
+    /// A live inline formula's place in its line's preview strip: its origin from the column's left edge and the line's
+    /// bottom, the gap included (`FigureLayout.build`). A block figure's is zero.
+    var previewOrigin: CGPoint = .zero
+    /// The strip's "Preview" caption draws beside this formula: the line's first formula carries it.
+    var previewCaption = false
 
     /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
     var largeRequest: FigureCache.Request {
@@ -96,8 +98,8 @@ struct PlacedFigure: Equatable {
 struct FigureLayout: Equatable {
     /// The figures to draw, in text order.
     let placed: [PlacedFigure]
-    /// The room reserved after a figure's last line, keyed by its first line: a block's, or a live inline formula's
-    /// preview under its line.
+    /// The room reserved after a figure's last line, keyed by its first line: a block's, or the preview strip under a
+    /// line that holds live inline formulas.
     let spacing: [Int: CGFloat]
     /// The width an off-caret inline run reserves with a kern, keyed by the run's location. A live run reserves none:
     /// its source shows as typed.
@@ -107,8 +109,10 @@ struct FigureLayout: Equatable {
 
     /// The gap above a figure and below it, in points.
     static let gap: CGFloat = 8
-    /// The height of the Preview caption over a live figure.
+    /// The height of the Preview caption over a live figure, and the least height of a row in a live inline strip.
     static let captionHeight: CGFloat = 20
+    /// The width of a live inline strip's "Preview" caption, at the column's left edge. The strip's formulas start after it.
+    static let previewCaptionWidth: CGFloat = 52
     /// The band over a drawn block figure that holds its magnifier at the right (prototype v4, Full screen):
     /// the button never covers the figure. The Preview caption of a live figure sits in the same band.
     static let magnifierBand: CGFloat = 36
@@ -197,9 +201,8 @@ struct FigureLayout: Equatable {
         var spacing: [Int: CGFloat] = [:]
         var inlineWidths: [Int: CGFloat] = [:]
         var entries: [FigureBlock: FigureCache.Entry] = [:]
-        // The live previews of each line: the width its row has taken, and the row's height (the tallest preview).
-        var previewRuns: [Int: CGFloat] = [:]
-        var previewHeights: [Int: CGFloat] = [:]
+        // The live preview strip of each line, as far as its formulas have filled it.
+        var strips: [Int: PreviewStrip] = [:]
         for figure in figures {
             let table: ClosedRange<Int>? = figure.kind == .mathInline
                 ? tables.first(where: { $0.contains(figure.lines.lowerBound) }) : nil
@@ -242,21 +245,28 @@ struct FigureLayout: Equatable {
                 }
                 let lineHeight = MarkdownStyler.bodyLineHeight(size: bodySize)
                 if live {
-                    // The source shows in its line, so the formula previews below the line as a block does: the
-                    // line reserves the preview's room (the styler reads `spacing` on the run's line) and the view
-                    // sits under it. Nothing draws over the source. The preview is the formula's inline size, as off the
-                    // caret, and the formulas of one line preview side by side in one row, which the row's height holds.
+                    // The source shows in its line, so its formulas preview below the line in one strip, as a block does: the
+                    // line reserves the strip's room (the styler reads `spacing` on the run's line) and the views sit in it.
+                    // Nothing draws over the source. The strip's caption is at the column's left edge; the formulas follow it
+                    // side by side with a gap, and one that does not fit the row starts a new row in the strip.
+                    let indent = previewCaptionWidth + gap
                     let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
-                                          columnWidth: columnWidth)
+                                          columnWidth: columnWidth - indent)
                     let line = figure.lines.lowerBound
-                    // ponytail: a row wider than the column keeps its last formulas at the column's right edge, overlapping.
-                    let x = min(previewRuns[line, default: 0], max(0, columnWidth - size.width))
-                    previewRuns[line] = x + size.width + gap
-                    let height = size.height + headerHeight(entry: entry, live: true)
-                    previewHeights[line] = max(previewHeights[line, default: 0], height)
-                    placed.append(PlacedFigure(figure: figure, request: request,
-                                               displaySize: CGSize(width: size.width, height: height),
-                                               entry: entry, live: true, previewX: x))
+                    let captioned = strips[line] == nil
+                    var strip = strips[line] ?? PreviewStrip(x: indent, rowTop: 0, rowHeight: captionHeight)
+                    if strip.x > indent, strip.x + size.width > columnWidth {
+                        strip.x = indent
+                        strip.rowTop += strip.rowHeight + gap
+                        strip.rowHeight = captionHeight
+                    }
+                    let origin = CGPoint(x: strip.x, y: gap + strip.rowTop)
+                    strip.x += size.width + gap
+                    strip.rowHeight = max(strip.rowHeight, size.height)
+                    strips[line] = strip
+                    placed.append(PlacedFigure(figure: figure, request: request, displaySize: size,
+                                               entry: entry, live: true, previewOrigin: origin,
+                                               previewCaption: captioned))
                 } else {
                     // Off the caret the run's source hides and the formula draws in its line, kerned to its width.
                     let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
@@ -267,11 +277,19 @@ struct FigureLayout: Equatable {
                 }
             }
         }
-        // A line's preview row reserves the room of its tallest formula.
-        for (line, height) in previewHeights {
-            spacing[line] = gap + height + gap
+        // A line's strip reserves its rows: the gap above, the rows with their gaps between, and the gap below.
+        for (line, strip) in strips {
+            spacing[line] = gap + strip.rowTop + strip.rowHeight + gap
         }
         return FigureLayout(placed: placed, spacing: spacing, inlineWidths: inlineWidths, entries: entries)
+    }
+
+    /// A live inline strip while its line's formulas fill it: the x where the next formula starts, the top of its row and
+    /// the row's height, all from the strip's top (below its gap).
+    private struct PreviewStrip {
+        var x: CGFloat
+        var rowTop: CGFloat
+        var rowHeight: CGFloat
     }
 
     /// The room over a block figure: the magnifier's band when it is drawn (the caption shares it), else the
