@@ -473,11 +473,6 @@ final class InkunoWalkTests: XCTestCase {
         return false
     }
 
-    /// Scrolls the list (the note tree or Settings) until the row, or section header, with this label is on
-    /// screen and hittable, and returns it. New rows push the later ones below the fold, and the lazily built
-    /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
-    /// the row is still not there, swipe back toward the top in case it was scrolled past.
-    @discardableResult
     /// Opens the note on the tree row `text` and waits for its editor. A tap that lands while the list still settles
     /// after a swipe can be lost: when the editor has not shown after a few seconds, the row is found and tapped once more.
     @discardableResult
@@ -490,6 +485,11 @@ final class InkunoWalkTests: XCTestCase {
         return expect(editor, what)
     }
 
+    /// Scrolls the list (the note tree or Settings) until the row, or section header, with this label is on
+    /// screen and hittable, and returns it. New rows push the later ones below the fold, and the lazily built
+    /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
+    /// the row is still not there, swipe back toward the top in case it was scrolled past.
+    @discardableResult
     private func scrollToRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
         // A row's title is a static text, or a button whose label is its title: querying those two kinds alone keeps
         // each snapshot small, where a query over every element of a long list can time out and abort the session.
