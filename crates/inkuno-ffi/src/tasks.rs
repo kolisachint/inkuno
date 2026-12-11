@@ -106,6 +106,17 @@ pub fn toggle_task_line(text: String, line: u32) -> Option<String> {
     logic::toggle_task(&text, line as usize)
 }
 
+/// `toggle_task_line` for the task whose text is `expected_text`: `None` when the line no longer holds
+/// that task (the note changed since the task was read), so that nothing else is flipped.
+#[uniffi::export]
+pub fn toggle_task_line_expecting(
+    text: String,
+    line: u32,
+    expected_text: String,
+) -> Option<String> {
+    logic::toggle_task_expecting(&text, line as usize, &expected_text)
+}
+
 /// The tasks of `notes` that the query picks, one group per list of the query. `today_iso` is
 /// the day the query's relative words (`today`, `overdue`, `7 days`) are read from.
 #[uniffi::export]
@@ -230,7 +241,19 @@ mod tests {
         assert_eq!(tasks[0].tags, ["work"]);
         let toggled = toggle_task_line(text.clone(), 3).unwrap();
         assert!(toggled.ends_with("- [x] Write p1 due:2026-12-10 #work"));
-        assert_eq!(toggle_task_line(text, 0), None);
+        assert_eq!(toggle_task_line(text.clone(), 0), None);
+        // The checked toggle flips the task only while its text is still the one shown.
+        let expected = tasks[0].text.clone();
+        assert_eq!(
+            toggle_task_line_expecting(text.clone(), 3, expected.clone()),
+            Some(toggled.clone())
+        );
+        assert_eq!(
+            toggle_task_line_expecting(text.clone(), 3, "Other".into()),
+            None
+        );
+        // Checked, the task keeps its text: the same toggle flips it back.
+        assert_eq!(toggle_task_line_expecting(toggled, 3, expected), Some(text));
     }
 
     #[test]

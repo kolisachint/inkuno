@@ -122,6 +122,16 @@ pub fn toggle_task(note_text: &str, line: usize) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// `toggle_task` for the task whose text is `expected_text` (its `Task::text`): `None` when the line
+/// no longer holds that task, so that a stale click does not flip another one.
+pub fn toggle_task_expecting(note_text: &str, line: usize, expected_text: &str) -> Option<String> {
+    if holds_text(note_text, line, expected_text) {
+        toggle_task(note_text, line)
+    } else {
+        None
+    }
+}
+
 /// Where line `line` (0-based) of the note starts, in bytes.
 pub fn line_start(note_text: &str, line: usize) -> usize {
     note_text.split('\n').take(line).map(|l| l.len() + 1).sum()
@@ -134,6 +144,27 @@ pub fn toggle_edit(note_text: &str, line: usize) -> Option<(Range<usize>, &'stat
     let p = parse(text)?;
     let at = line_start(note_text, line) + p.box_at + 1;
     Some((at..at + 1, if p.done { " " } else { "x" }))
+}
+
+/// `toggle_edit` for the task whose text is `expected_text`: `None` when the line no longer holds it.
+pub fn toggle_edit_expecting(
+    note_text: &str,
+    line: usize,
+    expected_text: &str,
+) -> Option<(Range<usize>, &'static str)> {
+    if holds_text(note_text, line, expected_text) {
+        toggle_edit(note_text, line)
+    } else {
+        None
+    }
+}
+
+/// Whether line `line` is a task whose text is `expected_text`.
+fn holds_text(note_text: &str, line: usize, expected_text: &str) -> bool {
+    outside_code(note_text)
+        .find(|&(n, _)| n == line)
+        .and_then(|(_, text)| parse(text).map(|p| &text[p.from..p.to] == expected_text))
+        .unwrap_or(false)
 }
 
 /// Sorts tasks of notes for a list: the earlier due date first (overdue first), then the tasks
@@ -1047,6 +1078,20 @@ mod tests {
         // The editor reads a tag as letters, digits, `_`, `-` and `/` (not all digits): so do the tasks.
         assert_eq!(one("- [ ] café #été").tags, ["été"]);
         assert_eq!(one("- [ ] x #2026 #1a #proj/sub").tags, ["1a", "proj/sub"]);
+    }
+
+    #[test]
+    fn a_checked_toggle_flips_only_the_task_it_was_asked_for() {
+        let note = "- [ ] buy milk\n- [ ] call";
+        assert_eq!(
+            toggle_task_expecting(note, 1, "call").as_deref(),
+            Some("- [ ] buy milk\n- [x] call")
+        );
+        // The line now holds another task, or none: nothing is flipped.
+        assert_eq!(toggle_task_expecting(note, 0, "call"), None);
+        assert_eq!(toggle_task_expecting("- [ ] call\nx", 1, "call"), None);
+        assert_eq!(toggle_edit_expecting(note, 1, "call"), Some((18..19, "x")));
+        assert_eq!(toggle_edit_expecting(note, 0, "call"), None);
     }
 
     #[test]
