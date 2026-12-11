@@ -242,10 +242,10 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     cx.simulate_keystrokes("enter");
     assert_eq!(mono(), ".SystemUIFont");
     cx.simulate_keystrokes("secondary-= secondary-= secondary--");
-    assert_eq!(shell.read_with(cx, |s, _| s.theme.size), 16.);
+    assert_eq!(shell.read_with(cx, |s, _| s.theme.size), 17.);
     assert_eq!(
         vault::load_settings(),
-        "prefs=2\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=16\n"
+        "prefs=3\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=17\n"
     );
     // Math font, from the palette. STIX Two Math is the default, so choosing it is stored as no
     // `math=` line; the bundled face is the only one guaranteed on every runner.
@@ -261,10 +261,10 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     );
     assert_eq!(
         vault::load_settings(),
-        "prefs=2\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=16\n"
+        "prefs=3\ntheme=Inkuno Light\nfont=\nmono=.SystemUIFont\nsize=17\n"
     );
     cx.simulate_keystrokes("secondary-0");
-    assert_eq!(shell.read_with(cx, |s, _| s.theme.size), 15.);
+    assert_eq!(shell.read_with(cx, |s, _| s.theme.size), 16.);
     cx.simulate_input("!");
     assert_eq!(text(cx), "# Idées\n\nok!");
 }

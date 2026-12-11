@@ -3,7 +3,8 @@
 use super::listing::{self, Nesting};
 use super::*;
 use crate::logic::prefs::Prefs;
-use crate::ui::assets::{mono_draws_cjk, needs_system_font};
+use crate::ui::assets::{mono_draws_cjk, needs_system_font, serif};
+use crate::ui::theme::type_scale as ts;
 
 /// Space kept after the last character of a code line that scrolls sideways.
 const CODE_EDGE: f32 = 14.;
@@ -955,10 +956,8 @@ pub fn text_runs(
             TextRun {
                 len,
                 font: Font {
-                    // Titles: H1 bold, H2-H4 semibold, H5-H6 medium (`docs/design/typography.md`).
-                    weight: if style.heading == 1 {
-                        FontWeight::BOLD
-                    } else if (2..=4).contains(&style.heading) || style.semi {
+                    // Titles: H1-H4 semibold, H5-H6 medium (`docs/design/typography.md`).
+                    weight: if (1..=4).contains(&style.heading) || style.semi {
                         FontWeight::SEMIBOLD
                     } else if style.heading > 0 {
                         FontWeight::MEDIUM
@@ -972,8 +971,15 @@ pub fn text_runs(
                     } else {
                         FontStyle::Normal
                     },
-                    // Titles follow the chosen font, in semibold (code spans stay mono).
-                    ..font(if code { mono() } else { sans() })
+                    // H1 and H2 are the serif (Source Serif 4, `docs/design/typography.md`); the other titles follow
+                    // the chosen sans, in semibold. Code spans stay mono.
+                    ..font(if code {
+                        mono()
+                    } else if matches!(style.heading, 1 | 2) {
+                        serif()
+                    } else {
+                        sans()
+                    })
                 },
                 color,
                 background_color: (f & md::CODE != 0 && !style.chip).then_some(t.code_bg),
@@ -2350,20 +2356,21 @@ impl Editor {
                     last.height += gap;
                     y += gap;
                 }
-                // Titles: the room above them is their pad (see below), and it does not add a block gap. Sizes and line heights hold for a body of `Prefs::SIZE` px (15):
-                // body 23/15, code 20/13, table cells 20/14, titles 26/21.5/18/16/15 on a ~1.2 scale (`docs/design/typography.md`).
+                // Titles: the room above them is their pad (see below), and it does not add a block gap. Sizes and
+                // line heights hold for a body of `Prefs::SIZE` px (16): body 16/1.68, titles 32/23/18/16 (`theme::type_scale`),
+                // code 20/13, table cells 20/14 (`docs/design/typography.md`).
                 let (font_size, pad, leading) = match ikind {
-                    // The room above a title is v2's (`.b.k-h`, `.n1`, `.n3`): 6, 22 and 16 px.
-                    Kind::Heading(1) => (px(26.), px(6.), 1.25),
-                    Kind::Heading(2) => (px(21.5), px(22.), 1.3),
-                    Kind::Heading(3) => (px(18.), px(16.), 1.3),
-                    Kind::Heading(4) => (px(16.), px(16.), 1.35),
-                    Kind::Heading(_) => (px(15.), px(16.), 1.35),
+                    // The room above a title is the prototype's (`.b.k-h`, `.n1`, `.n3`).
+                    Kind::Heading(1) => (px(ts::H1), px(ts::H1_ROOM), ts::H1_LEADING),
+                    Kind::Heading(2) => (px(ts::H2), px(ts::H2_ROOM), ts::H2_LEADING),
+                    Kind::Heading(3) => (px(ts::H3), px(ts::H3_ROOM), ts::H3_LEADING),
+                    Kind::Heading(4) => (px(ts::H4), px(ts::H4_ROOM), ts::H4_LEADING),
+                    Kind::Heading(_) => (px(ts::BODY), px(ts::H5_ROOM), ts::BODY_LEADING),
                     // A setext underline is markup: off the caret it takes no room.
                     Kind::Setext if self.revealed != Some(offset) => (px(1.), px(0.), 1.),
                     Kind::Code | Kind::Fence | Kind::Meta => (px(13.), px(0.), 20. / 13.),
                     Kind::Table => (px(14.), px(0.), 20. / 14.),
-                    _ => (px(15.), px(0.), 23. / 15.),
+                    _ => (px(ts::BODY), px(0.), ts::BODY_LEADING),
                 };
                 // The sizes above hold for a `Prefs::SIZE` px body text.
                 let font_size = font_size * (t.size / Prefs::SIZE);
@@ -4535,7 +4542,10 @@ mod tests {
         };
         let (body_h, body_lh, body_font) = metrics(cx, at[0]);
         assert_eq!(body_font, body);
-        assert_eq!(body_lh, (body * 23. / 15.).round());
+        assert_eq!(
+            body_lh,
+            (body * crate::ui::theme::type_scale::BODY_LEADING).round()
+        );
         assert_eq!(body_h, body_lh);
         // A marker line is 0.8 of a body line, to a pixel of rounding.
         for line in [1, 3, 4, 6] {
