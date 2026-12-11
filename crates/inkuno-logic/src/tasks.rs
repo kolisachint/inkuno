@@ -122,6 +122,16 @@ pub fn toggle_task(note_text: &str, line: usize) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+/// `toggle_task` for the task whose text is `expected_text` (its `Task::text`): `None` when the line
+/// no longer holds that task, so that a stale click does not flip another one.
+pub fn toggle_task_expecting(note_text: &str, line: usize, expected_text: &str) -> Option<String> {
+    if holds_text(note_text, line, expected_text) {
+        toggle_task(note_text, line)
+    } else {
+        None
+    }
+}
+
 /// Where line `line` (0-based) of the note starts, in bytes.
 pub fn line_start(note_text: &str, line: usize) -> usize {
     note_text.split('\n').take(line).map(|l| l.len() + 1).sum()
@@ -134,6 +144,27 @@ pub fn toggle_edit(note_text: &str, line: usize) -> Option<(Range<usize>, &'stat
     let p = parse(text)?;
     let at = line_start(note_text, line) + p.box_at + 1;
     Some((at..at + 1, if p.done { " " } else { "x" }))
+}
+
+/// `toggle_edit` for the task whose text is `expected_text`: `None` when the line no longer holds it.
+pub fn toggle_edit_expecting(
+    note_text: &str,
+    line: usize,
+    expected_text: &str,
+) -> Option<(Range<usize>, &'static str)> {
+    if holds_text(note_text, line, expected_text) {
+        toggle_edit(note_text, line)
+    } else {
+        None
+    }
+}
+
+/// Whether line `line` is a task whose text is `expected_text`.
+fn holds_text(note_text: &str, line: usize, expected_text: &str) -> bool {
+    outside_code(note_text)
+        .find(|&(n, _)| n == line)
+        .and_then(|(_, text)| parse(text).map(|p| &text[p.from..p.to] == expected_text))
+        .unwrap_or(false)
 }
 
 /// Sorts tasks of notes for a list: the earlier due date first (overdue first), then the tasks
@@ -262,7 +293,8 @@ fn parse(line: &str) -> Option<Parsed> {
         return None;
     }
     let after = at + 3;
-    if after < b.len() && !matches!(b[after], b' ' | b'\t') {
+    // The box ends the line, or is followed by a space, a tab, or the `\r` of a CRLF line.
+    if after < b.len() && !matches!(b[after], b' ' | b'\t' | b'\r') {
         return None;
     }
     let from = line.len() - line[after..].trim_start().len();
@@ -299,13 +331,11 @@ fn meta(line: &str, from: usize, to: usize) -> Vec<Meta> {
 /// The metadata a whole word is: its length in bytes and what it means.
 fn meta_word(word: &str) -> Option<(usize, Found)> {
     if let Some(name) = word.strip_prefix('#') {
-        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        // The tag rule of the editor (`markdown::tag_len`): a name that is not all digits.
+        let len = markdown::tag_len(name);
+        if !name[..len].chars().any(|c| !c.is_ascii_digit()) {
             return None;
         }
-        let len = name
-            .char_indices()
-            .find(|&(_, c)| !(c.is_alphanumeric() || c == '_' || c == '-'))
-            .map_or(name.len(), |(i, _)| i);
         return Some((1 + len, Found::Tag(name[..len].to_string())));
     }
     if word.len() >= 4 && word.as_bytes()[..4].eq_ignore_ascii_case(b"due:") {
@@ -424,7 +454,7 @@ pub const PRESETS: [(&str, &str); 7] = [
 ];
 
 /// The filter language, as help: (what to type, what it picks).
-pub const FILTER_HELP: [(&str, &str); 11] = [
+pub const FILTER_HELP: [(&str, &str); 12] = [
     ("today · tomorrow · yesterday", "Tasks due on that day"),
     ("overdue", "Tasks due before today"),
     ("7 days", "Due today or in the next 6 days"),
@@ -445,7 +475,14 @@ pub const FILTER_HELP: [(&str, &str); 11] = [
         "@design · @trav*",
         "Tasks with the #design tag. * matches any text",
     ),
-    ("search: spacing", "Text in the task"),
+    (
+        "search: wow!",
+        "Text in the task. It runs to & | , or ), so ! and ( are text in it",
+    ),
+    (
+        "#Notes \\(old\\)",
+        "Put a backslash before & | ! ( ) , in a name",
+    ),
     (
         "&   |   !   ( )",
         "And, or, not, and grouping: (p1 | p2) & !#Scratch",
@@ -590,21 +627,63 @@ fn span(tok: Tok) -> (usize, usize) {
     }
 }
 
+/// Whether `c` after a backslash is text rather than an operator: an operator or a backslash itself.
+fn is_escapable(c: char) -> bool {
+    OPERATORS.contains(c) || c == '\\'
+}
+
+/// The words of a `search:` term, the rest of the term being its text: its `!` and `(` are text too,
+/// and it ends at `&`, `|`, `,` or `)`.
+fn is_search(term_start: &str) -> bool {
+    term_start.len() >= 7 && term_start.as_bytes()[..7].eq_ignore_ascii_case(b"search:")
+}
+
 fn lex(q: &str) -> Vec<Tok> {
     let mut out = Vec::new();
     let mut start: Option<usize> = None;
+    let mut search = false;
+    let mut escaped = false;
     for (at, c) in q.char_indices() {
-        if OPERATORS.contains(c) {
+        // A backslash before an operator (or a backslash) makes it text: the next char is skipped.
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' && q[at + 1..].starts_with(is_escapable) {
+            escaped = true;
+            start.get_or_insert(at);
+            continue;
+        }
+        let literal = search && start.is_some() && matches!(c, '!' | '(');
+        if OPERATORS.contains(c) && !literal {
             if let Some(s) = start.take() {
                 out.push(term(q, s, at));
             }
+            search = false;
             out.push(Tok::Op { ch: c, at });
         } else if start.is_none() && !c.is_whitespace() {
             start = Some(at);
+            search = is_search(&q[at..]);
         }
     }
     if let Some(s) = start {
         out.push(term(q, s, q.len()));
+    }
+    out
+}
+
+/// A term's text with its escapes read: the backslash before an operator (or a backslash) is dropped.
+fn unescape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&next) if c == '\\' && is_escapable(next) => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
     }
     out
 }
@@ -709,7 +788,8 @@ fn unbalanced(at: usize) -> FilterError {
 
 /// The condition a term (`q[start..end]`) names.
 fn term_expr(q: &str, start: usize, end: usize) -> Result<Expr, FilterError> {
-    let raw = &q[start..end];
+    let raw = unescape(&q[start..end]);
+    let raw = raw.as_str();
     let fail = |message: String| FilterError { at: start, message };
     let norm = raw
         .to_lowercase()
@@ -745,7 +825,7 @@ fn term_expr(q: &str, start: usize, end: usize) -> Result<Expr, FilterError> {
                     ));
                 }
                 Test::Label(label.to_string())
-            } else if raw.len() >= 7 && raw.as_bytes()[..7].eq_ignore_ascii_case(b"search:") {
+            } else if is_search(raw) {
                 let text = raw[7..].trim();
                 if text.is_empty() {
                     return Err(fail(
@@ -1026,14 +1106,11 @@ mod tests {
 
     #[test]
     fn metadata_is_a_whole_word() {
-        let t = one("- [ ] p12 due:2026-02-30 #1tag a#tag due:2026-12-10x P5 #");
+        let t = one("- [ ] p12 due:2026-02-30 a#tag due:2026-12-10x P5 #");
         assert_eq!(t.due, None);
         assert_eq!(t.priority, 4);
         assert!(t.tags.is_empty());
-        assert_eq!(
-            t.title,
-            "p12 due:2026-02-30 #1tag a#tag due:2026-12-10x P5 #"
-        );
+        assert_eq!(t.title, "p12 due:2026-02-30 a#tag due:2026-12-10x P5 #");
         // Case does not matter for the words that have a fixed spelling.
         assert_eq!(one("- [ ] x P1 DUE:2026-12-10").priority, 1);
         assert_eq!(one("- [ ] x DUE:2026-12-10").due, Some(TODAY));
@@ -1042,9 +1119,30 @@ mod tests {
     #[test]
     fn tags_stop_at_punctuation_and_keep_word_characters() {
         let t = one("- [ ] #travel, #a-b_c. #Vérif #été");
-        assert_eq!(t.tags, ["travel", "a-b_c", "Vérif"]);
+        assert_eq!(t.tags, ["travel", "a-b_c", "Vérif", "été"]);
         // The comma stays in the title.
         assert_eq!(one("- [ ] #travel, x").title, ", x");
+    }
+
+    #[test]
+    fn a_tag_has_the_editor_rule_not_the_first_letter_rule() {
+        // The editor reads a tag as letters, digits, `_`, `-` and `/` (not all digits): so do the tasks.
+        assert_eq!(one("- [ ] café #été").tags, ["été"]);
+        assert_eq!(one("- [ ] x #2026 #1a #proj/sub").tags, ["1a", "proj/sub"]);
+    }
+
+    #[test]
+    fn a_checked_toggle_flips_only_the_task_it_was_asked_for() {
+        let note = "- [ ] buy milk\n- [ ] call";
+        assert_eq!(
+            toggle_task_expecting(note, 1, "call").as_deref(),
+            Some("- [ ] buy milk\n- [x] call")
+        );
+        // The line now holds another task, or none: nothing is flipped.
+        assert_eq!(toggle_task_expecting(note, 0, "call"), None);
+        assert_eq!(toggle_task_expecting("- [ ] call\nx", 1, "call"), None);
+        assert_eq!(toggle_edit_expecting(note, 1, "call"), Some((18..19, "x")));
+        assert_eq!(toggle_edit_expecting(note, 0, "call"), None);
     }
 
     #[test]
@@ -1084,6 +1182,26 @@ mod tests {
                 ("p3", ChipKind::Priority(3)),
             ]
         );
+    }
+
+    #[test]
+    fn a_task_after_an_unclosed_quoted_fence_is_read() {
+        let note = "> ```\n> unclosed\n\n- [ ] real task\n\n> ```js\n> x\n> ```";
+        assert_eq!(tasks_in(note).len(), 1);
+        assert_eq!(tasks_in(note)[0].title, "real task");
+    }
+
+    #[test]
+    fn every_due_word_gets_a_chip_and_an_empty_task_line_is_a_task() {
+        let line = "- [ ] a due:2026-12-10 due:2026-12-11";
+        let dues = chips(line)
+            .iter()
+            .filter(|c| c.kind == ChipKind::Due)
+            .count();
+        assert_eq!(dues, 2);
+        // A CRLF line with an empty task is a task, like the one with text.
+        assert_eq!(tasks_in("- [ ]\r").len(), 1);
+        assert!(tasks_in("- [x]\r").first().is_some_and(|t| t.done));
     }
 
     #[test]
@@ -1344,6 +1462,21 @@ mod tests {
             .map(|(_, e)| matches(e, &task, "a.md", TODAY))
             .collect();
         assert_eq!(picks, [false, true]);
+    }
+
+    #[test]
+    fn a_search_keeps_bang_and_parentheses_as_text() {
+        assert!(hit("search: wow!", "a.md", "- [ ] wow! done"));
+        assert!(hit("search: the (old", "a.md", "- [ ] the (old plan"));
+        // The search ends at & | , or ), which still operate.
+        assert!(hit("search: wow! & p1", "a.md", "- [ ] wow! p1"));
+        assert!(!hit("search: wow! & p1", "a.md", "- [ ] wow!"));
+    }
+
+    #[test]
+    fn a_backslash_makes_an_operator_part_of_a_name() {
+        assert!(hit(r"#Notes \(old\)", "Notes (old)/a.md", "- [ ] x"));
+        assert!(!hit(r"#Notes \(old\)", "Notes/a.md", "- [ ] x"));
     }
 
     #[test]

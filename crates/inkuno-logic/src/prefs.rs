@@ -234,10 +234,20 @@ impl Prefs {
             }
         }
         for (name, query) in &self.filters {
+            // One line each: a line break in a name or a query would write a setting of its own.
+            let name = one_line(name, "\t\r\n");
+            let query = one_line(query, "\r\n");
             text.push_str(&format!("filter={name}\t{query}\n"));
         }
         text
     }
+}
+
+/// `text` with each character of `breaks` replaced by a space: what a saved line can hold.
+fn one_line(text: &str, breaks: &str) -> String {
+    text.chars()
+        .map(|c| if breaks.contains(c) { ' ' } else { c })
+        .collect()
 }
 
 #[cfg(test)]
@@ -434,6 +444,22 @@ mod saved_filter_tests {
             Prefs::parse("filter=nothing\nfilter=\tq\n")
                 .filters
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_saved_filter_with_a_line_break_cannot_change_a_setting() {
+        let prefs = Prefs {
+            size: 18.,
+            filters: vec![("x\nsize=30".into(), "p1\r\nsize=30\ttab".into())],
+            ..Prefs::parse("")
+        };
+        let back = Prefs::parse(&prefs.to_text());
+        assert_eq!(back.size, 18.);
+        // The line breaks become spaces; a tab in the name would split it, so it becomes one too.
+        assert_eq!(
+            back.filters,
+            [("x size=30".into(), "p1  size=30\ttab".into())]
         );
     }
 }
