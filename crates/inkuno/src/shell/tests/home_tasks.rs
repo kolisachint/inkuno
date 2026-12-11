@@ -207,3 +207,45 @@ fn a_filter_is_saved_as_a_chip_and_the_syntax_table_opens(cx: &mut TestAppContex
     // Saved, the query is not offered to save again.
     assert!(cx.debug_bounds("tasks-save").is_none());
 }
+
+/// Home does not take the tab of a previewed note: it opens in a tab of its own, and opening the note again
+/// shows its editor, not Home.
+#[gpui::test]
+fn home_does_not_take_a_preview_tab_and_the_note_opens_again(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "home-preview");
+    make_vault(&root);
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    cx.run_until_parked();
+    let daily = root.join(format!("{}.md", date_name(today())));
+    // A preview stays one while the editor does not have the focus (browsing from the sidebar).
+    shell.update_in(cx, |s, window, cx| {
+        window.blur(cx);
+        s.preview_note(&daily, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        shell.read_with(cx, |s, _| (s.pane().path.clone(), s.pane().preview)),
+        (Some(daily.clone()), true)
+    );
+
+    cx.dispatch_action(ShowHome);
+    cx.run_until_parked();
+    let (home, note) = shell.read_with(cx, |s, _| {
+        (
+            s.panes.iter().position(|p| p.home.is_some()),
+            s.panes
+                .iter()
+                .position(|p| p.path.as_deref() == Some(daily.as_path())),
+        )
+    });
+    assert!(home.is_some(), "Home has a tab");
+    assert!(note.is_some(), "the preview keeps its note");
+    assert_ne!(home, note, "Home is not over the preview");
+    assert!(cx.debug_bounds("home-page").is_some());
+
+    shell.update_in(cx, |s, window, cx| s.open(&daily, window, cx));
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |s, _| s.pane().home.is_none()));
+    assert_eq!(shell.read_with(cx, |s, _| s.pane().path.clone()), Some(daily));
+    assert!(cx.debug_bounds("home-page").is_none());
+}

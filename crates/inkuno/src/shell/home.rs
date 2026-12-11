@@ -212,9 +212,15 @@ impl Shell {
         let tab = match self.panes.iter().position(|pane| pane.home.is_some()) {
             Some(tab) => tab,
             None => {
-                // An empty note that is spare takes the Home tab (as a file opened in it would).
-                self.fresh_tab(window, cx);
+                // An empty new note takes the Home tab. A preview or a note with a path keeps its tab: Home
+                // would otherwise sit over that path, and opening the file again would show Home.
+                let spare = self.pane().path.is_none() && !self.pane().preview && self.spare_tab(cx);
+                if !spare {
+                    self.add_tab(window, cx);
+                }
                 let tab = self.active;
+                let pane = self.pane_mut();
+                (pane.path, pane.preview, pane.fresh) = (None, false, false);
                 self.panes[tab].home = Some(HomeTab {
                     focus: cx.focus_handle(),
                 });
