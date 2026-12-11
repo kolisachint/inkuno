@@ -17,14 +17,23 @@ pub enum EnterOutcome {
 
 /// What Enter does with the cursor at `col_utf16` of `line`. `in_fence`: the line is inside a
 /// ``` code block (see `document_layout`'s `in_code_block`); a block with another fence (`~~~`)
-/// is read as code by this call, so it is not an exact answer for those.
+/// is read as code by this call, so it is not an exact answer for those. The block is read as an
+/// unquoted one: see `on_enter_in` for a line of a block inside a quote.
 #[uniffi::export]
 pub fn on_enter(line: String, col_utf16: u64, in_fence: bool) -> EnterOutcome {
-    // A line of a quoted block carries its quote markers: the block's depth is the line's own.
+    on_enter_in(line, col_utf16, in_fence, false)
+}
+
+/// `on_enter`, for a line that may belong to a code block inside a quote. `quoted`: the line is a
+/// quote line (`LineLayout.kind` is `Quote`), so an open block's depth is the line's own quote depth
+/// and Enter keeps its markers. A line of a plain block that starts with `>` is not quoted: Enter
+/// does not continue a quote there.
+#[uniffi::export]
+pub fn on_enter_in(line: String, col_utf16: u64, in_fence: bool, quoted: bool) -> EnterOutcome {
     let open = in_fence.then(|| Fence {
         ch: b'`',
         len: 3,
-        quote: md::quote_depth(&line),
+        quote: if quoted { md::quote_depth(&line) } else { 0 },
     });
     let col = byte_offset(&line, col_utf16);
     match md::on_enter(&line, col, open) {
@@ -186,10 +195,18 @@ mod tests {
     #[test]
     fn enter_in_a_quoted_code_block_keeps_the_quote() {
         assert_eq!(
-            on_enter("> let x".into(), 7, true),
+            on_enter_in("> let x".into(), 7, true, true),
             EnterOutcome::Insert {
                 text: "\n> ".into()
             }
+        );
+    }
+
+    #[test]
+    fn enter_in_a_plain_code_block_does_not_start_a_quote() {
+        assert_eq!(
+            on_enter("> x".into(), 3, true),
+            EnterOutcome::Insert { text: "\n".into() }
         );
     }
 

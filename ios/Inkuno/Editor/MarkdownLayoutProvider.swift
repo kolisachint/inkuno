@@ -118,8 +118,9 @@ protocol MarkdownLayoutProvider {
     func styleRuns(line: String) -> [StyleRun]
     /// The colouring of one line of a code block in language `lang`.
     func codeStyleRuns(line: String, lang: String) -> [StyleRun]
-    /// What Enter does at `colUTF16` (relative to the line start) of `line`.
-    func onEnter(line: String, colUTF16: Int, inFence: Bool) -> EnterOutcome
+    /// What Enter does at `colUTF16` (relative to the line start) of `line`. `quoted`: the line is a quote line, so a
+    /// code block it belongs to is inside the quote and Enter keeps the quote's markers.
+    func onEnter(line: String, colUTF16: Int, inFence: Bool, quoted: Bool) -> EnterOutcome
     /// Indents (or outdents) every line the range touches. Returns the new text and the range that
     /// still covers the same lines.
     func indent(_ text: String, rangeUTF16: NSRange, outdent: Bool) -> (newText: String, newRange: NSRange)
@@ -175,5 +176,12 @@ extension Array where Element == LineLayout {
     /// The lines of the table block that holds line `index` (a table line): the run of table lines around it.
     func tableBlock(containing index: Int) -> ClosedRange<Int> {
         self[index].tableBlock ?? index...index
+    }
+}
+
+extension MarkdownLayoutProvider {
+    /// What Enter does on a line that is not a quote line (see `onEnter(line:colUTF16:inFence:quoted:)`).
+    func onEnter(line: String, colUTF16: Int, inFence: Bool) -> EnterOutcome {
+        onEnter(line: line, colUTF16: colUTF16, inFence: inFence, quoted: false)
     }
 }

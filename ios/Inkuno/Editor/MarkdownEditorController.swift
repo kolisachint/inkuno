@@ -774,7 +774,8 @@ final class MarkdownEditorController: NSObject {
         let outcome = provider.onEnter(
             line: lineText(index),
             colUTF16: caret.location - line.startUTF16,
-            inFence: line.inCodeBlock
+            inFence: line.inCodeBlock,
+            quoted: line.kind == .quote
         )
         switch outcome {
         case .none:

@@ -90,8 +90,8 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
     }
 
 
-    func onEnter(line: String, colUTF16: Int, inFence: Bool) -> EnterOutcome {
-        switch InkunoCore.onEnter(line: line, colUtf16: UInt64(max(0, colUTF16)), inFence: inFence) {
+    func onEnter(line: String, colUTF16: Int, inFence: Bool, quoted: Bool) -> EnterOutcome {
+        switch InkunoCore.onEnterIn(line: line, colUtf16: UInt64(max(0, colUTF16)), inFence: inFence, quoted: quoted) {
         case .clear:
             return .clear
         case .insert(let text):
