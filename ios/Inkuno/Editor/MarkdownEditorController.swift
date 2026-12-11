@@ -116,6 +116,13 @@ final class MarkdownEditorController: NSObject {
     private var tableOffsets: [Int: CGFloat] = [:]
     /// The first line of the table the horizontal pan is scrolling, from the pan's start.
     private var scrollingTable: Int?
+    /// True while a sideways table pan restyles its rows. A pan moves nothing up or down, so a figure view that is already
+    /// placed keeps its height in the note: right after the restyle TextKit 2 can hand back frames from before it for the
+    /// lines below the table, and a formula further down would jump into another table's rows.
+    private var keepingFigureRows = false
+    /// Each figure view's last height in the note, by its figure's key: kept through a table pan even while the view is
+    /// scrolled out of its table's box, so a formula that scrolls back in returns to its row.
+    private var figureRows: [Int: CGFloat] = [:]
     /// Scrolls a table sideways. It begins only on a table row, and only when it moves mostly sideways.
     private var tablePan: UIPanGestureRecognizer?
 
@@ -429,6 +436,9 @@ final class MarkdownEditorController: NSObject {
             guard drawable, let frame = frameForFigure(placed) else {
                 figureViews[key]?.removeFromSuperview()
                 figureViews.removeValue(forKey: key)
+                if !keepingFigureRows {
+                    figureRows.removeValue(forKey: key)
+                }
                 continue
             }
             let view = figureViews[key] ?? {
@@ -444,13 +454,19 @@ final class MarkdownEditorController: NSObject {
             view.tight = placed.figure.kind == .mathInline
             view.quoteInset = indent
             view.calloutKind = calloutKind(of: placed)
-            view.frame = frame
+            var placedFrame = frame
+            if keepingFigureRows, let row = figureRows[key] {
+                placedFrame.origin.y = row
+            }
+            figureRows[key] = placedFrame.origin.y
+            view.frame = placedFrame
             view.configure(placed: placed, columnWidth: columnWidth - indent)
         }
         for (key, view) in figureViews where !seen.contains(key) {
             view.removeFromSuperview()
             figureViews.removeValue(forKey: key)
         }
+        figureRows = figureRows.filter { seen.contains($0.key) }
     }
 
     // MARK: Images
@@ -1121,6 +1137,8 @@ final class MarkdownEditorController: NSObject {
         tableOffsets[start] = min(max(0, (tableOffsets[start] ?? 0) - dragged), scrollable)
         // Restyling the table's lines sets their new offset, and the text view redraws the fragments that show it.
         let block = layouts.tableBlock(containing: start)
+        keepingFigureRows = true
+        defer { keepingFigureRows = false }
         style(Array(block))
         // The restyle invalidates the table's layout and the estimated frames of the lines after it: every line down to
         // the bottom of the screen is laid out again before the formulas are placed, so the formulas of this table and of
