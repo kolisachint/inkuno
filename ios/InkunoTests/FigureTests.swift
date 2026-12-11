@@ -189,6 +189,7 @@ final class FigureLayoutTests: XCTestCase {
         let text = "> $a+b$ and $c+d$\n"
         let layouts = provider.documentLayout(text)
         let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 2)
         let stub = FigureCache.Entry.ready(
             image: UIImage(systemName: "square")!, pixels: CGSize(width: 60, height: 30)
         )
