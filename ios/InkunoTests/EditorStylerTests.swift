@@ -301,6 +301,21 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
     }
 
+    func testEveryRowOfALiveTableHasTheSameSpacingAbove() {
+        // The caret on the table shows its raw rows, with no grid: no row takes the grid's padding, so all of them
+        // keep the same space above (none, within a block).
+        let text = "para\n\n| a | b |\n| - | - |\n| 1 | two |"
+        let storage = styled(text, caretLine: 3)
+        let spacings = ["| a", "| -", "| 1"].map {
+            paragraphStyle(storage, location(of: $0, in: text)).paragraphSpacingBefore
+        }
+
+        XCTAssertNil(storage.attribute(.inkTableRow, at: location(of: "| a", in: text), effectiveRange: nil))
+        XCTAssertEqual(spacings[0], spacings[1], accuracy: 0.01)
+        XCTAssertEqual(spacings[1], spacings[2], accuracy: 0.01)
+        XCTAssertEqual(spacings[0], 0, accuracy: 0.01)
+    }
+
     func testTableFirstCellStartsAtTheMargin() {
         let text = "| a | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: nil)
