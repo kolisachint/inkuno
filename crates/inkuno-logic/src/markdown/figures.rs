@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::{
     CODE, Kind, blocks, body, classify, classify_in, fence_in, flags, front_matter, maths, open_at,
-    picture, quote_depth, quote_in,
+    picture, quote_depth, quote_in, strip_quote,
 };
 
 /// What a figure is.
@@ -102,7 +102,7 @@ fn mermaid_in(text: &str, lines: &[Line]) -> Vec<Figure> {
             let last = line_of(lines, block.close);
             Some(Figure {
                 kind: FigureKind::Mermaid,
-                source: block_source(&lines[first + 1..last], fence.quote > 0),
+                source: block_source(&lines[first + 1..last], fence.quote),
                 first_line: first,
                 last_line: last,
                 range: block.open..block.end,
@@ -112,11 +112,12 @@ fn mermaid_in(text: &str, lines: &[Line]) -> Vec<Figure> {
 }
 
 /// The source of a block from its lines between the fences: joined by line breaks. A block of a block
-/// quote reads its lines after their markers; a plain block keeps its lines as they are (a `>` there is source).
-fn block_source(lines: &[Line], quoted: bool) -> String {
+/// quote (of depth `quote`) reads its lines after that many markers; a plain block keeps its lines as they are
+/// (a `>` there is source).
+fn block_source(lines: &[Line], quote: usize) -> String {
     lines
         .iter()
-        .map(|line| if quoted { body(line.text) } else { line.text })
+        .map(|line| strip_quote(line.text, quote))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -181,11 +182,11 @@ fn display_blocks(lines: &[Line]) -> Vec<Figure> {
                 // No `$$` after it: neither this line nor a later one opens a block.
                 break;
             };
-            let quoted = quote_depth(line.text) > 0;
+            let quote = quote_depth(line.text);
             let source = lines[i + 1..end]
                 .iter()
                 .filter(|l| !l.code)
-                .map(|l| if quoted { body(l.text) } else { l.text })
+                .map(|l| strip_quote(l.text, quote))
                 .collect::<Vec<_>>()
                 .join("\n");
             found.push(Figure {

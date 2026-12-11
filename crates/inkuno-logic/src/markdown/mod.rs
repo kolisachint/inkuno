@@ -160,38 +160,48 @@ pub fn blocks(text: &str) -> Vec<Block> {
 /// keeps its code.
 /// One pass forward, one back: the cost does not grow with the square of the fences.
 pub fn blocks_with(text: &str, set_aside: Option<usize>) -> Vec<Block> {
-    // The fence lines: start, end, fence, and whether the line can close (nothing after the run).
-    let mut fences: Vec<(usize, usize, Fence, bool)> = Vec::new();
+    // Every line: its start, its end, its block quote depth, and its fence with whether it can close
+    // (nothing after the run).
+    let mut lines: Vec<(usize, usize, usize, Option<(Fence, bool)>)> = Vec::new();
     let mut at = 0;
     for line in text.split('\n') {
-        if let Some((fence, info)) = fence_in(line)
-            && set_aside != Some(at)
-        {
-            fences.push((at, at + line.len(), fence, info.is_empty()));
-        }
+        let fence = match fence_in(line) {
+            Some((fence, info)) if set_aside != Some(at) => Some((fence, info.is_empty())),
+            _ => None,
+        };
+        lines.push((at, at + line.len(), quote_depth(line), fence));
         at += line.len() + 1;
     }
     // Scanning back: an opener has a closer after it when the longest closing run of its character
-    // in its quote, after it, is at least as long. Fences of another quote depth never pair with it.
+    // in its quote, after it, is at least as long. Fences of another quote depth never pair with it,
+    // and a line of a shallower quote (or none) ends the deeper quotes: the closers behind it do not count.
     let mut longest: Vec<((usize, bool), usize)> = Vec::new();
-    let mut has_closer = vec![false; fences.len()];
-    for (i, &(_, _, fence, closable)) in fences.iter().enumerate().rev() {
-        let k = (fence.quote, fence.ch == b'~');
-        let seen = longest
-            .iter()
-            .find(|(key, _)| *key == k)
-            .map_or(0, |(_, n)| *n);
-        has_closer[i] = seen >= fence.len;
-        if closable {
-            match longest.iter_mut().find(|(key, _)| *key == k) {
-                Some((_, n)) => *n = (*n).max(fence.len),
-                None => longest.push((k, fence.len)),
+    let mut has_closer = vec![false; lines.len()];
+    for (i, &(_, _, depth, fence)) in lines.iter().enumerate().rev() {
+        if let Some((fence, closable)) = fence {
+            let k = (fence.quote, fence.ch == b'~');
+            let seen = longest
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map_or(0, |(_, n)| *n);
+            has_closer[i] = seen >= fence.len;
+            if closable {
+                match longest.iter_mut().find(|(key, _)| *key == k) {
+                    Some((_, n)) => *n = (*n).max(fence.len),
+                    None => longest.push((k, fence.len)),
+                }
             }
         }
+        longest.retain(|((quote, _), _)| *quote <= depth);
     }
+    // Forward: the first closer after an opener with a closer pairs with it (the one found is reachable,
+    // since no shallower line stands before it).
     let mut out = Vec::new();
     let mut open: Option<(Fence, usize)> = None;
-    for (i, &(start, end, fence, closable)) in fences.iter().enumerate() {
+    for (i, &(start, end, _, fence)) in lines.iter().enumerate() {
+        let Some((fence, closable)) = fence else {
+            continue;
+        };
         match open {
             None if has_closer[i] => open = Some((fence, start)),
             Some((o, from))
@@ -276,9 +286,14 @@ pub struct Quoted {
 /// The depth of the block quote `line` is in and the byte where its content starts, if it is quoted:
 /// the `>` markers after the indent, each with an optional space.
 fn quote_prefix(line: &str) -> Option<(usize, usize)> {
+    quote_prefix_up_to(line, usize::MAX)
+}
+
+/// `quote_prefix` reading at most `max` markers: the markers past `max` are content.
+fn quote_prefix_up_to(line: &str, max: usize) -> Option<(usize, usize)> {
     let mut at = indent_len(line);
     let mut depth = 0;
-    while line[at..].starts_with('>') {
+    while depth < max && line[at..].starts_with('>') {
         depth += 1;
         at += 1;
         if line[at..].starts_with(' ') {
@@ -289,11 +304,18 @@ fn quote_prefix(line: &str) -> Option<(usize, usize)> {
             .take(3)
             .take_while(|&b| b == b' ')
             .count();
-        if line[at + gap..].starts_with('>') {
+        if depth < max && line[at + gap..].starts_with('>') {
             at += gap;
         }
     }
     (depth > 0).then_some((depth, at))
+}
+
+/// The content of `line` after at most `depth` of its block quote markers (each with its optional
+/// space): the markers past those are content. A code block in a quote of depth `depth` reads its
+/// lines this way, so that `> > x` in a depth-1 block is `> x`.
+pub fn strip_quote(line: &str, depth: usize) -> &str {
+    quote_prefix_up_to(line, depth).map_or(line, |(_, at)| &line[at..])
 }
 
 /// The content of `line` after its block quote markers: the whole line when it is not quoted.
@@ -4203,6 +4225,31 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].open, set);
         assert_eq!(blocks(text)[0].open, 0);
+    }
+
+    #[test]
+    fn strip_quote_removes_at_most_the_given_markers() {
+        assert_eq!(strip_quote("> > x", 1), "> x");
+        assert_eq!(strip_quote("> > x", 2), "x");
+        assert_eq!(strip_quote("> > x", 3), "x");
+        assert_eq!(strip_quote(">>> a", 1), ">> a");
+        assert_eq!(strip_quote("> q", 0), "> q");
+        // The gap spaces before a further marker are taken only when that marker is taken too.
+        assert_eq!(strip_quote(">   > x", 1), "  > x");
+    }
+
+    #[test]
+    fn a_quoted_block_ends_where_its_quote_ends() {
+        // The first quoted fence is never closed: the blank line after its quote ends the quote, so it
+        // cannot pair with the fences after the task; those two form the only block.
+        let text = "> ```\n> unclosed\n\n- [ ] real task\n\n> ```js\n> x\n> ```";
+        let found = blocks(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fence.quote, 1);
+        assert_eq!(found[0].open, text.find("> ```js").unwrap());
+        assert_eq!(found[0].close, text.rfind("> ```").unwrap());
+        // A closer behind a line of a shallower quote does not close a deeper block: the inner quote ended.
+        assert!(blocks("> > ```\n> y\n> > ```").is_empty());
     }
 
     #[test]
