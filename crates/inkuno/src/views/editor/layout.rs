@@ -91,6 +91,7 @@ pub(super) fn reuse(
     for mut row in old.by_ref().take(count) {
         let by = *by.get_or_insert(*y - row.y);
         row.start = (row.start as isize + delta) as usize;
+        row.fold = row.fold.shifted(delta);
         row.y += by;
         *y = row.y + row.height;
         rows.push(row);
@@ -374,6 +375,19 @@ impl Fold {
         match self {
             Fold::None => None,
             Fold::Show(span) | Fold::Edges(span) | Fold::Whole(span) => Some(span),
+        }
+    }
+
+    /// The same folding, its span moved by `delta` bytes: the block lies after an edit above it.
+    pub(super) fn shifted(&self, delta: isize) -> Fold {
+        let move_span = |span: &Range<usize>| {
+            (span.start as isize + delta) as usize..(span.end as isize + delta) as usize
+        };
+        match self {
+            Fold::None => Fold::None,
+            Fold::Show(span) => Fold::Show(move_span(span)),
+            Fold::Edges(span) => Fold::Edges(move_span(span)),
+            Fold::Whole(span) => Fold::Whole(move_span(span)),
         }
     }
 
@@ -1162,8 +1176,11 @@ impl Editor {
         // Treat it as a separate zone if long notes with front matter make you wait.
         // Only an edit at or after the old front matter leaves it as it was; a note that does not open
         // with `---` has none, and reading that takes no scan.
+        // The closing line keeps its line ending only if the byte before the front matter is still a newline:
+        // without one, typing after `---` changes that line (`---x` is no closer), and the note is laid out again.
+        let closed = |at: usize| self.content.as_bytes().get(at - 1) == Some(&b'\n');
         let meta = match self.dmg {
-            Some(d) if laid.meta > 0 && d.prefix >= laid.meta => laid.meta,
+            Some(d) if laid.meta > 0 && d.prefix >= laid.meta && closed(laid.meta) => laid.meta,
             _ if !self.content.starts_with("---") => 0,
             _ => md::front_matter(&self.content),
         };
@@ -1535,6 +1552,8 @@ impl Editor {
         bool,
         // Depth of the innermost item at or above the line: the nesting the layout reads.
         i64,
+        // The folding of the line's block, the kind of the block it holds, and the quote's inset.
+        (Fold, Kind, i64),
     )> {
         let px = |v: Pixels| (f32::from(v) * 100.).round() as i64;
         self.rows
@@ -1552,6 +1571,7 @@ impl Editor {
                     (r.head, r.foot),
                     r.live,
                     r.nesting.innermost(),
+                    (r.fold.clone(), r.inner, px(r.inset)),
                 )
             })
             .collect()
@@ -1618,7 +1638,8 @@ impl Editor {
                             && near(a.7, b.7)
                             && a.8 == b.8
                             && a.9 == b.9
-                            && a.10 == b.10,
+                            && a.10 == b.10
+                            && a.11 == b.11,
                         "line {i}: {a:?} against {b:?}"
                     );
                 }
@@ -5258,6 +5279,37 @@ mod tests {
         editor.read_with(cx, |e, _| assert_eq!(hidden(e), [false; 3]));
     }
 
+    /// An edit above a formula moves its fold span with it: the reused lines keep the span a full layout gives.
+    #[gpui::test]
+    fn a_formula_fold_moves_with_an_edit_above_it(cx: &mut gpui::TestAppContext) {
+        let text = "Intro\n\nUn.\n\nDeux.\n\nTrois.\n\n$$\nx^2\n$$\n\nOutro\n";
+        let (editor, cx) = laid_out(cx, text);
+        let (_, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        editor.update(cx, |e, cx| e.edit(5..5, "abc", cx));
+        cx.run_until_parked();
+        redraw(cx);
+        // Far from the edit, the formula's lines are reused, shifted by the three bytes typed.
+        let (_, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(reused2, reused + 1, "the formula is reused");
+        let edited = "Introabc\n\nUn.\n\nDeux.\n\nTrois.\n\n$$\nx^2\n$$\n\nOutro\n";
+        let span = (
+            edited.find("$$").unwrap(),
+            edited.find("\n\nOutro").unwrap(),
+        );
+        editor.read_with(cx, |e, _| {
+            let folds: Vec<&Fold> = e
+                .rows
+                .iter()
+                .map(|r| &r.fold)
+                .filter(|f| f.whole())
+                .collect();
+            assert_eq!(folds.len(), 3, "the formula's three lines: {folds:?}");
+            for fold in folds {
+                assert_eq!(fold.span(), Some(&(span.0..span.1)), "stale span: {fold:?}");
+            }
+        });
+    }
+
     /// Off the caret, a line that is only a picture draws the picture alone: its source is hidden and its text
     /// line takes no height. On the caret, the source shows again above the picture's box.
     #[gpui::test]
@@ -5653,6 +5705,20 @@ mod tests {
         redraw(cx);
         let (full3, _, _) = editor.read_with(cx, |e, _| e.layouts());
         assert!(full3 > full2, "the front matter is laid out in full");
+    }
+
+    /// A closing `---` with no line ending is still the end of the front matter; typing after it
+    /// ends the front matter, and the note is laid out in full, as a full layout gives.
+    #[gpui::test]
+    fn typing_after_an_unterminated_closer_is_laid_out_in_full(cx: &mut gpui::TestAppContext) {
+        let text = "---\na: b\n---";
+        let (editor, cx) = laid_out(cx, text);
+        let (full, reused, _) = editor.read_with(cx, |e, _| e.layouts());
+        editor.update(cx, |e, cx| e.edit(text.len()..text.len(), "x", cx));
+        redraw(cx);
+        let (full2, reused2, _) = editor.read_with(cx, |e, _| e.layouts());
+        assert_eq!(full2, full + 1, "the front matter is not kept");
+        assert_eq!(reused2, reused, "no reuse across the closer");
     }
 
     /// The marks a line keeps are those its text gives, whatever it was read for.

@@ -1,6 +1,7 @@
 //! Live-styled Markdown editor: the text stays raw Markdown, only the
 //! rendering changes (sizes, weights, colors).
 
+mod block_shape;
 mod blocks;
 mod changes;
 mod clipboard;
@@ -11,6 +12,7 @@ mod file_lines;
 mod find;
 mod format_bar;
 pub mod grid;
+mod grid_math;
 mod images;
 mod input;
 mod language;

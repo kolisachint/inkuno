@@ -22,6 +22,16 @@ pub(super) struct TaskIndex {
     pub(super) notes: Arc<Vec<NoteTasks>>,
 }
 
+/// The line of the task titled `title` in `text`, the live text of a note, nearest to `line`: where the
+/// index saw it, which an unsaved edit above it may have moved. `None` when the text no longer has it.
+fn live_line(text: &str, line: usize, title: &str) -> Option<usize> {
+    task::tasks_in(text)
+        .into_iter()
+        .filter(|t| t.title == title)
+        .map(|t| t.line)
+        .min_by_key(|l| l.abs_diff(line))
+}
+
 /// Paths and dates of the notes: what changes when a note is saved or written elsewhere.
 fn fingerprint(notes: &[Note]) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -97,17 +107,26 @@ impl Shell {
         task_view::open_count(&self.tasks.notes)
     }
 
-    /// Ticks (or unticks) the box of task `line` of the note at `path`. A note open in a tab takes
-    /// the change as one undo step and is saved; any other note is written on disk, unless another
-    /// program wrote it meanwhile (then nothing is written and the user is told).
-    pub(super) fn toggle_task_at(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
+    /// Ticks (or unticks) the box of the task `title`, indexed at `line`, of the note at `path`. A note
+    /// open in a tab takes the change as one undo step and is saved; any other note is written on disk,
+    /// unless another program wrote it meanwhile (then nothing is written and the user is told).
+    pub(super) fn toggle_task_at(
+        &mut self,
+        path: &Path,
+        line: usize,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(tab) = self
             .panes
             .iter()
             .position(|p| p.path.as_deref() == Some(path))
         {
+            // The open text may have moved the task: its line is read from the text shown.
             let text = self.panes[tab].editor.read(cx).text().to_string();
-            let Some((range, mark)) = task::toggle_edit(&text, line) else {
+            let Some((range, mark)) =
+                live_line(&text, line, title).and_then(|line| task::toggle_edit(&text, line))
+            else {
                 return;
             };
             self.panes[tab]
@@ -118,14 +137,14 @@ impl Shell {
                 this.flush_one(cx);
             });
         } else {
-            self.tick_on_disk(path, line, cx);
+            self.tick_on_disk(path, line, title, cx);
         }
         self.refresh_tasks(cx);
         cx.notify();
     }
 
     /// The box of a note that is not open, written as a background save writes one.
-    fn tick_on_disk(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
+    fn tick_on_disk(&mut self, path: &Path, line: usize, title: &str, cx: &mut Context<Self>) {
         let Some(root) = self.vault.clone() else {
             return;
         };
@@ -142,7 +161,9 @@ impl Shell {
             }
         };
         let base = platform::sidecar::display(home.as_ref(), path, &raw);
-        let Some((range, mark)) = task::toggle_edit(&base, line) else {
+        let Some((range, mark)) =
+            live_line(&base, line, title).and_then(|line| task::toggle_edit(&base, line))
+        else {
             return;
         };
         let mut shown = base.clone();
@@ -183,12 +204,14 @@ impl Shell {
         note.body = body;
     }
 
-    /// Opens the note at `path` with the caret at the start of its line `line` (0-based), in a tab of
-    /// its own unless it is already open.
+    /// Opens the note at `path` with the caret at the start of the line of task `title`, indexed at
+    /// `line` (0-based), in a tab of its own unless it is already open. The caret stays put when the
+    /// text shown no longer has the task.
     pub(super) fn open_task(
         &mut self,
         path: &Path,
         line: usize,
+        title: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -197,6 +220,9 @@ impl Shell {
             return;
         }
         let text = self.pane().editor.read(cx).text().to_string();
+        let Some(line) = live_line(&text, line, title) else {
+            return;
+        };
         let at = task::line_start(&text, line);
         self.pane().editor.update(cx, |e, cx| e.jump(at, true, cx));
         window.focus(&self.pane().editor.focus_handle(cx), cx);
@@ -224,6 +250,7 @@ impl Shell {
         };
         let (tick_path, open_path) = (note.path.clone(), note.path.clone());
         let (tick_line, open_line) = (task.line, task.line);
+        let (tick_title, open_title) = (task.title.clone(), task.title.clone());
         let mut chips = Vec::new();
         if let Some(due) = task.due {
             let (fg, bg) = if task_view::overdue(due, today) {
@@ -271,7 +298,7 @@ impl Shell {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_task_at(&tick_path, tick_line, cx)
+                        this.toggle_task_at(&tick_path, tick_line, &tick_title, cx)
                     })),
             )
             .child(
@@ -291,7 +318,7 @@ impl Shell {
                             .cursor_pointer()
                             .child(task.title.clone())
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_task(&open_path, open_line, window, cx)
+                                this.open_task(&open_path, open_line, &open_title, window, cx)
                             })),
                     )
                     .children(
