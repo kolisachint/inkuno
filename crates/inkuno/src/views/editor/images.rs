@@ -6,6 +6,7 @@ use super::*;
 use crate::logic::markdown as md;
 use crate::logic::markdown::Slot;
 use crate::platform::remote;
+use crate::views::field::{Field, FieldEvent};
 use gpui::ExternalPaths;
 
 /// A picture of the web, fetched by the background executor (gpui's asset cache keeps it).
@@ -139,6 +140,63 @@ pub(super) struct Dropped {
     image: bool,
 }
 
+/// Where a dropped picture's file goes once it is named: the vault's `Attachments/` folder, linked from
+/// the note at `note` (vault-relative), or the `assets/` folder beside a note of no vault.
+enum Home {
+    Vault { root: PathBuf, note: String },
+    Assets,
+}
+
+/// A picture dropped on the note, waiting for its name: its bytes, the folder its file goes in (relative
+/// to the vault for `Home::Vault`, absolute for `Home::Assets`), and the file name it is offered under.
+pub(super) struct Unnamed {
+    bytes: Vec<u8>,
+    folder: String,
+    offered: String,
+    home: Home,
+}
+
+impl Unnamed {
+    /// The name shown in the field: the offered file name without its extension.
+    fn label(&self) -> &str {
+        crate::logic::attach::label(&self.offered)
+    }
+}
+
+/// The pictures of a drop being named, one at a time (`Editor::naming_bar`): the field holds the name of
+/// the first; Enter keeps it under the name typed, Escape leaves it out. Each one's line goes at `at`.
+pub(super) struct Naming {
+    queue: VecDeque<Unnamed>,
+    at: usize,
+    pub(super) field: Entity<Field>,
+    /// The field takes the keys at the next frame (the drop has no window at hand).
+    pub(super) grab: bool,
+    _field: gpui::Subscription,
+}
+
+/// Copies a dropped file into its folder under the name `file` (the first free one; the same bytes
+/// are reused) and gives its line: the name shown and its address from the note. `None` when it
+/// cannot be written.
+fn save_dropped(file: &Unnamed, name: &str, image: bool) -> Option<Dropped> {
+    let saved = match &file.home {
+        Home::Vault { root, note } => {
+            save_asset(&root.join(&file.folder), name, &file.bytes).map(|saved| {
+                let target = format!("{}/{saved}", file.folder);
+                (saved, crate::logic::attach::link(note, &target))
+            })
+        }
+        Home::Assets => save_asset(Path::new(&file.folder), name, &file.bytes).map(|saved| {
+            let address = format!("assets/{}", md::percent_encode(&saved));
+            (saved, address)
+        }),
+    };
+    saved.ok().map(|(name, address)| Dropped {
+        name,
+        address,
+        image,
+    })
+}
+
 /// The text that a drop inserts at `at`: one line per file, an image as `![name](address)`, any
 /// other file as a link. Each one starts on its own line.
 fn drop_text(content: &str, at: usize, files: &[Dropped]) -> String {
@@ -189,7 +247,9 @@ impl Editor {
 
     /// Files dropped on the note, at byte `at`: copied into the vault's `Attachments/` folder, under
     /// the note's own folders and named after it (`crate::logic::attach::place`), or into the `assets/`
-    /// folder beside a note of no vault (a scratch or unsaved note); then linked, in one undo step.
+    /// folder beside a note of no vault (a scratch or unsaved note); then linked, in one undo step. A
+    /// picture is named first: the naming bar offers that name, and its line goes in once the name is
+    /// confirmed (`name_done`).
     // ponytail: a file that cannot be read is skipped without a message.
     pub fn drop_paths(&mut self, paths: &[PathBuf], at: usize, cx: &mut Context<Self>) {
         if self.readonly {
@@ -203,6 +263,7 @@ impl Editor {
         let (h, mi, sec) = crate::platform::clock::hms();
         let stamp = crate::logic::attach::stamp(y, mo, d, h, mi, sec);
         let mut files = Vec::new();
+        let mut unnamed = Vec::new();
         let mut too_big = false;
         for path in paths {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -218,30 +279,30 @@ impl Editor {
             };
             let image = md::is_image_file(name);
             // A note of a vault: `Attachments/<its folders>/<note> - <file>`; any other note: `assets/`.
-            let saved = match &self.attach {
+            let (home, folder, file) = match &self.attach {
                 Some((root, note)) => {
                     let ext = Path::new(name).extension().and_then(|e| e.to_str());
                     let place =
                         crate::logic::attach::place(note, Some(name), ext.unwrap_or(""), &stamp);
                     let (folder, file) = place.rsplit_once('/').unwrap_or(("", &place));
-                    save_asset(&root.join(folder), file, &bytes).map(|saved| {
-                        let target = format!("{folder}/{saved}");
-                        (saved, crate::logic::attach::link(note, &target))
-                    })
+                    let home = Home::Vault {
+                        root: root.clone(),
+                        note: note.clone(),
+                    };
+                    (home, folder.to_string(), file.to_string())
                 }
-                None => save_asset(&assets, name, &bytes).map(|saved| {
-                    (
-                        saved.clone(),
-                        format!("assets/{}", md::percent_encode(&saved)),
-                    )
-                }),
+                None => (Home::Assets, assets.display().to_string(), name.to_string()),
             };
-            if let Ok((name, address)) = saved {
-                files.push(Dropped {
-                    name,
-                    address,
-                    image,
-                });
+            let picture = Unnamed {
+                bytes,
+                folder,
+                offered: file,
+                home,
+            };
+            // A picture waits for its name; any other file goes in as it is.
+            match image {
+                true => unnamed.push(picture),
+                false => files.extend(save_dropped(&picture, &picture.offered, false)),
             }
         }
         if too_big {
@@ -253,15 +314,196 @@ impl Editor {
                 .into(),
             ));
         }
-        if files.is_empty() {
+        let mut at = at.min(self.content.len());
+        if !files.is_empty() {
+            let text = drop_text(&self.content, at, &files);
+            if self.touches_pending(&(at..at), &text) {
+                return self.refuse_pending(cx);
+            }
+            self.push_undo(true);
+            self.edit(at..at, &text, cx);
+            at += text.len();
+        }
+        if !unnamed.is_empty() {
+            self.ask_names(unnamed, at, cx);
+        }
+    }
+
+    /// Opens the naming bar on `pictures`, the first one's name offered and all selected, so that typing
+    /// replaces it and Enter keeps it. Pictures of an earlier drop still waiting are named first.
+    fn ask_names(&mut self, pictures: Vec<Unnamed>, at: usize, cx: &mut Context<Self>) {
+        if let Some(naming) = &mut self.naming {
+            naming.queue.extend(pictures);
+            naming.grab = true;
+            return cx.notify();
+        }
+        let theme = self.theme;
+        let queue = VecDeque::from(pictures);
+        let Some(first) = queue.front() else {
             return;
+        };
+        let label = first.label().to_string();
+        let field = cx.new(|cx| {
+            let mut field = Field::new("", theme, cx).scrolling();
+            field.set(&label, cx);
+            field
+        });
+        let sub = cx.subscribe(
+            &field,
+            |this: &mut Self, _, event: &FieldEvent, cx| match event {
+                FieldEvent::Done => this.name_done(true, cx),
+                FieldEvent::Cancel => this.name_done(false, cx),
+                FieldEvent::Changed => cx.notify(),
+            },
+        );
+        self.naming = Some(Naming {
+            queue,
+            at,
+            field,
+            grab: true,
+            _field: sub,
+        });
+        cx.notify();
+    }
+
+    /// The first picture waiting for its name: kept under the name typed (`keep`, Enter or Add) or
+    /// left out (Escape or Skip). Its line goes in where the drop was, as its own undo step; the next
+    /// picture's name is offered, or the note takes the keys back once all are named.
+    pub(super) fn name_done(&mut self, keep: bool, cx: &mut Context<Self>) {
+        let Some(naming) = &mut self.naming else {
+            return;
+        };
+        let Some(picture) = naming.queue.pop_front() else {
+            self.naming = None;
+            self.refocus = true;
+            return cx.notify();
+        };
+        let typed = naming.field.read(cx).line.text.to_string();
+        let at = naming.at;
+        let next = naming.queue.front().map(|next| next.label().to_string());
+        if let Some(label) = &next {
+            naming.field.update(cx, |field, cx| field.set(label, cx));
+            naming.grab = true;
         }
-        let text = drop_text(&self.content, at, &files);
-        if self.touches_pending(&(at..at), &text) {
-            return self.refuse_pending(cx);
+        if keep && !self.readonly {
+            let name = crate::logic::attach::rename(&picture.offered, &typed)
+                .unwrap_or_else(|| picture.offered.clone());
+            if let Some(file) = save_dropped(&picture, &name, true) {
+                // The note may have changed while the bar was open: the line goes at the nearest char boundary.
+                let mut at = at.min(self.content.len());
+                while !self.content.is_char_boundary(at) {
+                    at -= 1;
+                }
+                let text = drop_text(&self.content, at, &[file]);
+                match self.touches_pending(&(at..at), &text) {
+                    true => self.refuse_pending(cx),
+                    false => {
+                        self.push_undo(true);
+                        self.edit(at..at, &text, cx);
+                        if let Some(naming) = &mut self.naming {
+                            naming.at = at + text.len();
+                        }
+                    }
+                }
+            }
         }
-        self.push_undo(true);
-        self.edit(at..at, &text, cx);
+        if next.is_none() {
+            self.naming = None;
+            self.refocus = true;
+        }
+        cx.notify();
+    }
+
+    /// The name offered for the first picture waiting (the field's text), if any is waiting.
+    #[cfg(test)]
+    pub fn naming_offer(&self, cx: &App) -> Option<String> {
+        let naming = self.naming.as_ref()?;
+        Some(naming.field.read(cx).line.text.to_string())
+    }
+
+    /// Answers the naming bar as a person would: `Some(name)` types it and presses Enter (an empty
+    /// one keeps the name offered), `None` presses Escape.
+    #[cfg(test)]
+    pub fn name_picture(&mut self, typed: Option<&str>, cx: &mut Context<Self>) {
+        if let (Some(typed), Some(naming)) = (typed, &self.naming)
+            && !typed.is_empty()
+        {
+            naming.field.update(cx, |field, cx| field.set(typed, cx));
+        }
+        self.name_done(typed.is_some(), cx);
+    }
+
+    /// The bar that asks for a dropped picture's name, over the note's top edge: the name offered all
+    /// selected, Add (Enter) and Skip (Escape).
+    pub(super) fn naming_bar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let (t, naming) = (self.theme, self.naming.as_ref()?);
+        let button = crate::ui::components::button::button;
+        let field = &naming.field;
+        let (on, empty) = (
+            field.focus_handle(cx).is_focused(window),
+            field.read(cx).line.text.is_empty(),
+        );
+        let left = naming.queue.len();
+        let title = match left {
+            1 => tr("Name the picture", "Nommer l'image").to_string(),
+            n => format!("{} ({n})", tr("Name the pictures", "Nommer les images")),
+        };
+        let bar = div()
+            .id("naming-bar")
+            .debug_selector(|| "naming-bar".into())
+            .w(t.px(400.))
+            .max_w_full()
+            .p_1p5()
+            .rounded(t.large())
+            .bg(t.panel)
+            .border_1()
+            .border_color(t.border)
+            .text_size(t.px(13.))
+            .text_color(t.text)
+            .cursor(CursorStyle::Arrow)
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().text_color(t.soft).child(title))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(crate::ui::widgets::field_frame(
+                        "naming-field",
+                        field.clone(),
+                        on,
+                        empty,
+                        tr("File name", "Nom du fichier"),
+                        t,
+                    ))
+                    .child(
+                        button("naming-add", tr("Add", "Ajouter"), t)
+                            .on_click(cx.listener(|this, _, _, cx| this.name_done(true, cx))),
+                    )
+                    .child(
+                        button("naming-skip", tr("Skip", "Passer"), t)
+                            .on_click(cx.listener(|this, _, _, cx| this.name_done(false, cx))),
+                    ),
+            );
+        Some(
+            div()
+                .id("naming-place")
+                .absolute()
+                .top(t.px(52.))
+                .left_4()
+                .right_4()
+                .flex()
+                .justify_center()
+                .child(bar),
+        )
     }
 }
 

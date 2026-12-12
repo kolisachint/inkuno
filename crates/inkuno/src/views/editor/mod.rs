@@ -489,6 +489,10 @@ pub struct Editor {
     find: Option<Finder>,
     /// The find bar once closed: Ctrl+F opens it again on the same search.
     found: Option<Finder>,
+    /// Pictures of a drop waiting for their names (`images::Naming`).
+    naming: Option<images::Naming>,
+    /// The note takes the keys back at the next frame (the naming bar has closed).
+    refocus: bool,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
@@ -607,6 +611,8 @@ impl Editor {
             reveal_top: false,
             find: None,
             found: None,
+            naming: None,
+            refocus: false,
         }
     }
 
@@ -645,6 +651,8 @@ impl Editor {
         self.revision += 1;
         self.epoch += 1;
         self.content = text;
+        // Pictures waiting for their names belonged to the note shown before: none is added.
+        self.naming = None;
         self.pending = crate::logic::pending::areas(&self.content).into();
         self.sel = cursor..cursor;
         self.reversed = false;

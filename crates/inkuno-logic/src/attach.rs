@@ -49,6 +49,58 @@ pub fn stamp(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u3
     format!("{year:04}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}")
 }
 
+/// The file name of `place` (a path from `place`) without its extension: the name a dropped picture is
+/// offered under, for the user to keep or change (`Notes/Career - screen 1` gives `Career - screen 1`).
+pub fn label(place: &str) -> &str {
+    let file = place.rsplit_once('/').map_or(place, |(_, file)| file);
+    stem(file)
+}
+
+/// `place` (a path from `place`) with its file named `typed` instead: the same folder and the same
+/// extension. The name is kept to one file name (a slash, a backslash or a colon becomes a dash, a
+/// control character goes), the extension typed again is not doubled (`plan.PNG` for a `.png`), and
+/// leading dots go, so the file is never hidden. None when nothing is left of `typed`: the offered name
+/// stays.
+pub fn rename(place: &str, typed: &str) -> Option<String> {
+    let (folder, file) = place.rsplit_once('/').unwrap_or(("", place));
+    let ext = match file.rfind('.') {
+        Some(i) if i > 0 => &file[i + 1..],
+        _ => "",
+    };
+    let mut name = typed
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let dotted = format!(".{ext}");
+    if !ext.is_empty()
+        && name.len() >= dotted.len()
+        && name[name.len() - dotted.len()..].eq_ignore_ascii_case(&dotted)
+    {
+        name.truncate(name.len() - dotted.len());
+    }
+    let name = name.trim().trim_start_matches('.').trim();
+    if name.is_empty() {
+        return None;
+    }
+    let file = match ext.is_empty() {
+        true => name.to_string(),
+        false => format!("{name}.{ext}"),
+    };
+    Some(match folder.is_empty() {
+        true => file,
+        false => format!("{folder}/{file}"),
+    })
+}
+
 fn strip_md(name: &str) -> &str {
     match name.len() > 3 && name[name.len() - 3..].eq_ignore_ascii_case(".md") {
         true => &name[..name.len() - 3],
@@ -139,6 +191,42 @@ mod tests {
             place("a.md", Some("x:y.png"), "png", at),
             "Attachments/a - x-y.png"
         );
+    }
+
+    #[test]
+    fn a_dropped_picture_can_be_named_by_the_user() {
+        let place = "Attachments/Notes/Career - screen 1.png";
+        assert_eq!(label(place), "Career - screen 1");
+        assert_eq!(label("Career - a.png"), "Career - a");
+        // Same folder, same extension, the typed name.
+        assert_eq!(
+            rename(place, "Org chart").as_deref(),
+            Some("Attachments/Notes/Org chart.png")
+        );
+        // The extension typed again is not doubled; spaces around go.
+        assert_eq!(
+            rename(place, "  plan.PNG ").as_deref(),
+            Some("Attachments/Notes/plan.png")
+        );
+        // One file name: no folder made by a slash, no hidden file, no control character.
+        assert_eq!(
+            rename(place, "a/b:c\\d").as_deref(),
+            Some("Attachments/Notes/a-b-c-d.png")
+        );
+        assert_eq!(
+            rename(place, "..secret").as_deref(),
+            Some("Attachments/Notes/secret.png")
+        );
+        assert_eq!(
+            rename(place, "tab\there").as_deref(),
+            Some("Attachments/Notes/tabhere.png")
+        );
+        // Nothing left: the offered name stays.
+        assert_eq!(rename(place, "   "), None);
+        assert_eq!(rename(place, ".png"), None);
+        assert_eq!(rename(place, "..."), None);
+        // A file of no folder and no extension.
+        assert_eq!(rename("notes", "x").as_deref(), Some("x"));
     }
 
     #[test]

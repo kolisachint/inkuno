@@ -1,7 +1,8 @@
-//! Files dropped on the note: copied and linked, one undo step, never overwritten. A note of the
-//! vault keeps them in `Attachments/<its folders>/<note> - <file>`; a note of no vault in the
-//! `assets/` folder beside it. The drop is handed to the editor directly (a gpui drop cannot be
-//! built in a test).
+//! Files dropped on the note: copied and linked, never overwritten. A picture asks for its name first
+//! (the name it would get offered, Enter keeps it, Escape leaves the picture out) and goes in as its own
+//! undo step; other files go in at once, in one. A note of the vault keeps them in
+//! `Attachments/<its folders>/<note> - <file>`; a note of no vault in the `assets/` folder beside it.
+//! The drop is handed to the editor directly (a gpui drop cannot be built in a test).
 
 use super::*;
 
@@ -16,6 +17,18 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
                 .update(cx, |e, cx| e.drop_paths(&files, at, cx))
         });
         cx.run_until_parked();
+    };
+    // The naming bar's answer for the first picture waiting: a name typed, the name offered (""), or Escape.
+    let name = |cx: &mut gpui::VisualTestContext, typed: Option<&str>| {
+        shell.update(cx, |s, cx| {
+            s.pane()
+                .editor
+                .update(cx, |e, cx| e.name_picture(typed, cx))
+        });
+        cx.run_until_parked();
+    };
+    let offer = |cx: &mut gpui::VisualTestContext| {
+        shell.update(cx, |s, cx| s.pane().editor.read(cx).naming_offer(cx))
     };
     let assets = root.join("assets");
     let depot = root.join("depot");
@@ -33,6 +46,11 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     j.load(cx, "# Titre\n\nTexte", 0);
     let before = text(cx);
     drop_at_end(cx, vec![depot.join("photo de classe.png")]);
+    // Nothing goes in until the picture is named; its own name is offered.
+    assert_eq!(text(cx), before);
+    assert_eq!(offer(cx).as_deref(), Some("photo de classe"));
+    name(cx, Some(""));
+    assert_eq!(offer(cx), None);
     assert_eq!(
         text(cx),
         format!("{before}\n![photo de classe.png](assets/photo%20de%20classe.png)")
@@ -42,8 +60,23 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     cx.simulate_keystrokes("secondary-z");
     assert_eq!(text(cx), before);
 
+    // Escape leaves the picture out: nothing is written or linked.
+    drop_at_end(cx, vec![depot.join("photo de classe.png")]);
+    name(cx, None);
+    assert_eq!(text(cx), before);
+
+    // A name typed: the file takes it, its extension kept, a slash made safe.
+    drop_at_end(cx, vec![depot.join("photo de classe.png")]);
+    name(cx, Some("Class/2026"));
+    assert!(text(cx).ends_with("![Class-2026.png](assets/Class-2026.png)"));
+    assert_eq!(fs::read(assets.join("Class-2026.png")).unwrap(), png);
+    cx.simulate_keystrokes("secondary-z");
+    assert_eq!(text(cx), before);
+    fs::remove_file(assets.join("Class-2026.png")).unwrap();
+
     // The same bytes again: the file is reused, no second copy.
     drop_at_end(cx, vec![depot.join("photo de classe.png")]);
+    name(cx, Some(""));
     assert!(text(cx).ends_with("![photo de classe.png](assets/photo%20de%20classe.png)"));
     assert_eq!(fs::read_dir(&assets).unwrap().count(), 1);
 
@@ -52,6 +85,7 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     fs::create_dir_all(other.parent().unwrap()).unwrap();
     fs::write(&other, b"\x89PNG second").unwrap();
     drop_at_end(cx, vec![other]);
+    name(cx, Some(""));
     assert!(text(cx).ends_with("![photo de classe 2.png](assets/photo%20de%20classe%202.png)"));
     assert_eq!(fs::read(assets.join("photo de classe.png")).unwrap(), png);
     assert_eq!(
@@ -82,6 +116,16 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
             depot.join("IMG_0042.JPG"),
         ],
     );
+    // Two pictures: named one after the other, each offered the name it would get.
+    assert_eq!(offer(cx).as_deref(), Some("Career - photo de classe"));
+    name(cx, Some(""));
+    assert!(
+        offer(cx).is_some_and(|o| o.starts_with("Career - 20")),
+        "{:?}",
+        offer(cx)
+    );
+    name(cx, Some(""));
+    assert_eq!(offer(cx), None);
     let saved = root.join("Attachments/Notes/Career - photo de classe.png");
     assert_eq!(fs::read(&saved).unwrap(), png);
     assert!(

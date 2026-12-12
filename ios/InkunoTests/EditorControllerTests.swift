@@ -232,7 +232,7 @@ final class EditorControllerTests: XCTestCase {
         controller.update(text: "# A\nText")
         place(8)
         var kept: [DroppedPicture] = []
-        controller.onAttach = { picture in
+        controller.onAttach = { picture, _ in
             kept.append(picture)
             return (name: "A - \(picture.name ?? "2026")", link: "Attachments/A%20-%20x.png")
         }
@@ -242,6 +242,31 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(kept.count, 1)
         XCTAssertEqual(view.textStorage.string, "# A\nText\n![A - x.png](Attachments/A%20-%20x.png)")
         XCTAssertEqual(view.selectedRange.location, (view.textStorage.string as NSString).length)
+    }
+
+    func testDroppedPicturesAreNamedFirstAndOneCanBeLeftOut() {
+        controller.update(text: "# A\nText")
+        var asked: [String] = []
+        var saved: [String?] = []
+        controller.onOfferName = { "A - \($0.name ?? "")" }
+        controller.onAskName = { offered, answer in
+            asked.append(offered)
+            // The first keeps a name typed, the second is left out.
+            answer(asked.count == 1 ? "Org chart" : nil)
+        }
+        controller.onAttach = { _, named in
+            saved.append(named)
+            return (name: "\(named ?? "?").png", link: "Attachments/x.png")
+        }
+
+        controller.dropPictures([
+            DroppedPicture(data: Data([1]), name: "x", ext: "png"),
+            DroppedPicture(data: Data([2]), name: "y", ext: "png"),
+        ], at: NSRange(location: 3, length: 0))
+
+        XCTAssertEqual(asked, ["A - x", "A - y"])
+        XCTAssertEqual(saved, ["Org chart"])
+        XCTAssertEqual(view.textStorage.string, "# A\n![Org chart.png](Attachments/x.png)\nText")
     }
 
 }

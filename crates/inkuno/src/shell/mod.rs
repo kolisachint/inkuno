@@ -15,6 +15,7 @@ mod library;
 mod listing;
 mod menu;
 mod notes;
+mod page_keys;
 mod palette_open;
 mod pane;
 mod render;
@@ -126,6 +127,10 @@ struct Shell {
     client: bool,
     /// The active pane changed without input following: the next render gives it focus.
     grab: bool,
+    /// The HTML pages drawn in this frame, recorded by `render_pane`, and what the frame before saw:
+    /// when the keyboard goes back from a page to the app (`page_keys.rs`).
+    pages_drawn: Vec<gpui::EntityId>,
+    page_keys: page_keys::PageKeys<gpui::EntityId, gpui::WeakFocusHandle>,
 
     /// The window's id, which keys its entry in the session (`windows.rs`), and the place it was last
     /// drawn at, as the session saves it.
@@ -284,6 +289,8 @@ impl Shell {
             #[cfg(test)]
             client: false,
             grab: false,
+            pages_drawn: Vec::new(),
+            page_keys: Default::default(),
             wid: window.window_handle().window_id(),
             bounds: Some(window.window_bounds().get_bounds()),
 

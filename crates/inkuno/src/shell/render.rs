@@ -201,6 +201,9 @@ impl Render for Shell {
             // The window's place and tabs are kept in the session as soon as they change.
             self.bounds = Some(window.window_bounds().get_bounds());
             self.publish(cx);
+            // The panes are laid out: an HTML page that left the screen, or lost the focus to the app,
+            // gives the keyboard back (`page_keys.rs`).
+            self.settle_page_keys(window, cx);
             let toasts = self.render_toasts(cx);
             // The stack's top edge, recorded at each paint by the canvas below: an HTML page ends above
             // it. A change asks for a redraw, so the page is placed again.
@@ -541,6 +544,9 @@ impl Render for Shell {
         // The transparent margin carries the shadow and serves as resize handle.
         div()
             .size_full()
+            // A click anywhere in the app's own view: the keyboard comes back to it from an HTML page
+            // that took it (macOS; `page_keys.rs`). A click in a page never reaches here.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.release_page_keys(cx)))
             // Alt + drag, anywhere: moves the window (the capture phase comes
             // before the editor, which does not use Alt with the mouse).
             .when(client, |d| {
@@ -876,6 +882,7 @@ impl Shell {
                 match covered {
                     true => note,
                     false => {
+                        self.pages_drawn.push(page.entity_id());
                         // The stack's top edge, from the paint before: one frame behind a new message.
                         let edge = self.toast_top.get();
                         page.update(cx, |page, _| page.set_clear_above(edge));

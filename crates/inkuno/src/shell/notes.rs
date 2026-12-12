@@ -187,6 +187,52 @@ impl Shell {
     #[cfg(not(all(target_os = "macos", feature = "viewer")))]
     pub(super) fn hide_html_pages(&self, _cx: &App) {}
 
+    /// Gives the keyboard back to the app from every HTML page that holds it (`page_keys.rs`): the
+    /// app's own view becomes the first responder again. Nothing for a page without the keyboard.
+    #[cfg(all(target_os = "macos", feature = "viewer"))]
+    pub(super) fn release_page_keys(&self, cx: &App) {
+        for pane in &self.panes {
+            if let Some(FileView {
+                kind: FileKind::Html(page),
+                ..
+            }) = &pane.file
+            {
+                page.read(cx).focus_parent();
+            }
+        }
+    }
+
+    /// No HTML tab in this build: no page holds the keyboard.
+    #[cfg(not(all(target_os = "macos", feature = "viewer")))]
+    pub(super) fn release_page_keys(&self, _cx: &App) {}
+
+    /// The app's focus is on the pane of an HTML page drawn in this frame (`drawn`).
+    #[cfg(all(target_os = "macos", feature = "viewer"))]
+    fn focus_on_page(&self, drawn: &[gpui::EntityId], window: &Window, _cx: &App) -> bool {
+        self.panes.iter().any(|pane| {
+            matches!(&pane.file, Some(FileView { kind: FileKind::Html(page), .. })
+                if drawn.contains(&page.entity_id()))
+                && pane.zone.is_focused(window)
+        })
+    }
+
+    /// No HTML tab in this build: the focus is never on a page.
+    #[cfg(not(all(target_os = "macos", feature = "viewer")))]
+    fn focus_on_page(&self, _drawn: &[gpui::EntityId], _window: &Window, _cx: &App) -> bool {
+        false
+    }
+
+    /// The end of a frame's layout: the keyboard goes back from the HTML pages to the app when a page
+    /// drawn the frame before no longer is, or the focus moved to anything but a page (`page_keys.rs`).
+    pub(super) fn settle_page_keys(&mut self, window: &Window, cx: &App) {
+        let drawn = std::mem::take(&mut self.pages_drawn);
+        let on_page = self.focus_on_page(&drawn, window, cx);
+        let focus = window.focused(cx).map(|focus| focus.downgrade());
+        if self.page_keys.frame(drawn, focus, on_page) {
+            self.release_page_keys(cx);
+        }
+    }
+
     /// Opens an HTML page in `inkuno view`, a window of its own. Its root is the page's own folder,
     /// so the viewer reads nothing outside it. The viewer is a process of its own, started and not
     /// waited for. False when this build has no viewer (Windows has none), the page cannot be

@@ -72,9 +72,16 @@ final class MarkdownEditorController: NSObject {
     var onFigureEditing: ((Bool) -> Void)?
     /// A short notice for the stack ("Copied image"): the host flashes it.
     var onFlash: ((String) -> Void)?
-    /// Keeps a dropped or pasted picture in the vault (`VaultStore.saveAttachment`): its saved name and its address
-    /// from the note. Nil (a note outside the vault): pictures are not taken.
-    var onAttach: ((_ picture: DroppedPicture) throws -> (name: String, link: String))?
+    /// Keeps a dropped or pasted picture in the vault (`VaultStore.saveAttachment`), under the name the user gave it
+    /// when dropped (nil: the name it comes with): its saved name and its address from the note. Nil (a note
+    /// outside the vault): pictures are not taken.
+    var onAttach: ((_ picture: DroppedPicture, _ named: String?) throws -> (name: String, link: String))?
+    /// The name a dropped picture is offered under, for the user to keep or change (`VaultStore.attachmentOffer`).
+    /// Nil, or a nil answer: the picture is kept under its own name without asking.
+    var onOfferName: ((DroppedPicture) -> String?)?
+    /// Asks for a dropped picture's name, the offered one filled in; answers the name, or nil to leave the picture
+    /// out. Nil: an alert asks (`askName`). Tests answer here.
+    var onAskName: ((_ offered: String, _ answer: @escaping (String?) -> Void) -> Void)?
 
     /// The Settings text size in points, the base before Dynamic Type scales it (`scaledTextSize`).
     var textSize: CGFloat = 16 {
@@ -189,6 +196,9 @@ final class MarkdownEditorController: NSObject {
             self?.textViewDidLayout()
         }
         view.onPictures = { [weak self] pictures in self?.insertPictures(pictures) }
+        // A drop of pictures is taken here, not by the text view's own drop (which turns pictures away): each
+        // one is named first (`dropPictures`).
+        view.textDropDelegate = self
         // Pictures are accepted by a drop and a paste, besides text.
         view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.image.identifier, UTType.plainText.identifier, UTType.text.identifier,
@@ -971,12 +981,12 @@ final class MarkdownEditorController: NSObject {
 
     /// Keeps the pictures in the vault (`onAttach`) and writes `![name](address)` for each at the caret, each on a
     /// line of its own, as one undo step. A picture that cannot be kept is skipped and said so.
-    func insertPictures(_ pictures: [DroppedPicture]) {
+    func insertPictures(_ pictures: [DroppedPicture], named: [String?] = []) {
         guard isEditable, let onAttach else { return }
         var lines: [String] = []
-        for picture in pictures {
+        for (index, picture) in pictures.enumerated() {
             do {
-                let saved = try onAttach(picture)
+                let saved = try onAttach(picture, index < named.count ? named[index] : nil)
                 let label = saved.name.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
                 lines.append("![\(label)](\(saved.link))")
             } catch {
@@ -992,6 +1002,72 @@ final class MarkdownEditorController: NSObject {
         let inserted = lead + lines.joined(separator: "\n") + tail
         let caret = selection.location + (inserted as NSString).length
         replace(selection, with: inserted, selection: NSRange(location: caret, length: 0))
+    }
+
+    /// Pictures dropped on the note at `range`: each one's name is asked in turn, the name it would get filled in
+    /// (`onOfferName`); a picture left out (Cancel) is not kept. The rest go in at `range` as one undo step.
+    func dropPictures(_ pictures: [DroppedPicture], at range: NSRange) {
+        guard isEditable, onAttach != nil, !pictures.isEmpty else { return }
+        var named: [String?] = []
+        var kept: [DroppedPicture] = []
+        func next(_ index: Int) {
+            guard index < pictures.count else {
+                guard !kept.isEmpty, isEditable else { return }
+                // The note may have changed while the names were asked: the place is kept within it.
+                let length = (textView.textStorage.string as NSString).length
+                let location = min(range.location, length)
+                textView.selectedRange = NSRange(location: location, length: min(range.length, length - location))
+                insertPictures(kept, named: named)
+                return
+            }
+            let picture = pictures[index]
+            guard let offered = onOfferName?(picture) else {
+                kept.append(picture)
+                named.append(nil)
+                return next(index + 1)
+            }
+            askName(offered) { answer in
+                if let answer {
+                    kept.append(picture)
+                    named.append(answer)
+                }
+                next(index + 1)
+            }
+        }
+        next(0)
+    }
+
+    /// Asks for a dropped picture's name in an alert over the note, `offered` filled in and selected: Add keeps
+    /// the name typed (blank keeps `offered`), Cancel leaves the picture out. With nothing to show the alert on,
+    /// the offered name is kept.
+    private func askName(_ offered: String, answer: @escaping (String?) -> Void) {
+        if let onAskName { return onAskName(offered, answer) }
+        guard var presenter = sequence(first: textView as UIResponder, next: { $0.next })
+            .first(where: { $0 is UIViewController }) as? UIViewController
+        else { return answer(offered) }
+        while let shown = presenter.presentedViewController, !shown.isBeingDismissed { presenter = shown }
+        let alert = UIAlertController(
+            title: "Name the picture",
+            message: nil,
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.text = offered
+            field.placeholder = "File name"
+            field.clearButtonMode = .whileEditing
+            field.autocapitalizationType = .sentences
+            field.returnKeyType = .done
+            // The whole name selected, so typing replaces it.
+            DispatchQueue.main.async { field.selectAll(nil) }
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in answer(nil) })
+        let add = UIAlertAction(title: "Add", style: .default) { [weak alert] _ in
+            let typed = alert?.textFields?.first?.text ?? ""
+            answer(typed.trimmingCharacters(in: .whitespaces).isEmpty ? offered : typed)
+        }
+        alert.addAction(add)
+        alert.preferredAction = add
+        presenter.present(alert, animated: true)
     }
 
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.
@@ -1223,6 +1299,30 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         false
+    }
+}
+
+extension MarkdownEditorController: UITextDropDelegate {
+    /// A drop that holds pictures is the controller's (`dropPictures`); any other drop is the text view's own.
+    func textDroppableView(_ textDroppableView: UIView & UITextDroppable,
+                           proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
+        guard isEditable, onAttach != nil,
+              drop.dropSession.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+        else { return drop.suggestedProposal }
+        let proposal = UITextDropProposal(operation: .copy)
+        proposal.dropAction = .insert
+        proposal.dropPerformer = .delegate
+        return proposal
+    }
+
+    func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop drop: UITextDropRequest) {
+        guard isEditable, onAttach != nil else { return }
+        let providers = drop.dropSession.items.map(\.itemProvider)
+            .filter { DroppedPicture.imageType(of: $0) != nil }
+        guard !providers.isEmpty else { return }
+        let at = textView.offset(from: textView.beginningOfDocument, to: drop.dropPosition)
+        let range = NSRange(location: max(0, at), length: 0)
+        DroppedPicture.load(providers) { [weak self] pictures in self?.dropPictures(pictures, at: range) }
     }
 }
 
