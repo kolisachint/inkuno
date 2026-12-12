@@ -81,9 +81,11 @@ impl Editor {
         self.restyle(next, cx);
     }
 
-    /// Checks or unchecks the `[ ]` box that starts at byte `at`.
+    /// Checks or unchecks the `[ ]` box that starts at byte `at`. An open repeating task (`every
+    /// Friday`) moves its due date to the next day instead, and stays open.
     pub(super) fn flip_box(&mut self, at: usize, cx: &mut Context<Self>) {
-        let (range, text) = edits::flip_box(&self.content, at);
+        let today = crate::platform::clock::today();
+        let (range, text) = edits::flip_box_on(&self.content, at, today);
         if self.touches_pending(&range, &text) {
             return self.refuse_pending(cx);
         }

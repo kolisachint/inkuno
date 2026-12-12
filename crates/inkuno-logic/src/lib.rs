@@ -27,6 +27,7 @@ pub mod pending;
 pub mod prefs;
 pub mod rank;
 pub mod recall;
+pub mod recur;
 pub mod review;
 pub mod revision;
 pub mod routes;
