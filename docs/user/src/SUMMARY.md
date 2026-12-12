@@ -34,6 +34,7 @@
 # Reference
 
 - [Agents (command line)](agents.md)
+- [A guide for agents in your vault](vault-agents.md)
 - [Keyboard shortcuts](shortcuts.md)
 - [Compatibility](compatibility.md)
 - [Troubleshooting](troubleshooting.md)
