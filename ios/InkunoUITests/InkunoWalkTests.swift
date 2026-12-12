@@ -252,8 +252,9 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.staticTexts["RECENT"], "home Recent section")
         shot("30b-home-scrolled")
 
-        // 31 Tasks: the checklist button opens the default filter, "today | overdue".
-        app.buttons["home.tasks"].tap()
+        // 31 Tasks: the checklist button opens the default filter, "today | overdue". The list may still be
+        // settling from the scroll, which can drop the tap.
+        tap(app.buttons["home.tasks"], until: app.navigationBars["Tasks"])
         expect(app.navigationBars["Tasks"], "tasks title")
         let filter = expect(app.textFields["tasks.filter"], "tasks filter field")
         expect(labelContaining(app, "Renew the passport"), "tasks lists the overdue passport task")
@@ -388,7 +389,8 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.staticTexts["TODAY AND OVERDUE"], "home due section in Dark")
         shot("30-home")
 
-        app.buttons["home.tasks"].tap()
+        // Home has just come back from two pops: a tap while the last one still animates can be dropped.
+        tap(app.buttons["home.tasks"], until: app.navigationBars["Tasks"])
         expect(app.navigationBars["Tasks"], "tasks title in Dark")
         shot("31-tasks")
         goBack(app)
@@ -536,6 +538,15 @@ final class InkunoWalkTests: XCTestCase {
         }
         XCTAssertTrue(onScreen(), "row never on screen: \(text)")
         return row
+    }
+
+    /// Taps `button`, and once more when `shown` does not come: a tap made while a navigation pop still animates
+    /// is dropped by the system.
+    private func tap(_ button: XCUIElement, until shown: XCUIElement) {
+        button.tap()
+        if !shown.waitForExistence(timeout: 4) {
+            button.tap()
+        }
     }
 
     /// The leading back button of the navigation bar.
