@@ -11,8 +11,8 @@ final class EditorTextView: UITextView {
     var onTraitChange: (() -> Void)?
     /// Called after the text view lays out: the controller repositions its figure views.
     var onLayout: (() -> Void)?
-    /// Called with the pictures dropped on the note or pasted (when the clipboard holds a picture and no text), on
-    /// the main thread once their bytes are read. Nil: pictures are not taken.
+    /// Called with the pictures pasted on the note (when the clipboard holds a picture and no text), on the main
+    /// thread once their bytes are read. Nil: pictures are not taken.
     var onPictures: (([DroppedPicture]) -> Void)?
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -31,8 +31,8 @@ final class EditorTextView: UITextView {
         super.paste(sender)
     }
 
-    /// A drop (or a paste through the paste configuration) of pictures: they go to the controller; anything else
-    /// is UIKit's.
+    /// A paste through the paste configuration of pictures: they go to the controller; anything else is UIKit's.
+    /// (A drop of pictures is the controller's text drop delegate, which asks for their names.)
     override func paste(itemProviders: [NSItemProvider]) {
         let pictures = itemProviders.filter { DroppedPicture.imageType(of: $0) != nil }
         if isEditable, let onPictures, !pictures.isEmpty {

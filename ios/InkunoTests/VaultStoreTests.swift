@@ -74,6 +74,18 @@ final class VaultStoreTests: XCTestCase {
         XCTAssertTrue(pasted.name.hasPrefix("Career - 19"), pasted.name)
     }
 
+    func testADroppedPictureTakesTheNameTheUserGives() throws {
+        let note = try touch("Notes/Career.md", "# Career")
+        XCTAssertEqual(store.attachmentOffer(name: "screen 1.png", ext: "png", forNote: note), "Career - screen 1")
+        let named = try store.saveAttachment(Data([7]), name: "screen 1.png", ext: "png", forNote: note,
+                                             rename: "Org chart")
+        XCTAssertEqual(named.name, "Org chart.png")
+        XCTAssertEqual(named.link, "../Attachments/Notes/Org%20chart.png")
+        // A blank name keeps the one offered.
+        let kept = try store.saveAttachment(Data([8]), name: "screen 2.png", ext: "png", forNote: note, rename: "  ")
+        XCTAssertEqual(kept.name, "Career - screen 2.png")
+    }
+
     // MARK: Listing
 
     func testListsFoldersBeforeNotesAndSkipsHiddenAndOtherFiles() throws {

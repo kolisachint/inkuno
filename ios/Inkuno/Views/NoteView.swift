@@ -465,8 +465,11 @@ struct NoteView: View {
         editor.onOpenComment = { openedComment = $0 }
         editor.onFigureEditing = { figureEditing = $0 }
         editor.onFlash = { flash($0) }
-        editor.onAttach = { picture in
-            try vault.saveAttachment(picture.data, name: picture.name, ext: picture.ext, forNote: file)
+        editor.onAttach = { picture, named in
+            try vault.saveAttachment(picture.data, name: picture.name, ext: picture.ext, forNote: file, rename: named)
+        }
+        editor.onOfferName = { picture in
+            vault.attachmentOffer(name: picture.name, ext: picture.ext, forNote: file)
         }
         editor.onViewFigure = { placed, image in
             viewerItem = ViewerItem(placed: placed, image: image)

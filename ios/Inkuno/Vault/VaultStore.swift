@@ -516,19 +516,39 @@ final class VaultStore {
         indexNote(at: url, text: text)
     }
 
-    /// Keeps a picture dropped or pasted on the note at `note`: in the vault's `Attachments/` folder, under the
-    /// note's folders and named after it, then the file (`name`, or the date and time when it is nil or says
-    /// nothing; core `attachmentPath`). A name already taken by other bytes gets " 2", " 3"… before the extension;
-    /// the same bytes are reused. Returns the saved file's name and its address from the note.
-    func saveAttachment(_ data: Data, name: String?, ext: String, forNote note: URL, now: Date = .now) throws -> (name: String, link: String) {
-        guard let root = vaultURL else { throw VaultError.noVault }
-        guard let notePath = relativePath(of: note) else { throw VaultError.outsideVault }
+    /// The vault-relative path a picture dropped or pasted on the note at `notePath` is first offered: in
+    /// `Attachments/`, under the note's folders and named after it, then the file (`name`, or the date and time when
+    /// it is nil or says nothing; core `attachmentPath`).
+    private func attachmentPlace(name: String?, ext: String, notePath: String, now: Date) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: now)
-        let wanted = InkunoCore.attachmentPath(
+        return InkunoCore.attachmentPath(
             notePath: notePath, fileName: name, ext: ext,
             year: Int32(parts.year ?? 1970), month: UInt32(parts.month ?? 1), day: UInt32(parts.day ?? 1),
             hour: UInt32(parts.hour ?? 0), minute: UInt32(parts.minute ?? 0), second: UInt32(parts.second ?? 0)
         )
+    }
+
+    /// The name a picture dropped on the note at `note` is offered under, without its extension, for the user to
+    /// keep or change (`saveAttachment`'s `rename`). Nil for a note outside the vault.
+    func attachmentOffer(name: String?, ext: String, forNote note: URL, now: Date = .now) -> String? {
+        guard vaultURL != nil, let notePath = relativePath(of: note) else { return nil }
+        return InkunoCore.attachmentLabel(path: attachmentPlace(name: name, ext: ext, notePath: notePath, now: now))
+    }
+
+    /// Keeps a picture dropped or pasted on the note at `note`: in the vault's `Attachments/` folder, under the
+    /// note's folders and named after it, then the file (`name`, or the date and time when it is nil or says
+    /// nothing; core `attachmentPath`). `rename`, the name the user typed for it, replaces that file name, the
+    /// extension kept (core `attachmentRenamed`; blank keeps it). A name already taken by other bytes gets " 2",
+    /// " 3"… before the extension; the same bytes are reused. Returns the saved file's name and its address from
+    /// the note.
+    func saveAttachment(_ data: Data, name: String?, ext: String, forNote note: URL, rename: String? = nil,
+                        now: Date = .now) throws -> (name: String, link: String) {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        guard let notePath = relativePath(of: note) else { throw VaultError.outsideVault }
+        var wanted = attachmentPlace(name: name, ext: ext, notePath: notePath, now: now)
+        if let rename {
+            wanted = InkunoCore.attachmentRenamed(path: wanted, typed: rename)
+        }
         let first = root.appendingPathComponent(wanted)
         let folder = first.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
