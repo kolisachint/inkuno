@@ -486,7 +486,7 @@ final class InkunoWalkTests: XCTestCase {
     }
 
     /// Scrolls the list (the note tree or Settings) until the row, or section header, with this label is on
-    /// screen and hittable, and returns it. New rows push the later ones below the fold, and the lazily built
+    /// screen, hittable and clear of the bars, and returns it. New rows push the later ones below the fold, and the lazily built
     /// list has not made them yet, so a plain query finds no match: swipe up first (down the list), then, if
     /// the row is still not there, swipe back toward the top in case it was scrolled past.
     @discardableResult
@@ -496,14 +496,27 @@ final class InkunoWalkTests: XCTestCase {
         let title = app.staticTexts[text].firstMatch
         let button = app.buttons[text].firstMatch
         var row = title
+        // A row can be hittable while its centre sits under the status bar and the navigation bar, or behind the
+        // dock: a tap there lands on the bar (the status bar scrolls the list back to the top) and opens nothing.
+        // Such a row is dragged to the middle of the screen first.
+        func clear(_ element: XCUIElement) -> Bool {
+            let bar = app.navigationBars.firstMatch
+            let top = max(app.frame.minY + 120, bar.exists ? bar.frame.maxY + 8 : 0)
+            let mid = element.frame.midY
+            return mid > top && mid < app.frame.maxY - 120
+        }
+        func toMiddle(_ element: XCUIElement) {
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let shift = app.frame.midY - element.frame.midY
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: shift)))
+        }
         func onScreen() -> Bool {
-            if title.exists && title.isHittable {
-                row = title
-                return true
-            }
-            if button.exists && button.isHittable {
-                row = button
-                return true
+            for candidate in [title, button] where candidate.exists && candidate.isHittable {
+                if !clear(candidate) { toMiddle(candidate) }
+                if candidate.exists && candidate.isHittable && clear(candidate) {
+                    row = candidate
+                    return true
+                }
             }
             return false
         }
