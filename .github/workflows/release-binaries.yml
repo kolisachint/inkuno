@@ -24,7 +24,9 @@ defaults:
     shell: bash
 jobs:
   macos:
-    runs-on: macos-latest
+    # macos-26, as in CI: its Xcode (26 or later) compiles the Icon Composer app icon that
+    # follows the dark look on macOS 26 (scripts/bundle-macos.sh).
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -83,6 +85,8 @@ jobs:
           if-no-files-found: error
       - run: cargo test --locked
       - name: Package
+        env:
+          INKUNO_REQUIRE_ASSETS_CAR: "1"
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/inkuno/Cargo.toml | head -1)
           scripts/bundle-macos.sh inkuno-universal "$ver" dist/inkuno-macos.dmg
@@ -91,6 +95,8 @@ jobs:
           hdiutil attach dist/inkuno-macos.dmg -mountpoint /Volumes/Inkuno -nobrowse -quiet
           codesign --verify --strict /Volumes/Inkuno/Inkuno.app
           lipo -archs /Volumes/Inkuno/Inkuno.app/Contents/MacOS/inkuno
+          test -s /Volumes/Inkuno/Inkuno.app/Contents/Resources/Inkuno.icns
+          test -s /Volumes/Inkuno/Inkuno.app/Contents/Resources/Assets.car
           hdiutil detach /Volumes/Inkuno -quiet
       - uses: actions/upload-artifact@v4
         with:
