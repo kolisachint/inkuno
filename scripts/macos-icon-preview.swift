@@ -32,29 +32,37 @@ func meanBrightness(_ rep: NSBitmapImageRep) -> Double {
     }
     return count == 0 ? 0 : total / Double(count)
 }
-for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
-    guard let appearance = NSAppearance(named: look) else { continue }
-    NSApplication.shared.appearance = appearance
-    var png: Data?
-    appearance.performAsCurrentDrawingAppearance {
-        let icon = NSWorkspace.shared.icon(forFile: appPath)
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        else { return }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
-        NSGraphicsContext.restoreGraphicsState()
-        png = rep.representation(using: .png, properties: [:])
-        print("\(name): mean brightness \(String(format: "%.3f", meanBrightness(rep)))")
+// Two ways in: the icon Finder and the Dock get (Launch Services), and the image the app's own
+// asset catalog gives (Assets.car, macOS 26). The second resolves its look when it is drawn.
+var sources: [(String, () -> NSImage?)] = [("finder", { NSWorkspace.shared.icon(forFile: appPath) })]
+if let bundle = Bundle(path: appPath) {
+    sources.append(("catalog", { bundle.image(forResource: "Inkuno") }))
+}
+for (source, load) in sources {
+    for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+        guard let appearance = NSAppearance(named: look) else { continue }
+        NSApplication.shared.appearance = appearance
+        var png: Data?
+        appearance.performAsCurrentDrawingAppearance {
+            guard let icon = load() else {
+                print("\(source) \(name): no image")
+                return
+            }
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+            NSGraphicsContext.restoreGraphicsState()
+            png = rep.representation(using: .png, properties: [:])
+            print("\(source) \(name): mean brightness \(String(format: "%.3f", meanBrightness(rep)))")
+        }
+        guard let data = png else { continue }
+        let file = outDir.appendingPathComponent("icon-\(source)-\(name).png")
+        try data.write(to: file)
+        print("wrote \(file.path)")
     }
-    guard let data = png else {
-        FileHandle.standardError.write("could not draw the \(name) icon\n".data(using: .utf8)!)
-        exit(1)
-    }
-    let file = outDir.appendingPathComponent("icon-\(name).png")
-    try data.write(to: file)
-    print("wrote \(file.path)")
 }
