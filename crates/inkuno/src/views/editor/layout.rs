@@ -499,7 +499,11 @@ impl Row {
                 tags: md::tags(text, table),
                 highlights: md::highlights(text, table),
                 comments: md::comments(text),
-                flags: md::flags(text, 0),
+                flags: {
+                    let mut flags = md::flags(text, 0);
+                    md::task_flags(text, &mut flags);
+                    flags
+                },
             }
         })
     }
@@ -899,6 +903,40 @@ pub struct RunStyle {
 
 /// The styles of the line `text`, `flags` (one flag word per byte), in one piece
 /// as long as nothing changes; `marked`: the byte is in the text being composed.
+/// The colours of a run of a task chip (`md::DUE`, `md::P1` to `md::P3`, `md::REPEAT`): its text and
+/// the wash of its pill, as the prototype draws them (`docs/design/prototypes/v4.2-desktop.html`): p1
+/// red, p2 amber, p3 blue; a due date grey, the accent when it is today, red when it is past. `run` is
+/// the text of the run, where the due date is read. `None` for a run that is no chip.
+pub fn task_chip(t: &Theme, f: u32, run: &str) -> Option<(Hsla, Hsla)> {
+    let tone = |c: Hsla, wash: f32| Some((c, c.opacity(wash)));
+    if f & md::P1 != 0 {
+        return tone(t.caution, 0.11);
+    }
+    if f & md::P2 != 0 {
+        return tone(t.alert("[!warning]").unwrap_or(t.accent), 0.12);
+    }
+    if f & md::P3 != 0 {
+        return tone(t.alert("[!note]").unwrap_or(t.accent), 0.12);
+    }
+    let plain = Some((t.soft, t.chip.unwrap_or(t.hover)));
+    if f & md::REPEAT != 0 {
+        return plain;
+    }
+    if f & md::DUE == 0 {
+        return None;
+    }
+    let day = (0..run.len().saturating_sub(9)).find_map(|at| {
+        run.get(at..at + 10)
+            .and_then(crate::logic::tasks::parse_iso)
+    });
+    let today = crate::platform::clock::today();
+    match day {
+        Some(day) if day < today => tone(t.caution, 0.11),
+        Some(day) if day == today => tone(t.accent, 0.12),
+        _ => plain,
+    }
+}
+
 pub fn text_runs(
     t: &Theme,
     text: &str,
@@ -934,6 +972,8 @@ pub fn text_runs(
             t.syntax[syntax::FUNCTION]
         } else if f & md::KEYWORD != 0 {
             t.syntax[syntax::KEYWORD]
+        } else if let Some((ink, _)) = text.get(i..j).and_then(|run| task_chip(t, f, run)) {
+            ink
         } else if f & md::MARK != 0
             && let Some(tint) = style.tint
         {
@@ -2516,6 +2556,8 @@ impl Editor {
                             md::inline(line, marker, &mut flags);
                             // Footnotes: references without a definition stay literal.
                             md::footnote_flags(line, &mut flags, &defined);
+                            // A task's due date, priority and repeat: coloured pills (`task_chip`).
+                            md::task_flags(line, &mut flags);
                             // Formulas of the line: their source stays readable, like code, on the caret's line.
                             for (range, source, display) in md::maths(line) {
                                 if range.start >= marker && flags[range.start] & md::CODE == 0 {

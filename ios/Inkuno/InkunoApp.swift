@@ -18,7 +18,10 @@ struct InkunoApp: App {
             RootView()
                 .environment(vault)
                 .preferredColorScheme(theme.colorScheme)
-                .tint(InkColor.tint)
+                // The accent, which reads on the page in Light and Dark: the bar buttons (Settings, Tasks, Back), the
+                // switches and the editor's caret and selection take it. `InkColor.tint` is the accent's pale wash,
+                // made for a filled row, and drew those buttons and the selection almost the colour of the page.
+                .tint(InkColor.accent)
                 // Blank scratch notes left by a crash go, as the desktop does at start (`clean_blank`).
                 // Keyed on the vault, so a vault chosen later is cleaned too.
                 .task(id: vault.vaultURL) { ScratchStore.cleanBlank(in: ScratchStore.folder(forVault: vault.vaultURL)) }

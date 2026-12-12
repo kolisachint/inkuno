@@ -158,6 +158,10 @@ final class MarkdownEditorController: NSObject {
         view.delegate = self
         view.accessibilityIdentifier = "editor.text"
         view.backgroundColor = UIColor(InkColor.sheet)
+        // The caret, the selection handles and the selection wash all come from the tint: the accent, which reads
+        // in both appearances. Inherited from the app, the tint was the pale accent wash, and a selection barely
+        // showed on the page.
+        view.tintColor = UIColor(InkColor.accent)
         // The right inset holds each comment's dot, so a full-width line wraps before the dot.
         view.textContainerInset = UIEdgeInsets(top: 12, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
         view.textContainer.lineFragmentPadding = 0
@@ -1092,7 +1096,12 @@ final class MarkdownEditorController: NSObject {
         guard let box = InkunoCore.taskBox(line: lineText(index)) else { return }
         let glyph = line.startUTF16 + Int(box.glyphUtf16)
         guard offset == glyph || offset == glyph + 1 else { return }
-        if let edit = InkunoCore.toggleTask(text: textView.textStorage.string, lineStartUtf16: UInt64(line.startUTF16)) {
+        // A repeating task (`every Friday`) moves its due date to the next day and stays open; another flips its box.
+        if let edit = InkunoCore.completeTask(
+            text: textView.textStorage.string,
+            lineStartUtf16: UInt64(line.startUTF16),
+            todayIso: DayISO.of(.now)
+        ) {
             applyEdit(edit, keepSelection: true)
         }
     }

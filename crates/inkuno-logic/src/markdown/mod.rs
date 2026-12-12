@@ -83,6 +83,15 @@ pub const NUMBER: u32 = 1024;
 pub const COMMENT: u32 = 16384;
 pub const TYPE: u32 = 32768;
 pub const FUNCTION: u32 = 65536;
+/// The chips of a task line (`tasks::chips`), which the editors draw as pills: its due date, its
+/// priority `p1` to `p3` and its repeat phrase. Set by `task_flags`, not by `flags`.
+pub const DUE: u32 = 1 << 17;
+pub const P1: u32 = 1 << 18;
+pub const P2: u32 = 1 << 19;
+pub const P3: u32 = 1 << 20;
+pub const REPEAT: u32 = 1 << 21;
+/// Every bit `task_flags` sets.
+pub const TASK_CHIPS: u32 = DUE | P1 | P2 | P3 | REPEAT;
 
 pub const INDENT: &str = "    ";
 
@@ -1379,6 +1388,28 @@ pub fn delimiters(flag: u32) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// Adds the chip bits of a task line (`DUE`, `P1` to `P3`, `REPEAT`) to its `flags`, one word per
+/// byte of `line`. Code spans are left alone; a line that is not a task is left as it is. Tags
+/// keep their own bit (`TAG`).
+pub fn task_flags(line: &str, flags: &mut [u32]) {
+    for chip in crate::tasks::chips(line) {
+        let bit = match chip.kind {
+            crate::tasks::ChipKind::Due => DUE,
+            crate::tasks::ChipKind::Priority(1) => P1,
+            crate::tasks::ChipKind::Priority(2) => P2,
+            crate::tasks::ChipKind::Priority(_) => P3,
+            crate::tasks::ChipKind::Repeat => REPEAT,
+            crate::tasks::ChipKind::Tag => continue,
+        };
+        let end = chip.end.min(flags.len());
+        for f in flags[chip.start.min(end)..end].iter_mut() {
+            if *f & CODE == 0 {
+                *f |= bit;
+            }
+        }
+    }
+}
+
 /// The inline styles of `line` (see `inline`), one word per byte.
 pub fn flags(line: &str, from: usize) -> Vec<u32> {
     let mut flags = vec![0u32; line.len()];
@@ -1974,6 +2005,24 @@ mod tests {
     use super::{
         all_comments, apply_edits, comment_on, comments, migrate_comments, migration_edits,
     };
+
+    #[test]
+    fn task_chips_have_their_own_bits() {
+        let line = "- [ ] Walk every day due:2026-12-11 p1 `p2` #home";
+        let mut f = flags(line, 6);
+        task_flags(line, &mut f);
+        let bit_at = |needle: &str| f[line.find(needle).unwrap()] & TASK_CHIPS;
+        assert_eq!(bit_at("every"), REPEAT);
+        assert_eq!(bit_at("due:"), DUE);
+        assert_eq!(bit_at("p1"), P1);
+        // Code and tags are not chips of this kind; plain text has none.
+        assert_eq!(bit_at("p2"), 0);
+        assert_eq!(bit_at("#home"), 0);
+        assert_eq!(bit_at("Walk"), 0);
+        let mut plain = flags("Walk every day p1", 0);
+        task_flags("Walk every day p1", &mut plain);
+        assert!(plain.iter().all(|b| b & TASK_CHIPS == 0));
+    }
 
     #[test]
     fn migration_keeps_the_text_of_code_and_html_comments() {

@@ -19,7 +19,7 @@ pub struct TaskItem {
     pub priority: u8,
     pub tags: Vec<String>,
     /// How often the task comes back, as its chip says it (`Every Friday`), when it repeats.
-    pub repeat: Option<String>,
+    pub repeats: Option<String>,
 }
 
 /// A chip of a task line, in UTF-16 units (what UITextView counts). `kind` is `due`, `p1`, `p2`,
@@ -76,7 +76,7 @@ fn item(task: logic::Task) -> TaskItem {
         due: task.due.map(lang::date_name),
         priority: task.priority,
         tags: task.tags,
-        repeat: task.repeat.map(|r| r.label()),
+        repeats: task.repeat.map(|r| r.label()),
     }
 }
 
@@ -102,6 +102,31 @@ pub fn task_chips(line: String) -> Vec<TaskChip> {
             },
         })
         .collect()
+}
+
+/// `task_chips` read on `today_iso` (`2026-11-23`), for the editor's pills: a due date's kind is
+/// `due-today` when it is today and `due-late` when it is past, else `due`; the other kinds are
+/// those of `task_chips`.
+#[uniffi::export]
+pub fn task_chips_on(line: String, today_iso: String) -> Vec<TaskChip> {
+    let today = logic::parse_iso(&today_iso);
+    let mut chips = task_chips(line.clone());
+    for (chip, logic_chip) in chips.iter_mut().zip(logic::chips(&line)) {
+        if chip.kind != "due" {
+            continue;
+        }
+        let text = &line[logic_chip.start..logic_chip.end];
+        let day = (0..text.len().saturating_sub(9))
+            .find_map(|at| text.get(at..at + 10).and_then(logic::parse_iso));
+        if let (Some(day), Some(today)) = (day, today) {
+            if day < today {
+                chip.kind = "due-late".into();
+            } else if day == today {
+                chip.kind = "due-today".into();
+            }
+        }
+    }
+    chips
 }
 
 /// The note with the box of its task on `line` flipped, or `None` when that line is not a task.
@@ -259,6 +284,19 @@ mod tests {
     }
 
     #[test]
+    fn chips_on_a_day_tell_today_and_late_apart() {
+        let kinds = |line: &str| -> Vec<String> {
+            task_chips_on(line.into(), "2026-12-12".into())
+                .into_iter()
+                .map(|c| c.kind)
+                .collect()
+        };
+        assert_eq!(kinds("- [ ] a due:2026-12-11 p1"), ["due-late", "p1"]);
+        assert_eq!(kinds("- [ ] a due: 2026-12-12"), ["due-today"]);
+        assert_eq!(kinds("- [ ] a every day due:2026-12-13"), ["repeat", "due"]);
+    }
+
+    #[test]
     fn chips_of_a_plain_line_are_empty() {
         assert!(task_chips("plain #tag".into()).is_empty());
     }
@@ -294,7 +332,7 @@ mod tests {
     fn a_repeating_task_rolls_on_and_shows_without_a_date() {
         let text = "- [ ] Walk — repeats every Friday, due:2026-12-11 p1".to_string();
         let tasks = tasks_in_note(text.clone());
-        assert_eq!(tasks[0].repeat.as_deref(), Some("Every Fri"));
+        assert_eq!(tasks[0].repeats.as_deref(), Some("Every Fri"));
         assert_eq!(tasks[0].title, "Walk");
         assert_eq!(
             complete_task_line(text.clone(), 0, "2026-12-11".into()).as_deref(),
