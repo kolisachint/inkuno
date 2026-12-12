@@ -21,21 +21,21 @@ struct HomeView: View {
     @State private var error: String?
 
     /// The daily note as Home shows it: its file, its tasks and the first line of its text.
-    private struct DailyNote {
+    private struct DailyNote: Sendable {
         let url: URL
         let modified: Date?
         let tasks: [TaskItem]
         let excerpt: String
     }
 
-    private struct FolderRow: Identifiable {
+    private struct FolderRow: Identifiable, Sendable {
         let url: URL
         let name: String
         let count: Int
         var id: String { url.path }
     }
 
-    private struct RecentNote: Identifiable {
+    private struct RecentNote: Identifiable, Sendable {
         let url: URL
         let name: String
         let folder: String
@@ -74,7 +74,8 @@ struct HomeView: View {
         .navigationTitle("Today")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
-            try? vault.rebuildIndex()
+            // A pull reads again the notes another device changed, in the background, then opens search.
+            _ = try? await vault.loadIndex(refresh: true)
             await reload()
             openPalette()
         }
@@ -126,7 +127,7 @@ struct HomeView: View {
 
     /// The name of a note's folder from its vault-relative path: "Projects/Inkuno" for `Projects/Inkuno/a.md`,
     /// "Notes" for a note at the top of the vault.
-    static func folderName(ofPath path: String) -> String {
+    nonisolated static func folderName(ofPath path: String) -> String {
         guard let slash = path.lastIndex(of: "/") else { return "Notes" }
         return String(path[..<slash])
     }
@@ -459,53 +460,84 @@ struct HomeView: View {
         }
     }
 
-    /// Reads the notes off the main thread (`TaskBook` keeps each note's text until it changes) and fills every
-    /// list of Home from them.
+    /// Reads the vault off the main thread and fills every list of Home from it: one walk of the folders, the notes
+    /// whose date moved (`TaskBook` keeps the others), the task filter and the index for recall, all in the
+    /// background. Only the assignments run on the main thread, so a back swipe or a tap is never held up.
     private func reload() async {
-        let snapshots = await TaskBook.shared.snapshots(in: vault)
+        guard let walk = try? await vault.walkInBackground() else { return }
+        let snapshots = await TaskBook.shared.snapshots(in: vault, walk: walk)
         let todayISO = DayISO.of(.now)
         let dailyName = VaultStore.dailyNoteFileName(for: .now)
+        let root = vault.vaultURL
+        let query = TasksView.defaultQuery
+        let lists = await Task.detached(priority: .userInitiated) {
+            Self.lists(
+                snapshots: snapshots, folders: walk.folders, root: root, dailyName: dailyName, today: todayISO, query: query
+            )
+        }.value
         today = todayISO
+        daily = lists.daily
+        dueTasks = lists.due
+        recentNotes = lists.recent
+        noteCount = snapshots.count
+        folders = lists.folders
+        recall = (try? await vault.loadIndex().recall(
+            today: CoreDates.ymd(.now), nowUnix: Int64(Date.now.timeIntervalSince1970)
+        )) ?? []
+    }
 
-        if let note = snapshots.first(where: { $0.path == dailyName }) {
-            daily = DailyNote(
+    /// What Home lists, worked out from the notes read: off the main thread.
+    private struct Lists: Sendable {
+        var daily: DailyNote?
+        var due: [FoundTask]
+        var recent: [RecentNote]
+        var folders: [FolderRow]
+    }
+
+    nonisolated private static func lists(
+        snapshots: [NoteSnapshot], folders: [VaultEntry], root: URL?, dailyName: String, today: String, query: String
+    ) -> Lists {
+        let daily = snapshots.first(where: { $0.path == dailyName }).map { note in
+            DailyNote(
                 url: note.url,
                 modified: note.modified,
                 tasks: tasksInNote(text: note.text),
                 excerpt: NoteExcerpt.of(note.text)
             )
-        } else {
-            daily = nil
         }
-
-        let due = TaskBook.filter(TasksView.defaultQuery, over: snapshots, today: todayISO)
-        dueTasks = due.error == nil ? (due.groups.first?.tasks ?? []) : []
-
-        let byRecent = snapshots
+        let filtered = TaskBook.filter(query, over: snapshots, today: today)
+        let due = filtered.error == nil ? (filtered.groups.first?.tasks ?? []) : []
+        let recent = snapshots
             .filter { $0.path != dailyName }
             .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-        recentNotes = Array(byRecent.prefix(5)).map { note in
-            RecentNote(
-                url: note.url,
-                name: note.url.deletingPathExtension().lastPathComponent,
-                folder: Self.folderName(ofPath: note.path),
-                modified: note.modified,
-                excerpt: NoteExcerpt.of(note.text)
-            )
+            .prefix(5)
+            .map { note in
+                RecentNote(
+                    url: note.url,
+                    name: note.url.deletingPathExtension().lastPathComponent,
+                    folder: folderName(ofPath: note.path),
+                    modified: note.modified,
+                    excerpt: NoteExcerpt.of(note.text)
+                )
+            }
+        // Each folder's count: the notes under it, counted from their paths in one pass.
+        var counts: [String: Int] = [:]
+        for note in snapshots {
+            var parts = note.path.split(separator: "/").dropLast()
+            while !parts.isEmpty {
+                counts[parts.joined(separator: "/"), default: 0] += 1
+                parts = parts.dropLast()
+            }
         }
-
-        noteCount = snapshots.count
-        let paths = snapshots.map { $0.path }
-        let allFolders = (try? vault.folderEntries()) ?? []
-        var rows: [FolderRow] = []
-        for entry in allFolders {
-            guard let relative = vault.relativePath(of: entry.url) else { continue }
-            let prefix = relative + "/"
-            rows.append(FolderRow(url: entry.url, name: relative, count: paths.filter { $0.hasPrefix(prefix) }.count))
+        let rootPath = root.map(VaultStore.canonicalPath)
+        let rows = folders.compactMap { entry -> FolderRow? in
+            guard let rootPath else { return nil }
+            let path = VaultStore.canonicalPath(entry.url)
+            guard path.hasPrefix(rootPath + "/") else { return nil }
+            let relative = String(path.dropFirst(rootPath.count + 1))
+            return FolderRow(url: entry.url, name: relative, count: counts[relative] ?? 0)
         }
-        folders = rows.sorted { $0.name < $1.name }
-
-        recall = (try? vault.recalledNotes()) ?? []
+        return Lists(daily: daily, due: due, recent: Array(recent), folders: rows.sorted { $0.name < $1.name })
     }
 
     private func perform(_ work: () throws -> Void) {

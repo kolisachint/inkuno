@@ -18,14 +18,11 @@ struct TasksView: View {
     private var today: String { DayISO.of(.now) }
     private var presets: [FilterPreset] { filterPresets() }
 
-    /// The lists of the current query over the notes read so far. Filtering is in memory and quick.
-    private var result: FilterResult {
-        TaskBook.filter(query, over: snapshots, today: today)
-    }
+    /// The lists of the current query over the notes read so far. They are worked out off the main thread when the
+    /// notes are read or the query changes, never while SwiftUI draws, so typing and scrolling stay smooth.
+    @State private var current = FilterResult(error: nil, groups: [])
 
     var body: some View {
-        // One filter per body: the hint and the lists read the same result, which the FFI filters once.
-        let current = result
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 filterField
@@ -51,6 +48,8 @@ struct TasksView: View {
         }
         .refreshable { await reload() }
         .task { await reload() }
+        // A new query refilters the notes already read; typing on cancels the older run.
+        .task(id: query) { await refilter() }
         .inkNotice($notice)
         .sheet(isPresented: $showHelp) {
             FilterHelpSheet()
@@ -206,6 +205,18 @@ struct TasksView: View {
 
     private func reload() async {
         snapshots = await TaskBook.shared.snapshots(in: vault)
+        await refilter()
+    }
+
+    /// Filters the notes read for the query in the background, and keeps the result only if the query and the notes
+    /// are still the ones it was worked out for.
+    private func refilter() async {
+        let (query, snapshots, today) = (query, snapshots, today)
+        let result = await Task.detached(priority: .userInitiated) {
+            TaskBook.filter(query, over: snapshots, today: today)
+        }.value
+        guard !Task.isCancelled, query == self.query, snapshots.count == self.snapshots.count else { return }
+        current = result
     }
 
     private func open(_ found: FoundTask) {

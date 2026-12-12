@@ -2,7 +2,7 @@ import Foundation
 import InkunoCore
 
 /// A note of the vault as the task lists and Home read it: its vault-relative path, its modification date and its text.
-struct NoteSnapshot {
+struct NoteSnapshot: Sendable {
     let path: String
     let url: URL
     let modified: Date?
@@ -34,32 +34,49 @@ final class TaskBook {
     /// The text of each note by vault-relative path.
     private var cache: [String: Cached] = [:]
 
-    /// Every readable note of the vault, sorted by path. A note still in iCloud is left out.
-    func snapshots(in vault: VaultStore) async -> [NoteSnapshot] {
+    /// Every readable note of the vault, sorted by path. A note still in iCloud is left out. The folders are walked
+    /// off the main thread (or `walk` is used, when the caller already has one), and the notes whose date moved are
+    /// read in the background, several at once; the others come from the cache.
+    func snapshots(in vault: VaultStore, walk: VaultStore.VaultWalk? = nil) async -> [NoteSnapshot] {
         if vault.vaultURL != root {
             root = vault.vaultURL
             cache = [:]
         }
-        let entries = (try? vault.allNotes()) ?? []
-        var result: [NoteSnapshot] = []
-        var seen = Set<String>()
+        let entries: [VaultEntry]
+        if let walk {
+            entries = walk.notes
+        } else {
+            entries = (try? await vault.walkInBackground().notes) ?? []
+        }
+        var notes: [(path: String, entry: VaultEntry)] = []
+        var misses: [(path: String, entry: VaultEntry)] = []
         for entry in entries where !entry.notDownloaded {
             guard let path = vault.relativePath(of: entry.url) else { continue }
-            seen.insert(path)
-            if let hit = cache[path], hit.modified == entry.modified {
-                result.append(NoteSnapshot(path: path, url: entry.url, modified: entry.modified, text: hit.text))
-            } else if let text = try? await vault.readNoteInBackground(at: entry.url) {
-                cache[path] = Cached(modified: entry.modified, text: text)
-                result.append(NoteSnapshot(path: path, url: entry.url, modified: entry.modified, text: text))
+            notes.append((path, entry))
+            if cache[path]?.modified != entry.modified || cache[path] == nil {
+                misses.append((path, entry))
             }
         }
+        if !misses.isEmpty {
+            let urls = misses.map(\.entry.url)
+            let texts = await Task.detached(priority: .userInitiated) { VaultStore.readNotes(urls) }.value
+            for (i, miss) in misses.enumerated() {
+                if let text = texts[i] {
+                    cache[miss.path] = Cached(modified: miss.entry.modified, text: text)
+                }
+            }
+        }
+        let seen = Set(notes.map(\.path))
         cache = cache.filter { seen.contains($0.key) }
-        return result.sorted { $0.path < $1.path }
+        return notes.compactMap { note in
+            cache[note.path].map { NoteSnapshot(path: note.path, url: note.entry.url, modified: note.entry.modified, text: $0.text) }
+        }
+        .sorted { $0.path < $1.path }
     }
 
     /// The tasks of `snapshots` that `query` picks, one group per list of the query. A query error comes back in
     /// `FilterResult.error`, with no groups.
-    static func filter(_ query: String, over snapshots: [NoteSnapshot], today: String) -> FilterResult {
+    nonisolated static func filter(_ query: String, over snapshots: [NoteSnapshot], today: String) -> FilterResult {
         let notes = snapshots.map { NoteTasksInput(path: $0.path, text: $0.text) }
         return filterTasks(query: query, notes: notes, todayIso: today)
     }

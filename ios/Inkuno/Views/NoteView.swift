@@ -509,14 +509,20 @@ struct NoteView: View {
         switch link.kind {
         case .wiki:
             let inner = String(markup.dropFirst(2).dropLast(2))
-            guard let target = InkunoCore.linkTarget(inner: inner),
-                  let found = try? vault.searchIndex().resolve(name: target.note),
-                  let noteURL = vault.noteURL(path: found.path)
-            else {
+            guard let target = InkunoCore.linkTarget(inner: inner) else {
                 showPalette(query: link.target)
                 return
             }
-            showNote(noteURL, anchor: target.anchor)
+            // The index is read in the background if nothing built it yet, so the tap never stalls the editor.
+            Task {
+                guard let found = try? await vault.loadIndex().resolve(name: target.note),
+                      let noteURL = vault.noteURL(path: found.path)
+                else {
+                    showPalette(query: link.target)
+                    return
+                }
+                showNote(noteURL, anchor: target.anchor)
+            }
         case .note:
             // The core resolves the path from this note's folder, or the vault for a leading "/"
             // (`resolve_note_link`): `.md` is added when missing.

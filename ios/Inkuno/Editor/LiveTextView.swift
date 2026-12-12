@@ -97,7 +97,7 @@ struct LiveMarkdownEditor: UIViewRepresentable {
 
 /// A picture dropped or pasted on the note: its bytes, the name it came with (nil for most pasted pictures) and
 /// its file extension.
-struct DroppedPicture {
+struct DroppedPicture: Sendable {
     let data: Data
     let name: String?
     let ext: String
@@ -111,23 +111,21 @@ struct DroppedPicture {
     /// whose bytes cannot be read is skipped.
     static func load(_ providers: [NSItemProvider], then deliver: @escaping ([DroppedPicture]) -> Void) {
         let group = DispatchGroup()
-        var read = [DroppedPicture?](repeating: nil, count: providers.count)
-        let lock = NSLock()
+        let read = Slots<DroppedPicture?>(count: providers.count, empty: nil)
         for (index, provider) in providers.enumerated() {
             guard let type = imageType(of: provider) else { continue }
             group.enter()
             let name = provider.suggestedName
+            let ext = type.preferredFilenameExtension ?? "png"
             _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
                 defer { group.leave() }
                 guard let data else { return }
-                let ext = type.preferredFilenameExtension ?? "png"
-                lock.lock()
-                read[index] = DroppedPicture(data: data, name: name.map { ($0 as NSString).appendingPathExtension(ext) ?? $0 }, ext: ext)
-                lock.unlock()
+                let named = name.map { ($0 as NSString).pathExtension.isEmpty ? "\($0).\(ext)" : $0 }
+                read.set(index, DroppedPicture(data: data, name: named, ext: ext))
             }
         }
         group.notify(queue: .main) {
-            let pictures = read.compactMap { $0 }
+            let pictures = read.values.compactMap { $0 }
             if !pictures.isEmpty { deliver(pictures) }
         }
     }

@@ -44,6 +44,28 @@ private func coordinatedNoteText(at url: URL) throws -> String {
     return try output.get()
 }
 
+/// Values filled from several threads at once, one slot each, behind a lock.
+final class Slots<Value>: @unchecked Sendable {
+    private var stored: [Value]
+    private let lock = NSLock()
+
+    init(count: Int, empty: Value) {
+        stored = Array(repeating: empty, count: count)
+    }
+
+    func set(_ index: Int, _ value: Value) {
+        lock.lock()
+        stored[index] = value
+        lock.unlock()
+    }
+
+    var values: [Value] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+}
+
 /// The user's notes folder: a folder in the Files app, kept with a security-scoped bookmark.
 /// The folder is the same one the desktop app uses.
 ///
@@ -62,6 +84,16 @@ final class VaultStore {
     /// The vault's notes as the core indexes them: names, links, tags and bodies. Backlinks, recall and
     /// the palette's search read it. Built by `rebuildIndex`, kept current by this store's writes.
     private(set) var index: VaultIndex?
+    /// Bumped each time the index changes in place (a background refresh), so a view that searches it reads again.
+    private(set) var indexVersion = 0
+    /// The modification date each indexed note had when it was read, by vault-relative path: a refresh reads again
+    /// only the notes whose date moved.
+    private var indexedDates: [String: Date?] = [:]
+    /// The background build or refresh under way, which every caller of `loadIndex` waits on instead of starting
+    /// another.
+    private var indexLoad: Task<VaultIndex, Error>?
+    /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
+    private var writesDuringLoad: [(path: String, body: String?)] = []
 
     private let defaults: UserDefaults
     /// The folder whose security-scoped access this store started and must stop.
@@ -110,7 +142,7 @@ final class VaultStore {
 
     /// The path with symlinks resolved, so a vault named through a link (`/tmp` is `/private/tmp`) and the
     /// same vault named by its real path compare equal. Both sides go through here.
-    static func canonicalPath(_ url: URL) -> String {
+    nonisolated static func canonicalPath(_ url: URL) -> String {
         url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
@@ -307,27 +339,103 @@ final class VaultStore {
 
     // MARK: Index, recall and search
 
-    /// The index of the vault, built on first use and then kept current by this store's writes.
+    /// The index of the vault, built on first use and then kept current by this store's writes. Builds on the main
+    /// thread when nothing built it yet: prefer `loadIndex`, which reads the notes in the background.
     func searchIndex() throws -> VaultIndex {
         if let index { return index }
         return try rebuildIndex()
     }
 
-    /// Reads every note of the vault and builds the index from them. A note that cannot be read is
-    /// indexed with an empty body. Call it when the files may have changed outside this store.
+    /// Reads every note of the vault and builds the index from them, on the calling (main) thread. A note that
+    /// cannot be read is indexed with an empty body.
     @discardableResult
     func rebuildIndex() throws -> VaultIndex {
-        let inputs = try allNotes().compactMap { entry -> NoteInput? in
-            guard let path = relativePath(of: entry.url) else { return nil }
-            return NoteInput(
-                path: path,
-                body: (try? readNote(at: entry.url)) ?? "",
-                mtimeUnix: Int64((entry.modified ?? .distantPast).timeIntervalSince1970)
+        guard let root = vaultURL else { throw VaultError.noVault }
+        let read = try Self.readIndex(root: root, notes: try Self.walk(from: root).notes, known: [:])
+        let built = VaultIndex(notes: read.inputs)
+        index = built
+        indexedDates = read.dates
+        indexVersion += 1
+        return built
+    }
+
+    /// The index, read in the background. The first call builds it from every note; with `refresh`, a built index
+    /// reads again only the notes whose modification date moved, and drops the notes gone (a sync from another
+    /// device). Concurrent calls share one read; the index already built answers searches meanwhile.
+    @discardableResult
+    func loadIndex(refresh: Bool = false) async throws -> VaultIndex {
+        if let index, !refresh { return index }
+        if let indexLoad { return try await indexLoad.value }
+        guard let root = vaultURL else { throw VaultError.noVault }
+        let current = index
+        let known = current == nil ? [:] : indexedDates
+        writesDuringLoad = []
+        let load = Task<VaultIndex, Error> {
+            // The first build makes the index in the background too: only a refresh's few changed notes are put
+            // into the live index here.
+            let (read, built) = try await Task.detached(priority: .userInitiated) {
+                let notes = try Self.walk(from: root).notes
+                let read = try Self.readIndex(root: root, notes: notes, known: known)
+                return (read, current == nil ? VaultIndex(notes: read.inputs) : nil)
+            }.value
+            let target: VaultIndex
+            if let built {
+                target = built
+            } else {
+                target = current ?? VaultIndex(notes: [])
+                for input in read.inputs { target.update(note: input) }
+                for gone in Set(known.keys).subtracting(read.dates.keys) { target.remove(path: gone) }
+            }
+            for write in self.writesDuringLoad {
+                if let body = write.body {
+                    target.update(note: NoteInput(path: write.path, body: body, mtimeUnix: Self.nowUnix()))
+                } else {
+                    target.remove(path: write.path)
+                }
+            }
+            self.writesDuringLoad = []
+            self.index = target
+            self.indexedDates = read.dates
+            self.indexVersion += 1
+            return target
+        }
+        indexLoad = load
+        defer { indexLoad = nil }
+        return try await load.value
+    }
+
+    /// The notes `notes` holds, read for the index: those whose date differs from `known` (all of them when
+    /// `known` is empty), several at once since a coordinated read can wait on the file provider. Off the main
+    /// thread. Returns the notes read and every note's date.
+    nonisolated private static func readIndex(
+        root: URL, notes: [VaultEntry], known: [String: Date?]
+    ) throws -> (inputs: [NoteInput], dates: [String: Date?]) {
+        let rootPath = canonicalPath(root)
+        var dates: [String: Date?] = [:]
+        var stale: [(path: String, entry: VaultEntry)] = []
+        for entry in notes {
+            let path = canonicalPath(entry.url)
+            guard path.hasPrefix(rootPath + "/") else { continue }
+            let relative = String(path.dropFirst(rootPath.count + 1))
+            dates[relative] = entry.modified
+            if known[relative] == nil || known[relative]! != entry.modified {
+                stale.append((relative, entry))
+            }
+        }
+        let bodies = Slots<String>(count: stale.count, empty: "")
+        DispatchQueue.concurrentPerform(iterations: stale.count) { i in
+            let entry = stale[i].entry
+            bodies.set(i, entry.notDownloaded ? "" : ((try? coordinatedNoteText(at: entry.url)) ?? ""))
+        }
+        let read = bodies.values
+        let inputs = stale.enumerated().map { i, note in
+            NoteInput(
+                path: note.path,
+                body: read[i],
+                mtimeUnix: Int64((note.entry.modified ?? .distantPast).timeIntervalSince1970)
             )
         }
-        let built = VaultIndex(notes: inputs)
-        index = built
-        return built
+        return (inputs, dates)
     }
 
     /// The URL of a vault-relative note path (`ideas/plan.md`).
@@ -352,18 +460,24 @@ final class VaultStore {
     /// Keeps the index current after a note's text is written: the note is put in again under its path
     /// (core `update`). Nothing happens before the index is built.
     func indexNote(at url: URL, text: String) {
-        guard let index, let path = relativePath(of: url) else { return }
+        guard let path = relativePath(of: url) else { return }
+        if indexLoad != nil { writesDuringLoad.append((path, text)) }
+        guard let index else { return }
         index.update(note: NoteInput(path: path, body: text, mtimeUnix: Self.nowUnix()))
+        indexedDates[path] = Date()
     }
 
     /// Keeps the index current after `url` left its place: a note is taken out of the index; a folder's
     /// notes change paths, so the index is dropped and built again on its next use.
     func indexRemoved(at url: URL, isFolder: Bool) {
+        if !isFolder, indexLoad != nil, let path = relativePath(of: url) { writesDuringLoad.append((path, nil)) }
         guard index != nil else { return }
         if isFolder {
             index = nil
+            indexedDates = [:]
         } else if let path = relativePath(of: url) {
             index?.remove(path: path)
+            indexedDates[path] = nil
         }
     }
 
@@ -535,9 +649,60 @@ final class VaultStore {
         return try output.get()
     }
 
+    // MARK: Background walk
+
+    /// One walk of the vault's folders: every note, picture, HTML page and folder under it.
+    struct VaultWalk: Sendable {
+        var notes: [VaultEntry] = []
+        var images: [VaultEntry] = []
+        var pages: [VaultEntry] = []
+        var folders: [VaultEntry] = []
+    }
+
+    /// Walks the vault once off the main thread (each folder read through file coordination, which can wait on the
+    /// file provider): what Home, the palette and the task lists list, without holding up a tap or a back swipe.
+    func walkInBackground() async throws -> VaultWalk {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        return try await Task.detached(priority: .userInitiated) { try Self.walk(from: root) }.value
+    }
+
+    /// The texts of the notes at `urls`, in their order, several read at once through file coordination; nil for a
+    /// note that cannot be read. Off the main thread.
+    nonisolated static func readNotes(_ urls: [URL]) -> [String?] {
+        let texts = Slots<String?>(count: urls.count, empty: nil)
+        DispatchQueue.concurrentPerform(iterations: urls.count) { i in
+            texts.set(i, try? coordinatedNoteText(at: urls[i]))
+        }
+        return texts.values
+    }
+
+    nonisolated static func walk(from root: URL) throws -> VaultWalk {
+        var walk = VaultWalk()
+        var pending = [root]
+        while let folder = pending.popLast() {
+            var coordinationError: NSError?
+            var output: Result<[VaultEntry], Error>?
+            NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &coordinationError) { coordinated in
+                output = Result { try scan(coordinated) }
+            }
+            if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+            for entry in try output?.get() ?? [] {
+                switch entry.kind {
+                case .folder:
+                    walk.folders.append(entry)
+                    pending.append(entry.url)
+                case .note: walk.notes.append(entry)
+                case .image: walk.images.append(entry)
+                case .page: walk.pages.append(entry)
+                }
+            }
+        }
+        return walk
+    }
+
     // MARK: Scanning
 
-    private static let scanKeys: [URLResourceKey] = [
+    nonisolated private static let scanKeys: [URLResourceKey] = [
         .isDirectoryKey,
         .contentModificationDateKey,
         .isUbiquitousItemKey,
@@ -547,7 +712,7 @@ final class VaultStore {
     /// The rows of `folder`: the core sorts them and decides what lists (`classifyAndSortEntries`: hidden items
     /// left out, iCloud placeholders read as their real file, folders first then natural order); only the
     /// attributes are read here.
-    private static func scan(_ folder: URL) throws -> [VaultEntry] {
+    nonisolated private static func scan(_ folder: URL) throws -> [VaultEntry] {
         let items = try FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: scanKeys, options: []
         )
