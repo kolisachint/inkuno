@@ -65,6 +65,14 @@ pub fn resolve_note_link(note_path: String, target: String) -> Option<String> {
     routes::note_link(&note_path, &target)
 }
 
+/// The path a `[text](path)` link names, from the vault root and as written: no `.md` added, and
+/// leading `../` parts when it climbs out of the vault (a sibling folder such as `Cloud Documents`).
+/// The app opens it when `resolve_note_link` names no note (see `inkuno_logic::routes::file_link`).
+#[uniffi::export]
+pub fn resolve_link_file(note_path: String, target: String) -> Option<String> {
+    routes::file_link(&note_path, &target)
+}
+
 /// The 0-based line of `text` where the anchor starts (see `link_position`), to scroll to.
 #[uniffi::export]
 pub fn link_line(text: String, anchor: LinkAnchor) -> Option<u64> {
@@ -151,6 +159,14 @@ mod tests {
                 }
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_link_out_of_the_vault_names_its_file() {
+        assert_eq!(
+            resolve_link_file("Notes/C.md".into(), "../../Docs/CV.pdf".into()).as_deref(),
+            Some("../Docs/CV.pdf")
         );
     }
 }

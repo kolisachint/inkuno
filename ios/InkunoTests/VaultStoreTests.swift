@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import InkunoCore
 @testable import Inkuno
 
 @MainActor
@@ -33,6 +34,27 @@ final class VaultStoreTests: XCTestCase {
         try FileManager.default.setAttributes(
             [.modificationDate: now.addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path
         )
+    }
+
+    // MARK: Files that links name
+
+    func testALinkOutOfTheVaultNeedsItsFolderAllowed() throws {
+        let inside = try touch("Notes/Paper.pdf")
+        let docs = "Docs-\(UUID().uuidString)"
+        let path = try XCTUnwrap(InkunoCore.resolveLinkFile(notePath: "Notes/Career.md", target: "../../\(docs)/CV.pdf"))
+        XCTAssertEqual(path, "../\(docs)/CV.pdf")
+        let outside = try XCTUnwrap(store.linkedFileURL(path: path))
+        XCTAssertEqual(outside.lastPathComponent, "CV.pdf")
+        XCTAssertEqual(outside.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path,
+                       root.deletingLastPathComponent().standardizedFileURL.path)
+        XCTAssertTrue(store.canReach(inside))
+        XCTAssertFalse(store.canReach(outside))
+        let folder = outside.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try store.addLinkedFolder(folder)
+        XCTAssertTrue(store.canReach(outside))
+        XCTAssertEqual(store.linkedFolders.count, 1)
     }
 
     // MARK: Listing

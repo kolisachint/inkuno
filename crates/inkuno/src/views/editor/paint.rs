@@ -618,7 +618,7 @@ impl Editor {
                             .content
                             .get(row.start + start..row.start + i)
                             .unwrap_or("");
-                        if let Some((_, wash)) = task_chip(t, bits, run) {
+                        if let Some((_, wash)) = task_chip(&t, bits, run) {
                             for (x, y, width) in spans_of(start..i) {
                                 window.paint_quad(
                                     fill(

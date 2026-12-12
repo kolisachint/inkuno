@@ -64,6 +64,10 @@ final class VaultStore {
     private var scopedURL: URL?
     /// The notes this store created and no note view has opened since (`takeCreated`).
     private var createdNotes: Set<URL> = []
+    /// Folders outside the vault that links point into (Dropbox keeps `Cloud Documents` beside
+    /// `Cloud Notes`), which the user let the app read. Each keeps its security scope open, like the vault.
+    private(set) var linkedFolders: [URL] = []
+    static let linkedFoldersKey = "inkuno.linkedFolderBookmarks"
 
     /// The app's store: restores the folder from the saved bookmark.
     init(defaults: UserDefaults = .standard) {
@@ -76,6 +80,7 @@ final class VaultStore {
         }
         #endif
         restoreBookmark()
+        restoreLinkedFolders()
     }
 
     #if DEBUG
@@ -151,6 +156,55 @@ final class VaultStore {
             vaultURL = nil
             lastError = "The notes folder could not be opened. Choose it again."
         }
+    }
+
+    // MARK: Files that links name
+
+    /// The file a link names, from the vault-relative path `resolveLinkFile` gives (`../Cloud Documents/CV.pdf`
+    /// climbs out of the vault), with `..` resolved.
+    func linkedFileURL(path: String) -> URL? {
+        vaultURL?.appendingPathComponent(path).standardizedFileURL
+    }
+
+    /// Whether the app may read `url`: it is in the vault, or in a folder the user let it read.
+    func canReach(_ url: URL) -> Bool {
+        let path = Self.canonicalPath(url)
+        return ([vaultURL].compactMap { $0 } + linkedFolders).contains { folder in
+            let root = Self.canonicalPath(folder)
+            return path == root || path.hasPrefix(root + "/")
+        }
+    }
+
+    /// Lets the app read a folder outside the vault the user picked, from now on: its bookmark is kept and its
+    /// security scope stays open. A folder already covered is not added twice.
+    func addLinkedFolder(_ url: URL) throws {
+        if canReach(url) { return }
+        let granted = url.startAccessingSecurityScopedResource()
+        do {
+            let bookmark = try url.bookmarkData()
+            var saved = defaults.array(forKey: Self.linkedFoldersKey) as? [Data] ?? []
+            saved.append(bookmark)
+            defaults.set(saved, forKey: Self.linkedFoldersKey)
+        } catch {
+            if granted { url.stopAccessingSecurityScopedResource() }
+            throw VaultError.bookmark(error.localizedDescription)
+        }
+        linkedFolders.append(url)
+    }
+
+    private func restoreLinkedFolders() {
+        let saved = defaults.array(forKey: Self.linkedFoldersKey) as? [Data] ?? []
+        var kept: [Data] = []
+        for bookmark in saved {
+            var stale = false
+            guard let url = try? URL(
+                resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale
+            ) else { continue }
+            _ = url.startAccessingSecurityScopedResource()
+            linkedFolders.append(url)
+            kept.append(stale ? ((try? url.bookmarkData()) ?? bookmark) : bookmark)
+        }
+        if kept != saved { defaults.set(kept, forKey: Self.linkedFoldersKey) }
     }
 
     private func stopScopedAccess() {

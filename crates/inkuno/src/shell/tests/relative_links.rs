@@ -85,6 +85,47 @@ fn a_relative_link_opens_its_note_at_its_heading(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_relative_link_out_of_the_vault_opens_the_file_it_names(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "links-outside");
+    fixtures(&root);
+    // A folder beside the vault, as Dropbox keeps `Cloud Documents` beside `Cloud Notes`.
+    let beside = format!("{} Documents", root.file_name().unwrap().to_string_lossy());
+    let docs = root.parent().unwrap().join(&beside);
+    fs::create_dir_all(docs.join("Career")).unwrap();
+    fs::write(docs.join("Career/CV 2026.pdf"), b"%PDF-1.4").unwrap();
+    fs::write(root.join("sub/Paper.pdf"), b"%PDF-1.4").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    shell.update(cx, |s, cx| s.open_note(&root.join("sub/Up.md"), cx));
+    cx.run_until_parked();
+
+    // The address is percent-encoded and climbs out of the vault: the PDF opens in the system's
+    // application, and no "not found" notice shows.
+    let address = format!(
+        "[cv](../../{}/Career/CV%202026.pdf)",
+        beside.replace(' ', "%20")
+    );
+    shell.update_in(cx, |s, window, cx| s.follow(&link(&address), window, cx));
+    // A file of the vault that is not a note, linked by its relative path.
+    shell.update_in(cx, |s, window, cx| {
+        s.follow(&link("[p](Paper.pdf)"), window, cx)
+    });
+    cx.run_until_parked();
+    let opened = shell.read_with(cx, |s, _| s.opened.clone());
+    assert_eq!(
+        opened,
+        vec![docs.join("Career/CV 2026.pdf"), root.join("sub/Paper.pdf")]
+    );
+    let failed = shell.read_with(cx, |s, _| {
+        s.toasts
+            .iter()
+            .any(|toast| toast.text.contains("not found"))
+    });
+    assert!(!failed);
+    assert_eq!(shown(&shell, cx), Some(root.join("sub/Up.md")));
+    fs::remove_dir_all(&docs).ok();
+}
+
+#[gpui::test]
 fn a_renamed_note_takes_its_relative_links_along(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "links-rename");
     fixtures(&root);
