@@ -1,9 +1,12 @@
 # A draft stays private if any desktop platform fails. Explicit dispatch works for drafts
 # and does not depend on release events recursively triggered by GITHUB_TOKEN.
 # The iOS leg (release-ios.yml) never gates publish: a failed or unapproved iOS build
-# leaves the desktop release published. The IPA stays a workflow artifact
+# leaves the desktop release published. The signed IPA stays a workflow artifact
 # (inkuno-ios-ipa), never a release asset: this repo is public and an ad-hoc IPA
 # embeds its provisioning profile (device UDIDs, team ID).
+# The unsigned IPA (ios-unsigned, then ios-unsigned-attach) needs no secret and holds no
+# profile, so it is attached to the release once the desktop publish has succeeded. It
+# never gates publish either: a failed iPhone build leaves the desktop release as it is.
 name: Native release
 on:
   workflow_dispatch:
@@ -87,3 +90,85 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+  ios-unsigned:
+    # The iPhone app for devices, Release, unsigned (scripts/package-ios-ipa.sh), built beside
+    # the desktop binaries. Sideloadly, AltStore or SideStore signs it with a free Apple ID.
+    needs: validate
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      SCCACHE_CACHE_SIZE: "2G"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          dev=/Applications/Xcode.app/Contents/Developer
+          if [ ! -d "$dev" ]; then
+            app=$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1 || true)
+            if [ -z "$app" ]; then
+              echo "::error::no Xcode found under /Applications"
+              exit 1
+            fi
+            dev="$app/Contents/Developer"
+          fi
+          echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$dev" xcodebuild -version
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Build the unsigned IPA (Release, device)
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package-ios-ipa.sh dist
+      - name: The IPA holds the app, and its checksum
+        run: |
+          set -euo pipefail
+          unzip -tq dist/inkuno-ios-unsigned.ipa
+          unzip -l dist/inkuno-ios-unsigned.ipa | grep -q 'Payload/Inkuno.app/Inkuno$'
+          (cd dist && shasum -a 256 inkuno-ios-unsigned.ipa > inkuno-ios-unsigned.ipa.sha256)
+          cat dist/inkuno-ios-unsigned.ipa.sha256
+      # Not native-*: the publish job downloads native-* and accepts only the desktop set.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned
+          path: |
+            dist/inkuno-ios-unsigned.ipa
+            dist/inkuno-ios-unsigned.ipa.sha256
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+  ios-unsigned-attach:
+    # After publish, so the desktop release never waits for or depends on the iPhone build.
+    needs: [publish, ios-unsigned]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned
+          path: ios-unsigned
+      - name: Attach the unsigned IPA to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          (cd ios-unsigned && shasum -a 256 -c inkuno-ios-unsigned.ipa.sha256)
+          gh release upload "$TAG" ios-unsigned/inkuno-ios-unsigned.ipa ios-unsigned/inkuno-ios-unsigned.ipa.sha256 --clobber
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx inkuno-ios-unsigned.ipa

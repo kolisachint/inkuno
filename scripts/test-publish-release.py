@@ -171,6 +171,14 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertNotIn("gh release", source)
             self.assertEqual(source.count("uses: actions/upload-artifact@"), source.count("overwrite: true"))
 
+    def test_unsigned_ipa_never_gates_publish(self):
+        # The iPhone build is attached after publish, so a failed IPA leaves the desktop release alone.
+        self.assertNotIn("ios-unsigned", self.job("publish"))
+        attach = re.search(r"^  ios-unsigned-attach:\n(.*?)(?=^  [a-z-]+:|\Z)", self.source, re.M | re.S)
+        self.assertIsNotNone(attach)
+        self.assertIn("needs: [publish, ios-unsigned]", attach[1])
+        self.assertNotIn("name: native-", self.source.split("  ios-unsigned:", 1)[1])
+
     def test_gate_triggers_native_with_tag_and_nothing_else_publishes(self):
         gate = (self.workflows / "release-gate.yml").read_text()
         self.assertIn("uses: ./.github/workflows/release-native.yml", gate)

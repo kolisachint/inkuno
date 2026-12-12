@@ -18,6 +18,9 @@
 #   (Rust core tests, simulator build, unit tests) run in that order on one
 #   runner, sharing one rust-cache and one sccache. It starts only once `fast`
 #   passed or was skipped, so a red Linux build never costs a macOS runner.
+# - ios-package (macos-26, beside `apple`): whenever the iOS leg runs, builds
+#   the iPhone app for devices, unsigned, and keeps inkuno-ios-unsigned.ipa as
+#   the artifact `Inkuno-ios-unsigned`, ready for Sideloadly or AltStore.
 #
 # Apple legs by event (a PR's paths are its changed files against the base):
 #
@@ -257,6 +260,7 @@ jobs:
               - "crates/inkuno-ui/assets/fonts/**"
               - "ios/**"
               - "scripts/build-ios-core.sh"
+              - "scripts/package-ios-ipa.sh"
               - "Cargo.lock"
               - "rust-toolchain.toml"
               - ".github/workflows/ci.yml"
@@ -492,4 +496,74 @@ jobs:
           path: ios/build/TestResults.xcresult
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: true
+  # The installable iPhone build, as hoomate makes it: Release, for devices, unsigned, packed as
+  # inkuno-ios-unsigned.ipa and kept as the artifact "Inkuno-ios-unsigned". A sideloading tool
+  # (Sideloadly, AltStore, SideStore) signs it with the owner's free Apple ID, so no signing secret
+  # and no Mac build are needed to try a change on the iPhone. It runs whenever the iOS leg runs,
+  # on its own runner beside `apple`, so it adds no wait to the run (this repo is public:
+  # hosted macOS minutes cost nothing). It shares no rust-cache entry with `apple` (target
+  # dirs are not cached here), only the sccache store.
+  ios-package:
+    name: iOS package (unsigned IPA)
+    needs: [apple-changes, fast]
+    if: >-
+      !cancelled() &&
+      needs.apple-changes.result == 'success' &&
+      (needs.fast.result == 'success' || needs.fast.result == 'skipped') &&
+      needs.apple-changes.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+      SCCACHE_CACHE_SIZE: "2G"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          dev=/Applications/Xcode.app/Contents/Developer
+          if [ ! -d "$dev" ]; then
+            app=$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1 || true)
+            if [ -z "$app" ]; then
+              echo "::error::no Xcode found under /Applications"
+              exit 1
+            fi
+            dev="$app/Contents/Developer"
+          fi
+          echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$dev" xcodebuild -version
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios
+      - name: Enable sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Build the unsigned IPA (Release, device)
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: scripts/package-ios-ipa.sh dist
+      - name: The IPA holds the app
+        run: |
+          set -euo pipefail
+          unzip -tq dist/inkuno-ios-unsigned.ipa
+          unzip -l dist/inkuno-ios-unsigned.ipa | grep -q 'Payload/Inkuno.app/Inkuno$'
+          unzip -l dist/inkuno-ios-unsigned.ipa | grep -q 'Payload/Inkuno.app/Info.plist'
+          ls -l dist
+      - name: Upload the unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Inkuno-ios-unsigned
+          path: dist/inkuno-ios-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
           overwrite: true
