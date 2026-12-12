@@ -218,6 +218,25 @@ with a clear message when the xcconfig is missing or no iPhone is connected.
 `DEVELOPER_DIR` defaults to `/Applications/Xcode.app/Contents/Developer`. To list
 device ids, run `xcrun devicectl list devices`.
 
+### Unsigned IPA from CI (no Mac build needed)
+
+CI builds the iPhone app for devices in Release, unsigned, with
+`scripts/package-ios-ipa.sh`, the same way hoomate does. Nothing is signed, so no
+team id, certificate or profile is needed. Two places keep it:
+
+- **Pull requests and `main`:** the `ios-package` job in `ci.yml` runs whenever the
+  iOS leg runs, on its own runner beside `apple`, and keeps
+  `inkuno-ios-unsigned.ipa` as the artifact `Inkuno-ios-unsigned` for 14 days.
+- **Releases:** `release-native.yml` builds it beside the desktop binaries and,
+  once the desktop release is published, attaches `inkuno-ios-unsigned.ipa` and
+  its `.sha256` to the release. A failed iPhone build never holds back or
+  changes the desktop release.
+
+To install it, open the IPA in Sideloadly, AltStore or SideStore, which signs it
+with your Apple ID on the way to the iPhone. A free Apple ID gives a 7-day
+signature, the same limits as the paths below. To build the same file on a Mac:
+`scripts/package-ios-ipa.sh dist`.
+
 ### Free sideload via AltStore / SideStore (community workaround, not smooth)
 
 A free Personal Team can still install a development-signed (`debugging`)
@@ -266,6 +285,9 @@ slot (3-app limit).
   builds the simulator app without signing and runs the unit tests on the newest
   iPhone simulator. A failed run uploads `ios-test-results` (the `.xcresult`
   bundle). Labels `macos`, `ios` and `skip-macos` steer it: see CONTRIBUTING.md.
+- **iOS package** (the `ios-package` job in `ci.yml`, its own `macos-26` runner)
+  runs whenever the iOS leg runs and keeps the unsigned device IPA as the
+  artifact `Inkuno-ios-unsigned` (see "Unsigned IPA from CI" above).
 - **iOS release** (`release-ios.yml`) is paid-only (needs the Distribution
   certificate and ad-hoc profile below — not available on the free team). It
   runs on every tagged release as the `ios` job of `release-native.yml`, in
@@ -279,8 +301,8 @@ slot (3-app limit).
   (the `signing` job, on Linux) and stays green; a by-hand run fails instead.
 - **Release leg and gating.** The desktop publish does not need iOS, so an iOS
   failure or an unapproved build cannot block or cancel the desktop release. If
-  iOS fails, the desktop release is still published. The IPA is never attached
-  to the release (see below). `ios/project.yml`'s `MARKETING_VERSION` is
+  iOS fails, the desktop release is still published. The signed IPA is never
+  attached to the release (see below); the unsigned one is, after publish. `ios/project.yml`'s `MARKETING_VERSION` is
   bumped with the crate version in the release commit.
 
 ### Secrets for the iOS release
@@ -335,6 +357,11 @@ and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
 and it still does. The IPA stays the workflow artifact `inkuno-ios-ipa`. Do not
 attach it to a release: it is ad-hoc signed and embeds its provisioning
 profile, which lists the device UDIDs and the team ID, and the repo is public.
+
+The unsigned IPA is different: it holds no profile, no team ID and no device
+list. The `ios-unsigned-attach` job uploads it to the release after
+`publish-release.py` has published the desktop set, so the publish check and
+`SHA256SUMS` still cover exactly the desktop files.
 
 See also [SIGNING-TRUTH](design/signing.md) for the overarching signing facts
 and [AGENT-INSTALL](user/src/agent-install.md) for copy-paste install blocks.
