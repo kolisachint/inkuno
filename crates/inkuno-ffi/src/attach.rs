@@ -30,6 +30,20 @@ pub fn attachment_link(note_path: String, target: String) -> String {
     attach::link(&note_path, &target)
 }
 
+/// The name a dropped picture is offered under: the file name of `path` (from `attachment_path`) without
+/// its extension (`Career - screen 1`).
+#[uniffi::export]
+pub fn attachment_label(path: String) -> String {
+    attach::label(&path).to_string()
+}
+
+/// `path` (from `attachment_path`) with its file named `typed` instead: the same folder and extension,
+/// the name kept to one file name. `path` itself when nothing is left of `typed`.
+#[uniffi::export]
+pub fn attachment_renamed(path: String, typed: String) -> String {
+    attach::rename(&path, &typed).unwrap_or(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +66,16 @@ mod tests {
             attachment_link("Notes/Career.md".into(), path),
             "../Attachments/Notes/Career%20-%202026-12-12%2009.41.05.png"
         );
+    }
+
+    #[test]
+    fn a_dropped_picture_takes_the_name_typed() {
+        let path = "Attachments/Notes/Career - a.png".to_string();
+        assert_eq!(attachment_label(path.clone()), "Career - a");
+        assert_eq!(
+            attachment_renamed(path.clone(), "Org chart".into()),
+            "Attachments/Notes/Org chart.png"
+        );
+        assert_eq!(attachment_renamed(path.clone(), " ".into()), path);
     }
 }

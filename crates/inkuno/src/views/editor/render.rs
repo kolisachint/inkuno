@@ -43,6 +43,16 @@ impl Render for Editor {
         // Before drawing: matches follow a note changed while the bar is open.
         self.refresh_find(cx);
         let find_bar = self.find_bar(window, cx);
+        // A drop's pictures ask for their names (`images::naming_bar`); its field takes the keys first.
+        if let Some(naming) = &mut self.naming
+            && std::mem::take(&mut naming.grab)
+        {
+            window.focus(&naming.field.focus_handle(cx), cx);
+        }
+        if std::mem::take(&mut self.refocus) {
+            window.focus(&self.focus, cx);
+        }
+        let naming_bar = self.naming_bar(window, cx);
         macro_rules! motions {
             ($el:expr, $($action:ident => $motion:ident, $select:expr;)*) => {
                 $el$(.on_action(cx.listener(|this, _: &$action, _, cx| {
@@ -291,6 +301,11 @@ impl Render for Editor {
         .children(language)
         .children(toolbar);
         // The find bar beside the note, not inside it: typing a search never reaches the note's keys.
-        div().size_full().relative().child(el).children(find_bar)
+        div()
+            .size_full()
+            .relative()
+            .child(el)
+            .children(find_bar)
+            .children(naming_bar)
     }
 }
