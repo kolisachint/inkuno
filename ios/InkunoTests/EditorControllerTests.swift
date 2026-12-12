@@ -227,5 +227,22 @@ final class EditorControllerTests: XCTestCase {
 
         XCTAssertEqual(view.textStorage.string, text)
     }
+
+    func testDroppedPicturesAreKeptAndLinkedOnTheirOwnLines() {
+        controller.update(text: "# A\nText")
+        place(8)
+        var kept: [DroppedPicture] = []
+        controller.onAttach = { picture in
+            kept.append(picture)
+            return (name: "A - \(picture.name ?? "2026").png", link: "Attachments/A%20-%20x.png")
+        }
+
+        controller.insertPictures([DroppedPicture(data: Data([1, 2]), name: "x.png", ext: "png")])
+
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(view.textStorage.string, "# A\nText\n![A - x.png.png](Attachments/A%20-%20x.png)")
+        XCTAssertEqual(view.selectedRange.location, (view.textStorage.string as NSString).length)
+    }
+
 }
 

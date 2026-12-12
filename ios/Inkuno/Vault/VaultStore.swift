@@ -10,6 +10,8 @@ enum VaultError: LocalizedError {
     case nameTaken(URL)
     case coordination(String)
     case bookmark(String)
+    /// The note is not in the notes folder (a scratch note), so it has no `Attachments/` folder.
+    case outsideVault
 
     var errorDescription: String? {
         switch self {
@@ -23,6 +25,8 @@ enum VaultError: LocalizedError {
             return "The file could not be accessed: \(reason)"
         case .bookmark(let reason):
             return "The notes folder could not be remembered: \(reason)"
+        case .outsideVault:
+            return "Pictures can be added to notes in your notes folder. Move this note there first."
         }
     }
 }
@@ -395,6 +399,40 @@ final class VaultStore {
         let data = Data(text.utf8)
         try coordinateWrite(url) { try data.write(to: $0, options: .atomic) }
         indexNote(at: url, text: text)
+    }
+
+    /// Keeps a picture dropped or pasted on the note at `note`: in the vault's `Attachments/` folder, under the
+    /// note's folders and named after it, then the file (`name`, or the date and time when it is nil or says
+    /// nothing; core `attachmentPath`). A name already taken by other bytes gets " 2", " 3"… before the extension;
+    /// the same bytes are reused. Returns the saved file's name and its address from the note.
+    func saveAttachment(_ data: Data, name: String?, ext: String, forNote note: URL, now: Date = .now) throws -> (name: String, link: String) {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        guard let notePath = relativePath(of: note) else { throw VaultError.outsideVault }
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: now)
+        let wanted = InkunoCore.attachmentPath(
+            notePath: notePath, fileName: name, ext: ext,
+            year: Int32(parts.year ?? 1970), month: UInt32(parts.month ?? 1), day: UInt32(parts.day ?? 1),
+            hour: UInt32(parts.hour ?? 0), minute: UInt32(parts.minute ?? 0), second: UInt32(parts.second ?? 0)
+        )
+        let first = root.appendingPathComponent(wanted)
+        let folder = first.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stem = first.deletingPathExtension().lastPathComponent
+        let dotExt = first.pathExtension.isEmpty ? "" : "." + first.pathExtension
+        var n = 1
+        while true {
+            let fileName = n == 1 ? first.lastPathComponent : "\(stem) \(n)\(dotExt)"
+            let url = folder.appendingPathComponent(fileName)
+            let target = (wanted as NSString).deletingLastPathComponent + "/" + fileName
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try coordinateWrite(url) { try data.write(to: $0, options: .withoutOverwriting) }
+                return (fileName, InkunoCore.attachmentLink(notePath: notePath, target: target))
+            }
+            if (try? Data(contentsOf: url)) == data {
+                return (fileName, InkunoCore.attachmentLink(notePath: notePath, target: target))
+            }
+            n += 1
+        }
     }
 
     /// Creates a note. Refuses when the name is taken, so nothing is overwritten.

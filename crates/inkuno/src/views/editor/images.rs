@@ -1,5 +1,6 @@
 //! Pictures of the note: web pictures fetched in the background, the box drawn in place of a
-//! picture that cannot be drawn, and files dropped on the note, copied into its `assets/` folder.
+//! picture that cannot be drawn, and files dropped on the note: copied into the vault's
+//! `Attachments/` folder (see `logic::attach`), or the `assets/` folder beside a note of no vault.
 
 use super::*;
 use crate::logic::markdown as md;
@@ -130,19 +131,33 @@ fn save_asset(assets: &Path, name: &str, bytes: &[u8]) -> std::io::Result<String
     Ok(name)
 }
 
-/// The text that a drop inserts at `at`: one line per file, an image as `![name](assets/…)`, any
+/// A dropped file once copied: the name it is shown by, its address from the note, and whether
+/// it is a picture (drawn) or any other file (linked).
+pub(super) struct Dropped {
+    name: String,
+    address: String,
+    image: bool,
+}
+
+/// The text that a drop inserts at `at`: one line per file, an image as `![name](address)`, any
 /// other file as a link. Each one starts on its own line.
-fn drop_text(content: &str, at: usize, files: &[(String, bool)]) -> String {
+fn drop_text(content: &str, at: usize, files: &[Dropped]) -> String {
     let lines: Vec<String> = files
         .iter()
-        .map(|(name, image)| {
-            let label = name.replace(['[', ']'], "");
-            let target = format!("assets/{}", md::percent_encode(name));
-            match image {
-                true => format!("![{label}]({target})"),
-                false => format!("[{label}]({target})"),
-            }
-        })
+        .map(
+            |Dropped {
+                 name,
+                 address,
+                 image,
+             }| {
+                let label = name.replace(['[', ']'], "");
+                let target = address;
+                match image {
+                    true => format!("![{label}]({target})"),
+                    false => format!("[{label}]({target})"),
+                }
+            },
+        )
         .collect();
     let lead = if at > 0 && !content[..at].ends_with('\n') {
         "\n"
@@ -157,7 +172,7 @@ fn drop_text(content: &str, at: usize, files: &[(String, bool)]) -> String {
     format!("{lead}{}{tail}", lines.join("\n"))
 }
 
-/// The largest dropped file that is read into `assets/`.
+/// The largest dropped file that is read and copied.
 const MAX_DROP: u64 = 50 * 1024 * 1024;
 
 impl Editor {
@@ -172,8 +187,9 @@ impl Editor {
         self.drop_paths(paths.paths(), at, cx);
     }
 
-    /// Files dropped on the note, at byte `at`: copied into its `assets/` folder (the scratch
-    /// folder's for a scratch note), and linked there, in one undo step.
+    /// Files dropped on the note, at byte `at`: copied into the vault's `Attachments/` folder, under
+    /// the note's own folders and named after it (`crate::logic::attach::place`), or into the `assets/`
+    /// folder beside a note of no vault (a scratch or unsaved note); then linked, in one undo step.
     // ponytail: a file that cannot be read is skipped without a message.
     pub fn drop_paths(&mut self, paths: &[PathBuf], at: usize, cx: &mut Context<Self>) {
         if self.readonly {
@@ -183,6 +199,9 @@ impl Editor {
             return;
         };
         let assets = dir.join("assets");
+        let (y, mo, d) = crate::platform::clock::today();
+        let (h, mi, sec) = crate::platform::clock::hms();
+        let stamp = crate::logic::attach::stamp(y, mo, d, h, mi, sec);
         let mut files = Vec::new();
         let mut too_big = false;
         for path in paths {
@@ -197,8 +216,32 @@ impl Editor {
             let Ok(bytes) = fs::read(path) else {
                 continue;
             };
-            if let Ok(saved) = save_asset(&assets, name, &bytes) {
-                files.push((saved, md::is_image_file(name)));
+            let image = md::is_image_file(name);
+            // A note of a vault: `Attachments/<its folders>/<note> - <file>`; any other note: `assets/`.
+            let saved = match &self.attach {
+                Some((root, note)) => {
+                    let ext = Path::new(name).extension().and_then(|e| e.to_str());
+                    let place =
+                        crate::logic::attach::place(note, Some(name), ext.unwrap_or(""), &stamp);
+                    let (folder, file) = place.rsplit_once('/').unwrap_or(("", &place));
+                    save_asset(&root.join(folder), file, &bytes).map(|saved| {
+                        let target = format!("{folder}/{saved}");
+                        (saved, crate::logic::attach::link(note, &target))
+                    })
+                }
+                None => save_asset(&assets, name, &bytes).map(|saved| {
+                    (
+                        saved.clone(),
+                        format!("assets/{}", md::percent_encode(&saved)),
+                    )
+                }),
+            };
+            if let Ok((name, address)) = saved {
+                files.push(Dropped {
+                    name,
+                    address,
+                    image,
+                });
             }
         }
         if too_big {
@@ -243,9 +286,14 @@ mod tests {
 
     #[test]
     fn drop_lines_sit_on_their_own_lines() {
+        let dropped = |name: &str, address: &str, image| Dropped {
+            name: name.into(),
+            address: address.into(),
+            image,
+        };
         let files = [
-            ("a 2.png".to_string(), true),
-            ("doc.pdf".to_string(), false),
+            dropped("a 2.png", "assets/a%202.png", true),
+            dropped("doc.pdf", "assets/doc.pdf", false),
         ];
         assert_eq!(
             drop_text("x\ny", 2, &files),

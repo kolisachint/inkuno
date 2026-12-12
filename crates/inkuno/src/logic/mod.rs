@@ -6,6 +6,7 @@
 
 // Moved to `inkuno-logic` (English-only, no gpui): shims, do not add code here.
 pub use inkuno_logic::assistant;
+pub use inkuno_logic::attach;
 pub use inkuno_logic::block;
 pub use inkuno_logic::commands;
 pub use inkuno_logic::daily;

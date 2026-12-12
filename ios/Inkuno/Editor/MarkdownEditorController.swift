@@ -1,6 +1,7 @@
 import InkunoCore
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The formatting the palette's Formatting group applies to the open note.
 enum EditorFormat: Equatable {
@@ -71,6 +72,9 @@ final class MarkdownEditorController: NSObject {
     var onFigureEditing: ((Bool) -> Void)?
     /// A short notice for the stack ("Copied image"): the host flashes it.
     var onFlash: ((String) -> Void)?
+    /// Keeps a dropped or pasted picture in the vault (`VaultStore.saveAttachment`): its saved name and its address
+    /// from the note. Nil (a note outside the vault): pictures are not taken.
+    var onAttach: ((_ picture: DroppedPicture) throws -> (name: String, link: String))?
 
     /// The Settings text size in points, the base before Dynamic Type scales it (`scaledTextSize`).
     var textSize: CGFloat = 16 {
@@ -184,6 +188,12 @@ final class MarkdownEditorController: NSObject {
         view.onLayout = { [weak self] in
             self?.textViewDidLayout()
         }
+        view.onPictures = { [weak self] pictures in self?.insertPictures(pictures) }
+        // Pictures are accepted by a drop and a paste, besides text.
+        view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+            UTType.image.identifier, UTType.plainText.identifier, UTType.text.identifier,
+            UTType.utf8PlainText.identifier, UTType.url.identifier, UTType.rtf.identifier,
+        ])
         figureObserver = figureCache.observeChanges { [weak self] in self?.figuresDidRender() }
         imageObserver = imageCache.observeChanges { [weak self] in self?.imagesDidRender() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
@@ -957,6 +967,31 @@ final class MarkdownEditorController: NSObject {
             startUtf16: UInt64(sel.location),
             endUtf16: UInt64(NSMaxRange(sel))
         ))
+    }
+
+    /// Keeps the pictures in the vault (`onAttach`) and writes `![name](address)` for each at the caret, each on a
+    /// line of its own, as one undo step. A picture that cannot be kept is skipped and said so.
+    func insertPictures(_ pictures: [DroppedPicture]) {
+        guard isEditable, let onAttach else { return }
+        var lines: [String] = []
+        for picture in pictures {
+            do {
+                let saved = try onAttach(picture)
+                let label = saved.name.replacingOccurrences(of: "[", with: "").replacingOccurrences(of: "]", with: "")
+                lines.append("![\(label)](\(saved.link))")
+            } catch {
+                onFlash?(error.localizedDescription)
+            }
+        }
+        guard !lines.isEmpty else { return }
+        let text = textView.textStorage.string as NSString
+        let selection = textView.selectedRange
+        let lead = selection.location > 0 && text.character(at: selection.location - 1) != 10 ? "\n" : ""
+        let end = NSMaxRange(selection)
+        let tail = end < text.length && text.character(at: end) != 10 ? "\n" : ""
+        let inserted = lead + lines.joined(separator: "\n") + tail
+        let caret = selection.location + (inserted as NSString).length
+        replace(selection, with: inserted, selection: NSRange(location: caret, length: 0))
     }
 
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.

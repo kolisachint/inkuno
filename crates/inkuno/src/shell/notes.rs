@@ -1185,7 +1185,12 @@ impl Shell {
             let note = file
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("md"));
-            if file.is_file() && (note || logic::entries::is_file_shown(&file)) {
+            if file.is_file()
+                && (note
+                    || vault::is_image(&file)
+                    || vault::is_table(&file)
+                    || vault::is_attachment(&file))
+            {
                 return self.open(&file, window, cx);
             }
             if file.is_dir() && file.starts_with(&root) {
