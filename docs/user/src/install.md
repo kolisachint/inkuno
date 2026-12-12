@@ -44,7 +44,7 @@ The binary needs the WebKitGTK 4.1 libraries, which the HTML viewer (`inkuno vie
 > Universal binary: runs on Apple Silicon and Intel, macOS 11 or later
 > (including Sequoia).
 
-On macOS 26 and later, the app icon follows the system look: a dark icon in dark mode, and the clear and tinted looks too (**System Settings > Appearance > Icon & widget style**). macOS 15 and earlier show the light icon in every mode.
+On macOS 26 and later, Inkuno has a dark icon as well as the light one, and works with the clear and tinted looks. Pick the look in **System Settings > Appearance > Icon & widget style**: **Dark** with **Auto** follows light and dark mode, **Default** keeps the light icon. macOS 15 and earlier show the light icon in every mode.
 
 The app opens `.md` and `.markdown` files, and carries the user guide inside itself under `Inkuno.app/Contents/Resources/Guide/` (the same pages `inkuno guide` prints). A fresh vault seeds the same pages as `Welcome.md` plus a `Guide/` folder.
 

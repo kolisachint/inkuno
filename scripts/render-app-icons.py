@@ -4,7 +4,7 @@
 Writes:
   ios/Inkuno/Assets.xcassets/AppIcon.appiconset/Icon-1024{,-dark,-tinted}.png
       The iPhone icon: light (the brand icon), dark and tinted. iOS 18 and later pick one
-      from the Home Screen look (Settings > Display & Brightness > Home Screen & App Icons).
+      from the Home Screen icon look (touch and hold the Home Screen, Edit, Customize).
   packaging/macos/Inkuno.icon/Assets/{nib,wave}.svg
       The two layers of the macOS 26 icon (Icon Composer format). Their colours for the
       light and dark looks live in packaging/macos/Inkuno.icon/icon.json, so keep the

@@ -21,8 +21,7 @@
 # - macos-bundle (macos-26, small): when the macOS packaging changes (Info.plist, the
 #   icons, scripts/bundle-macos.sh), wraps a stand-in binary with the release script and
 #   checks the app carries the light .icns and the Assets.car that follows the dark look
-#   on macOS 26. It uploads a picture of the icon in each look (artifact
-#   `macos-icon-preview`). Output `bundle` of apple-changes; skip-macos skips it too.
+#   on macOS 26. Output `bundle` of apple-changes; skip-macos skips it too.
 # - ios-package (macos-26, beside `apple`): whenever the iOS leg runs, builds
 #   the iPhone app for devices, unsigned, and keeps inkuno-ios-unsigned.ipa as
 #   the artifact `Inkuno-ios-unsigned`, ready for Sideloadly or AltStore.
@@ -274,7 +273,6 @@ jobs:
             bundle:
               - "packaging/macos/**"
               - "scripts/bundle-macos.sh"
-              - "scripts/macos-icon-preview.swift"
               - ".github/workflows/ci.yml"
       - name: Decide the legs
         id: decide
@@ -519,8 +517,8 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
   # The macOS app as the release wraps it (scripts/bundle-macos.sh), around a stand-in binary:
-  # no Rust build, so it takes a couple of minutes. Checks both icons are in the app and
-  # draws them in the light and dark look (artifact `macos-icon-preview`).
+  # no Rust build, so it takes a couple of minutes. Checks both icons are in the app. (Which
+  # look the Dock shows is the user's Icon & widget style setting, so no picture is drawn here.)
   macos-bundle:
     name: macOS app bundle and icon
     needs: [apple-changes]
@@ -582,20 +580,7 @@ jobs:
           if not any("dark" in look.lower() for look in looks):
               sys.exit("Assets.car holds no dark look of the Inkuno icon")
           PY
-          ditto /Volumes/Inkuno/Inkuno.app "$RUNNER_TEMP/preview/Inkuno.app"
-      - name: Draw the icon in the light and dark look
-        # A picture for the reviewer; the checks above decide the job.
-        continue-on-error: true
-        run: swift scripts/macos-icon-preview.swift "$RUNNER_TEMP/preview/Inkuno.app" "$RUNNER_TEMP/icon-preview"
-      - name: Upload the icon pictures
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-icon-preview
-          path: ${{ runner.temp }}/icon-preview
-          retention-days: 14
-          if-no-files-found: warn
-          overwrite: true
+
   # The installable iPhone build, as hoomate makes it: Release, for devices, unsigned, packed as
   # inkuno-ios-unsigned.ipa and kept as the artifact "Inkuno-ios-unsigned". A sideloading tool
   # (Sideloadly, AltStore, SideStore) signs it with the owner's free Apple ID, so no signing secret
