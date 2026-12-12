@@ -373,10 +373,11 @@ final class VaultStore {
         let load = Task<VaultIndex, Error> {
             // The first build makes the index in the background too: only a refresh's few changed notes are put
             // into the live index here.
+            let fresh = current == nil
             let (read, built) = try await Task.detached(priority: .userInitiated) {
                 let notes = try Self.walk(from: root).notes
                 let read = try Self.readIndex(root: root, notes: notes, known: known)
-                return (read, current == nil ? VaultIndex(notes: read.inputs) : nil)
+                return (read, fresh ? VaultIndex(notes: read.inputs) : nil)
             }.value
             let target: VaultIndex
             if let built {
