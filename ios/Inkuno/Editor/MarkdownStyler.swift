@@ -564,8 +564,15 @@ struct MarkdownStyler {
             foreground = color(InkColor.link)
             extra[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
+        // Tags, due dates, priorities and repeats are pills, as the prototype draws them: the text in its colour on a
+        // soft wash of it. On the caret's line they are the raw text, coloured, with no wash, so editing reads clearly.
         if bits & StyleBit.tag != 0 {
-            extra[.backgroundColor] = color(InkColor.chip)
+            foreground = color(InkColor.accent)
+            if !live { extra[.backgroundColor] = color(InkColor.accent.opacity(0.10)) }
+        }
+        if let chip = taskChipColors(bits) {
+            foreground = color(chip.ink)
+            if !live { extra[.backgroundColor] = color(chip.wash) }
         }
         if bits & StyleBit.date != 0 {
             foreground = color(InkColor.accent)
@@ -582,6 +589,18 @@ struct MarkdownStyler {
         extra[.font] = spec.font()
         extra[.foregroundColor] = foreground
         return extra
+    }
+
+    /// The text colour and the wash of a task chip: p1 red, p2 amber, p3 blue; a due date grey, the accent when it is
+    /// today, red when it is past; a repeat grey. Nil for a run that is no chip.
+    private func taskChipColors(_ bits: UInt32) -> (ink: Color, wash: Color)? {
+        if bits & StyleBit.p1 != 0 { return (InkColor.alertCaution, InkColor.alertCaution.opacity(0.11)) }
+        if bits & StyleBit.p2 != 0 { return (InkColor.alertWarning, InkColor.alertWarning.opacity(0.12)) }
+        if bits & StyleBit.p3 != 0 { return (InkColor.alertNote, InkColor.alertNote.opacity(0.12)) }
+        if bits & StyleBit.dueLate != 0 { return (InkColor.red, InkColor.red.opacity(0.11)) }
+        if bits & StyleBit.dueToday != 0 { return (InkColor.accent, InkColor.accent.opacity(0.12)) }
+        if bits & (StyleBit.due | StyleBit.repeats) != 0 { return (InkColor.soft, InkColor.chip) }
+        return nil
     }
 
     /// The colour of a code token, the first of its bits that is set. Comment, keyword, string, number,

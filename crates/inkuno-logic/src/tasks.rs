@@ -2,15 +2,17 @@
 //! Todoist-style filter language that picks them across the vault.
 //!
 //! A task line is a list item (`-`, `*`, `+`, `1.`, `1)`, any indent, or inside block quotes)
-//! whose box is `[ ]`, `[x]` or `[X]`. Its metadata is plain text in the line: `due:YYYY-MM-DD`,
-//! `p1` to `p4` (a whole word), and `#tag`. Fenced code is never read as tasks. The day is
-//! always passed in: nothing here reads the clock.
+//! whose box is `[ ]`, `[x]` or `[X]`. Its metadata is plain text in the line: `due:YYYY-MM-DD`
+//! (also `due: YYYY-MM-DD` and `due YYYY-MM-DD`), `p1` to `p4` (a whole word), `#tag`, and a
+//! repeat phrase such as `every Friday` or `repeats monthly` (see `recur`). Fenced code is never
+//! read as tasks. The day is always passed in: nothing here reads the clock.
 
 use std::fmt;
 use std::ops::Range;
 
 use crate::lang::{fold, tr};
 use crate::markdown::{self, Date, MONTHS, day_number, day_of};
+use crate::recur::{self, Repeat};
 
 /// A task of a note.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +29,17 @@ pub struct Task {
     pub priority: u8,
     /// The `#tags` of the line, without the `#`, each once (the first spelling kept).
     pub tags: Vec<String>,
+    /// How often the task comes back, when the line says (`every Friday`).
+    pub repeat: Option<Repeat>,
+}
+
+impl Task {
+    /// The day the task is due on `today`'s view: its date, or, for a repeating task with none
+    /// written, the first day of its repeat from today, so that it shows in the lists anyway.
+    pub fn due_on(&self, today: Date) -> Option<Date> {
+        self.due
+            .or_else(|| (!self.done).then_some(self.repeat?.every.first_from(today)))
+    }
 }
 
 /// What a chip of a task line marks.
@@ -36,6 +49,8 @@ pub enum ChipKind {
     /// Only `p1` to `p3` have a chip: `p4` is no priority.
     Priority(u8),
     Tag,
+    /// The repeat phrase (`every 2nd Tuesday at 3 pm`).
+    Repeat,
 }
 
 /// A piece of a task line to draw as a chip: byte offsets in the line, `[start, end)`.
@@ -58,9 +73,11 @@ struct Parsed {
 
 /// The metadata a word of a task line means.
 enum Found {
-    Due(Date),
+    /// The day, and where its ten bytes `YYYY-MM-DD` start in the line.
+    Due(Date, usize),
     Priority(u8),
     Tag(String),
+    Repeat(Repeat),
 }
 
 /// One metadata word of a task line, `start..end` in bytes of the line.
@@ -93,7 +110,8 @@ pub fn chips(line: &str) -> Vec<Chip> {
         .into_iter()
         .filter_map(|m| {
             let kind = match m.found {
-                Found::Due(_) => ChipKind::Due,
+                Found::Due(..) => ChipKind::Due,
+                Found::Repeat(_) => ChipKind::Repeat,
                 Found::Priority(n) if n <= 3 => ChipKind::Priority(n),
                 Found::Priority(_) => return None,
                 Found::Tag(_) => ChipKind::Tag,
@@ -127,6 +145,84 @@ pub fn toggle_task(note_text: &str, line: usize) -> Option<String> {
 pub fn toggle_task_expecting(note_text: &str, line: usize, expected_text: &str) -> Option<String> {
     if holds_text(note_text, line, expected_text) {
         toggle_task(note_text, line)
+    } else {
+        None
+    }
+}
+
+/// The edit that completes the open repeating task on `line` (a line of text, not a note) when
+/// it is ticked on `today`: its due date moves to the next day of its repeat (written at the end
+/// of the line when it has none) and its box stays open, as Todoist does. Byte range in the line
+/// and what replaces it. `None` for a line that is not an open repeating task.
+pub fn roll(line: &str, today: Date) -> Option<(Range<usize>, String)> {
+    let p = parse(line)?;
+    if p.done {
+        return None;
+    }
+    let metas = meta(line, p.from, p.to);
+    let repeat = metas.iter().find_map(|m| match m.found {
+        Found::Repeat(r) => Some(r),
+        _ => None,
+    })?;
+    let due = metas.iter().find_map(|m| match m.found {
+        Found::Due(d, at) => Some((d, at)),
+        _ => None,
+    });
+    let next = iso(repeat.next(due.map(|(d, _)| d), today));
+    Some(match due {
+        Some((_, at)) => (at..at + 10, next),
+        None => (p.to..p.to, format!(" due:{next}")),
+    })
+}
+
+/// `2026-11-23`, as a note writes a day.
+pub fn iso((year, month, day): Date) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// The edit a tick on task line `line` makes on `today`: a repeating open task moves to its next
+/// day (see `roll`), any other flips its box (see `toggle_edit`). Byte range in the note and what
+/// replaces it.
+pub fn complete_edit(note_text: &str, line: usize, today: Date) -> Option<(Range<usize>, String)> {
+    let (_, text) = outside_code(note_text).find(|&(n, _)| n == line)?;
+    let start = line_start(note_text, line);
+    if let Some((range, with)) = roll(text, today) {
+        return Some((start + range.start..start + range.end, with));
+    }
+    toggle_edit(note_text, line).map(|(r, w)| (r, w.to_string()))
+}
+
+/// `complete_edit` for the task whose text is `expected_text`: `None` when the line no longer holds it.
+pub fn complete_edit_expecting(
+    note_text: &str,
+    line: usize,
+    expected_text: &str,
+    today: Date,
+) -> Option<(Range<usize>, String)> {
+    if holds_text(note_text, line, expected_text) {
+        complete_edit(note_text, line, today)
+    } else {
+        None
+    }
+}
+
+/// The note after a tick on task line `line` on `today` (see `complete_edit`).
+pub fn complete_task(note_text: &str, line: usize, today: Date) -> Option<String> {
+    let (range, with) = complete_edit(note_text, line, today)?;
+    let mut out = note_text.to_string();
+    out.replace_range(range, &with);
+    Some(out)
+}
+
+/// `complete_task` for the task whose text is `expected_text`: `None` when the line no longer holds it.
+pub fn complete_task_expecting(
+    note_text: &str,
+    line: usize,
+    expected_text: &str,
+    today: Date,
+) -> Option<String> {
+    if holds_text(note_text, line, expected_text) {
+        complete_task(note_text, line, today)
     } else {
         None
     }
@@ -218,7 +314,11 @@ fn task_of(line_no: usize, line: &str) -> Option<Task> {
     let p = parse(line)?;
     let metas = meta(line, p.from, p.to);
     let due = metas.iter().find_map(|m| match m.found {
-        Found::Due(d) => Some(d),
+        Found::Due(d, _) => Some(d),
+        _ => None,
+    });
+    let repeat = metas.iter().find_map(|m| match m.found {
+        Found::Repeat(r) => Some(r),
         _ => None,
     });
     let priority = metas
@@ -245,6 +345,7 @@ fn task_of(line_no: usize, line: &str) -> Option<Task> {
         due,
         priority,
         tags,
+        repeat,
     })
 }
 
@@ -312,12 +413,39 @@ fn parse(line: &str) -> Option<Parsed> {
 fn meta(line: &str, from: usize, to: usize) -> Vec<Meta> {
     let text = &line[from..to];
     let code = code_spans(text);
+    let repeat = recur::find(text, &code);
+    let in_repeat = |at: usize| repeat.is_some_and(|f| (f.start..f.end).contains(&at));
     let mut out = Vec::new();
-    for (start, word) in words(text) {
-        if code.iter().any(|span| span.contains(&start)) {
+    let words = words(text);
+    let mut k = 0;
+    while k < words.len() {
+        let (start, word) = words[k];
+        k += 1;
+        if code.iter().any(|span| span.contains(&start)) || in_repeat(start) {
+            continue;
+        }
+        // `due: 2027-02-09` and `due 2027-02-09`: the date is the next word.
+        let lower = word.to_ascii_lowercase();
+        if (lower == "due:" || lower == "due")
+            && let Some(&(at, next)) = words.get(k)
+            && let Some(d) = parse_iso(&next[..next.len().min(10)])
+            && next[10.min(next.len())..]
+                .chars()
+                .all(|c| ",;.)".contains(c))
+        {
+            out.push(Meta {
+                start: from + start,
+                end: from + at + 10,
+                found: Found::Due(d, from + at),
+            });
+            k += 1;
             continue;
         }
         if let Some((len, found)) = meta_word(word) {
+            let found = match found {
+                Found::Due(d, at) => Found::Due(d, from + start + at),
+                other => other,
+            };
             out.push(Meta {
                 start: from + start,
                 end: from + start + len,
@@ -325,10 +453,22 @@ fn meta(line: &str, from: usize, to: usize) -> Vec<Meta> {
             });
         }
     }
+    if let Some(f) = repeat {
+        let at = out.partition_point(|m| m.start < from + f.start);
+        out.insert(
+            at,
+            Meta {
+                start: from + f.start,
+                end: from + f.end,
+                found: Found::Repeat(f.repeat),
+            },
+        );
+    }
     out
 }
 
-/// The metadata a whole word is: its length in bytes and what it means.
+/// The metadata a whole word is: its length in bytes and what it means. A due date's offset is
+/// in the word; a comma or full stop after it is not part of it.
 fn meta_word(word: &str) -> Option<(usize, Found)> {
     if let Some(name) = word.strip_prefix('#') {
         // The tag rule of the editor (`markdown::tag_len`): a name that is not all digits.
@@ -339,7 +479,8 @@ fn meta_word(word: &str) -> Option<(usize, Found)> {
         return Some((1 + len, Found::Tag(name[..len].to_string())));
     }
     if word.len() >= 4 && word.as_bytes()[..4].eq_ignore_ascii_case(b"due:") {
-        return parse_iso(&word[4..]).map(|d| (word.len(), Found::Due(d)));
+        let date = word[4..].trim_end_matches([',', ';', '.', ')']);
+        return parse_iso(date).map(|d| (4 + date.len(), Found::Due(d, 4)));
     }
     let b = word.as_bytes();
     if b.len() == 2 && b[0].eq_ignore_ascii_case(&b'p') && (b'1'..=b'4').contains(&b[1]) {
@@ -357,7 +498,22 @@ fn title(line: &str, from: usize, to: usize, metas: &[Meta]) -> String {
         at = m.end;
     }
     kept.push_str(&line[at..to]);
-    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut title = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The dash or comma that led to metadata no longer leads anywhere: `Walk — every day`.
+    loop {
+        let trimmed = title
+            .trim_end_matches([',', ';'])
+            .trim_end()
+            .trim_end_matches(" —")
+            .trim_end_matches(" –")
+            .trim_end_matches(" -")
+            .trim_end();
+        if trimmed.len() == title.len() {
+            break;
+        }
+        title.truncate(trimmed.len());
+    }
+    title
 }
 
 /// The whitespace-separated words of `text`, with their byte offsets in it.
@@ -958,7 +1114,7 @@ fn eval(expr: &Expr, task: &Task, path: &str, today: Date) -> bool {
 }
 
 fn test(t: &Test, task: &Task, path: &str, today: Date) -> bool {
-    let due = task.due;
+    let due = task.due_on(today);
     let now = day_number(today);
     match t {
         Test::All => true,
@@ -1158,6 +1314,102 @@ mod tests {
         assert_eq!(t.due, None);
         // An unclosed backtick is plain text: the word after it is a tag.
         assert_eq!(one("- [ ] ` #tag").tags, ["tag"]);
+    }
+
+    #[test]
+    fn the_vault_formats_of_dates_and_repeats_are_read() {
+        let t =
+            one("- [ ] Do an outdoor activity — repeats every Friday, due:2026-12-11 p1 #health");
+        assert_eq!(t.due, Some((2026, 12, 11)));
+        assert_eq!(t.priority, 1);
+        assert_eq!(t.title, "Do an outdoor activity");
+        assert_eq!(
+            t.repeat.map(|r| r.every),
+            Some(crate::recur::Every::Weeks(1, 1 << 4))
+        );
+        let t = one("- [ ] Book review - repeats:every 2nd Tuesday at 3 pm, due: 2027-02-09");
+        assert_eq!(t.due, Some((2027, 2, 9)));
+        assert_eq!(t.title, "Book review");
+        assert_eq!(t.repeat.and_then(|r| r.time), Some((15, 0)));
+        assert_eq!(
+            one("- [ ] Renew — due 2026-12-15").due,
+            Some((2026, 12, 15))
+        );
+        assert_eq!(
+            one("- [ ] fix, due:2026-12-15, p2").due,
+            Some((2026, 12, 15))
+        );
+        // `due` as a plain word stays in the title.
+        assert_eq!(
+            one("- [ ] pay what is due today").title,
+            "pay what is due today"
+        );
+    }
+
+    #[test]
+    fn a_repeating_task_without_a_date_shows_from_today() {
+        let t = one("- [ ] Water plants every monday");
+        assert_eq!(t.due, None);
+        // 2026-12-10 is a Thursday: the first Monday on or after it.
+        assert_eq!(t.due_on(TODAY), Some((2026, 12, 14)));
+        let f = parse_filter("7 days").unwrap();
+        assert!(matches(&f.groups[0].1, &t, "a.md", TODAY));
+    }
+
+    #[test]
+    fn ticking_a_repeating_task_moves_its_date_and_keeps_it_open() {
+        let note = "# Tasks\n- [ ] Walk — repeats every Friday, due:2026-12-11 p1\n- [ ] once";
+        let rolled = complete_task(note, 1, (2026, 12, 11)).unwrap();
+        assert_eq!(
+            rolled,
+            "# Tasks\n- [ ] Walk — repeats every Friday, due:2026-12-18 p1\n- [ ] once"
+        );
+        // A plain task is checked.
+        assert_eq!(
+            complete_task(note, 2, (2026, 12, 11)).unwrap(),
+            "# Tasks\n- [ ] Walk — repeats every Friday, due:2026-12-11 p1\n- [x] once"
+        );
+        // A repeat with no date gets one written at the end of the line.
+        assert_eq!(
+            complete_task("- [ ] Stretch every day", 0, (2026, 12, 11)).unwrap(),
+            "- [ ] Stretch every day due:2026-12-12"
+        );
+        // The two-word form moves the date in place.
+        assert_eq!(
+            complete_task(
+                "- [ ] Meet repeats:every 2nd Tuesday at 3 pm, due: 2027-02-09",
+                0,
+                (2027, 2, 9)
+            )
+            .unwrap(),
+            "- [ ] Meet repeats:every 2nd Tuesday at 3 pm, due: 2027-03-09"
+        );
+        // A checked repeating task unchecks like any other.
+        assert_eq!(
+            complete_task("- [x] Walk every day", 0, (2026, 12, 11)).unwrap(),
+            "- [ ] Walk every day"
+        );
+        // A stale tick does nothing.
+        assert_eq!(
+            complete_task_expecting(note, 2, "Walk", (2026, 12, 11)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_repeat_phrase_is_a_chip() {
+        let line = "- [ ] Walk every day p1";
+        let kinds: Vec<_> = chips(line)
+            .iter()
+            .map(|c| (c.kind, &line[c.start..c.end]))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (ChipKind::Repeat, "every day"),
+                (ChipKind::Priority(1), "p1")
+            ]
+        );
     }
 
     #[test]

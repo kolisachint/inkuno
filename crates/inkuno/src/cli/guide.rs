@@ -73,6 +73,10 @@ const PAGES: &[(&str, &str)] = &[
         "agents",
         include_str!("../../../../docs/user/src/agents.md"),
     ),
+    (
+        "vault-agents",
+        include_str!("../../../../docs/user/src/vault-agents.md"),
+    ),
 ];
 
 /// The names of the pages, in the order of the book.

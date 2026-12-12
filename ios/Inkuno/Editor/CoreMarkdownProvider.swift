@@ -80,7 +80,27 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         let runs = InkunoCore.lineStyleRuns(line: line).compactMap { run in
             Self.run(run.startUtf16, run.lenUtf16, run.bits, Self.bitMap)
         }
-        return runs + Self.dateRuns(in: line)
+        return runs + Self.dateRuns(in: line) + Self.taskChipRuns(in: line)
+    }
+
+    /// The chips of a task line (`taskChipsOn`): its due date, priority and repeat, drawn as coloured pills. Tags
+    /// already come with the core's tag bit.
+    private static func taskChipRuns(in line: String) -> [StyleRun] {
+        guard line.contains("[ ]") || line.contains("[x]") || line.contains("[X]") else { return [] }
+        return InkunoCore.taskChipsOn(line: line, todayIso: DayISO.of(.now)).compactMap { chip in
+            let bit: UInt32
+            switch chip.kind {
+            case "due": bit = StyleBit.due
+            case "due-today": bit = StyleBit.dueToday
+            case "due-late": bit = StyleBit.dueLate
+            case "p1": bit = StyleBit.p1
+            case "p2": bit = StyleBit.p2
+            case "p3": bit = StyleBit.p3
+            case "repeat": bit = StyleBit.repeats
+            default: return nil
+            }
+            return StyleRun(startUTF16: Int(chip.startUtf16), lenUTF16: Int(chip.lenUtf16), bits: bit)
+        }
     }
 
     func codeStyleRuns(line: String, lang: String) -> [StyleRun] {

@@ -601,6 +601,35 @@ impl Editor {
                             );
                         }
                     }
+                    // A task's due date, priority and repeat are pills too, each in its colour (`task_chip`).
+                    let flags = &row.marks(&self.content[row.start..end]).flags;
+                    let mut i = 0;
+                    while i < flags.len() {
+                        let bits = flags[i] & md::TASK_CHIPS;
+                        if bits == 0 {
+                            i += 1;
+                            continue;
+                        }
+                        let start = i;
+                        while i < flags.len() && flags[i] & md::TASK_CHIPS == bits {
+                            i += 1;
+                        }
+                        let run = self
+                            .content
+                            .get(row.start + start..row.start + i)
+                            .unwrap_or("");
+                        if let Some((_, wash)) = task_chip(&t, bits, run) {
+                            for (x, y, width) in spans_of(start..i) {
+                                window.paint_quad(
+                                    fill(
+                                        block(x - pad, text_top + y + lift, width + pad * 2., tall),
+                                        wash,
+                                    )
+                                    .corner_radii(t.small()),
+                                );
+                            }
+                        }
+                    }
                     // Quiet: inline code is a chip, 4 px out on each side of the code (the text keeps its place), with a 1 px rim.
                     if let Some(chip) = t.chip {
                         let scale = t.size / crate::logic::prefs::Prefs::SIZE;

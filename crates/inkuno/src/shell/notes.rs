@@ -1177,6 +1177,33 @@ impl Shell {
             .unwrap_or_else(|| root.join("New.md"));
         let target = logic::wiki::note_at(&root, &from, address);
         if !self.notes.iter().any(|n| n.path == target) {
+            // Not a note of the vault: the file as written, when it is on disk. A PDF or a picture
+            // opens the way the file list opens it; a note or a document outside the vault (a link
+            // to `../../Cloud Documents/…`, beside the vault) too; a folder of the vault reads as its
+            // list page, any other folder opens in the system's file manager.
+            let file = logic::wiki::file_at(&root, &from, address);
+            let note = file
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"));
+            if file.is_file()
+                && (note
+                    || vault::is_image(&file)
+                    || vault::is_table(&file)
+                    || vault::is_attachment(&file))
+            {
+                return self.open(&file, window, cx);
+            }
+            if file.is_dir() && file.starts_with(&root) {
+                return self.open_listing(file, window, cx);
+            }
+            // Any other file (a Pages or Word document) or folder: the system's application.
+            if file.exists() {
+                #[cfg(test)]
+                self.opened.push(file.clone());
+                #[cfg(not(test))]
+                cx.open_with_system(&file);
+                return;
+            }
             let shown = address.to_string();
             return self.say(
                 Tone::Failed,

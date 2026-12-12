@@ -11,6 +11,7 @@
 //! (`history`), the paths and trash names (`files`), the links (`wiki`), the comments (`comments`), the note's name from its text (`titles`),
 //! the merge of an outside change (`merging`), and the vault index with its search (`index`).
 
+mod attach;
 mod blocks;
 mod changes;
 mod commands;

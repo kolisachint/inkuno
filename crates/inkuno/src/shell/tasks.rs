@@ -124,14 +124,14 @@ impl Shell {
         {
             // The open text may have moved the task: its line is read from the text shown.
             let text = self.panes[tab].editor.read(cx).text().to_string();
-            let Some((range, mark)) =
-                live_line(&text, line, title).and_then(|line| task::toggle_edit(&text, line))
+            let Some((range, mark)) = live_line(&text, line, title)
+                .and_then(|line| task::complete_edit(&text, line, today()))
             else {
                 return;
             };
             self.panes[tab]
                 .editor
-                .update(cx, |e, cx| e.absorb(&[(range, mark.to_string())], cx));
+                .update(cx, |e, cx| e.absorb(&[(range, mark)], cx));
             self.panes[tab].dirty = true;
             self.in_pane(tab, |this| {
                 this.flush_one(cx);
@@ -161,13 +161,13 @@ impl Shell {
             }
         };
         let base = platform::sidecar::display(home.as_ref(), path, &raw);
-        let Some((range, mark)) =
-            live_line(&base, line, title).and_then(|line| task::toggle_edit(&base, line))
+        let Some((range, mark)) = live_line(&base, line, title)
+            .and_then(|line| task::complete_edit(&base, line, today()))
         else {
             return;
         };
         let mut shown = base.clone();
-        shown.replace_range(range, mark);
+        shown.replace_range(range, &mark);
         let author = self.revision_author();
         match vault::save_quiet(home.as_ref(), path, &shown, &base, &author) {
             Ok(Quiet::Saved { content }) => self.set_note_text(path, content),

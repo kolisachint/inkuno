@@ -391,8 +391,18 @@ impl Shell {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         let dirs = note_dir.into_iter().chain(self.vault.clone()).collect();
+        // A note of the vault (not a template): dropped files go to its `Attachments/` folder.
+        let attach = self.vault.clone().and_then(|root| {
+            let path = self.pane().path.clone()?;
+            if vault::in_templates(&root, &path) {
+                return None;
+            }
+            let rel = path.strip_prefix(&root).ok()?.to_str()?.replace('\\', "/");
+            Some((root, rel))
+        });
         self.pane().editor.update(cx, |e, _| {
             e.set_dirs(dirs);
+            e.set_attach(attach);
         });
     }
 

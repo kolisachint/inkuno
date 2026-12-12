@@ -90,6 +90,14 @@ enum StyleBit {
     static let comment: UInt32 = 1 << 12
     static let type: UInt32 = 1 << 13
     static let function: UInt32 = 1 << 14
+    /// A task's chips, from `taskChipsOn`: its due date (plain, today, past), its priority and its repeat.
+    static let due: UInt32 = 1 << 15
+    static let dueToday: UInt32 = 1 << 16
+    static let dueLate: UInt32 = 1 << 17
+    static let p1: UInt32 = 1 << 18
+    static let p2: UInt32 = 1 << 19
+    static let p3: UInt32 = 1 << 20
+    static let repeats: UInt32 = 1 << 21
 }
 
 /// A span of one line, relative to the line start. Runs may overlap; their bits add up.

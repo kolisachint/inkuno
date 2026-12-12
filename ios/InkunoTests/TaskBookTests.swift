@@ -47,13 +47,25 @@ final class TaskBookTests: XCTestCase {
         try write("Inbox.md", "- [ ] Buy milk\n")
         let book = TaskBook()
 
-        let done = try await book.flip(path: "Inbox.md", line: 0, expecting: "Buy milk", in: store)
+        let done = try await book.flip(path: "Inbox.md", line: 0, expecting: "Buy milk", in: store).done
         XCTAssertTrue(done)
         XCTAssertEqual(try read("Inbox.md"), "- [x] Buy milk\n")
 
-        let reopened = try await book.flip(path: "Inbox.md", line: 0, expecting: nil, in: store)
+        let reopened = try await book.flip(path: "Inbox.md", line: 0, expecting: nil, in: store).done
         XCTAssertFalse(reopened)
         XCTAssertEqual(try read("Inbox.md"), "- [ ] Buy milk\n")
+    }
+
+    func testFlipMovesARepeatingTaskToItsNextDay() async throws {
+        try write("Inbox.md", "- [ ] Walk — repeats every Friday, due:2026-12-11 p1\n")
+        let book = TaskBook()
+        let tick = try await book.flip(path: "Inbox.md", line: 0, expecting: nil, today: "2026-12-11", in: store)
+        XCTAssertFalse(tick.done)
+        XCTAssertTrue(tick.rolled)
+        XCTAssertEqual(try read("Inbox.md"), "- [ ] Walk — repeats every Friday, due:2026-12-18 p1\n")
+        // Undo puts the date back.
+        try await book.undoRoll(path: "Inbox.md", line: 0, tick: tick, in: store)
+        XCTAssertEqual(try read("Inbox.md"), "- [ ] Walk — repeats every Friday, due:2026-12-11 p1\n")
     }
 
     func testFlipRefusesALineThatChanged() async throws {

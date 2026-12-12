@@ -198,6 +198,20 @@ pub fn toggle_task(text: String, line_start_utf16: u64) -> Option<TextEdit> {
     Some(spliced(&text, splice, caret..caret))
 }
 
+/// `toggle_task` as a tick on `today_iso` (`2026-11-23`) does it: an open repeating task
+/// (`every Friday`) moves its due date to the next day and its box stays open. With a day it
+/// cannot read, the box flips as `toggle_task` flips it.
+#[uniffi::export]
+pub fn complete_task(text: String, line_start_utf16: u64, today_iso: String) -> Option<TextEdit> {
+    let Some(today) = inkuno_logic::tasks::parse_iso(&today_iso) else {
+        return toggle_task(text, line_start_utf16);
+    };
+    let at = byte_offset(&text, line_start_utf16);
+    let splice = edits::flip_task_on(&text, at, today)?;
+    let caret = splice.0.start + splice.1.len();
+    Some(spliced(&text, splice, caret..caret))
+}
+
 /// The text of the whole lines the selection touches (the block menu's Copy), without the final
 /// line break. A selection ending at the start of a line does not take it.
 #[uniffi::export]
@@ -378,6 +392,11 @@ mod tests {
         let edit = toggle_task(text.into(), 2).unwrap();
         assert_eq!(apply(text, &edit), "a\n- [x] b");
         assert_eq!(toggle_task(text.into(), 0), None);
+        let text = "a\n- [ ] b every day due:2026-12-11";
+        let edit = complete_task(text.into(), 2, "2026-12-11".into()).unwrap();
+        assert_eq!(apply(text, &edit), "a\n- [ ] b every day due:2026-12-12");
+        let edit = complete_task("- [ ] b".into(), 0, "2026-12-11".into()).unwrap();
+        assert_eq!(apply("- [ ] b", &edit), "- [x] b");
     }
 
     #[test]

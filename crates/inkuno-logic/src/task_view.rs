@@ -51,9 +51,11 @@ pub fn run(filter: &Filter, notes: &[NoteTasks], today: Date) -> Vec<Group> {
                     n.tasks
                         .iter()
                         .filter(|task| matches(expr, task, &n.rel, today))
-                        .map(move |task| Row {
-                            note,
-                            task: task.clone(),
+                        .map(move |task| {
+                            // A repeating task with no date written shows on its next day.
+                            let mut task = task.clone();
+                            task.due = task.due_on(today);
+                            Row { note, task }
                         })
                 })
                 .collect();

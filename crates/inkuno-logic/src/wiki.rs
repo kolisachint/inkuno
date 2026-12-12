@@ -80,6 +80,19 @@ pub fn links_kept<'a>(mut names: impl Iterator<Item = &'a str>, old: &str, new: 
 /// from the root, anything else from the folder of `from`. `.` and `..` are resolved, and `.md` is
 /// added when the address has none.
 pub fn note_at(root: &Path, from: &Path, address: &str) -> PathBuf {
+    let out = file_at(root, from, address);
+    if !out.to_string_lossy().to_lowercase().ends_with(".md") {
+        let mut name = out.into_os_string();
+        name.push(".md");
+        return name.into();
+    }
+    out
+}
+
+/// The file a relative address names, as written: like `note_at`, but no `.md` is added. A link to a
+/// PDF, a picture or a folder, or one that leaves the vault (`../../Cloud Documents/CV.pdf` from a
+/// vault that sits beside that folder), names this path.
+pub fn file_at(root: &Path, from: &Path, address: &str) -> PathBuf {
     let base = match address.starts_with('/') {
         true => root,
         false => from.parent().unwrap_or(root),
@@ -93,11 +106,6 @@ pub fn note_at(root: &Path, from: &Path, address: &str) -> PathBuf {
             }
             part => out.push(part),
         }
-    }
-    if !out.to_string_lossy().to_lowercase().ends_with(".md") {
-        let mut name = out.into_os_string();
-        name.push(".md");
-        return name.into();
     }
     out
 }
@@ -869,6 +877,18 @@ mod embed_tests {
             note_at(root, from, "Note.v2"),
             Path::new("/v/sous/Note.v2.md")
         );
+        // Out of the vault, to a file that is not a note: the path as written.
+        let from = Path::new("/d/Cloud Notes/Areas/Career/CV.md");
+        let root = Path::new("/d/Cloud Notes");
+        assert_eq!(
+            file_at(root, from, "../../../Cloud Documents/Career/CV 2026.pdf"),
+            Path::new("/d/Cloud Documents/Career/CV 2026.pdf")
+        );
+        assert_eq!(
+            note_at(root, from, "../../../Cloud Documents/Career/CV 2026.pdf"),
+            Path::new("/d/Cloud Documents/Career/CV 2026.pdf.md")
+        );
+        let (root, from) = (Path::new("/v"), Path::new("/v/sous/Lien.md"));
         // A rename in the same folder keeps the form of each address, its anchor too.
         let (old, new) = (Path::new("/v/sous/Vieux.md"), Path::new("/v/sous/Neuf.md"));
         let text = "# A\n[x](Vieux.md) [y](/sous/Vieux.md#Titre) [z](../sous/Vieux.md) [w](Autre.md)\n\

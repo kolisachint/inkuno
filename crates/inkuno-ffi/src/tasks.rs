@@ -18,10 +18,12 @@ pub struct TaskItem {
     /// 1 to 4. 4 when the line has no priority.
     pub priority: u8,
     pub tags: Vec<String>,
+    /// How often the task comes back, as its chip says it (`Every Friday`), when it repeats.
+    pub repeats: Option<String>,
 }
 
 /// A chip of a task line, in UTF-16 units (what UITextView counts). `kind` is `due`, `p1`, `p2`,
-/// `p3` or `tag`.
+/// `p3`, `tag` or `repeat`.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct TaskChip {
     pub start_utf16: u32,
@@ -74,6 +76,7 @@ fn item(task: logic::Task) -> TaskItem {
         due: task.due.map(lang::date_name),
         priority: task.priority,
         tags: task.tags,
+        repeats: task.repeat.map(|r| r.label()),
     }
 }
 
@@ -95,9 +98,35 @@ pub fn task_chips(line: String) -> Vec<TaskChip> {
                 logic::ChipKind::Due => "due".to_string(),
                 logic::ChipKind::Priority(n) => format!("p{n}"),
                 logic::ChipKind::Tag => "tag".to_string(),
+                logic::ChipKind::Repeat => "repeat".to_string(),
             },
         })
         .collect()
+}
+
+/// `task_chips` read on `today_iso` (`2026-11-23`), for the editor's pills: a due date's kind is
+/// `due-today` when it is today and `due-late` when it is past, else `due`; the other kinds are
+/// those of `task_chips`.
+#[uniffi::export]
+pub fn task_chips_on(line: String, today_iso: String) -> Vec<TaskChip> {
+    let today = logic::parse_iso(&today_iso);
+    let mut chips = task_chips(line.clone());
+    for (chip, logic_chip) in chips.iter_mut().zip(logic::chips(&line)) {
+        if chip.kind != "due" {
+            continue;
+        }
+        let text = &line[logic_chip.start..logic_chip.end];
+        let day = (0..text.len().saturating_sub(9))
+            .find_map(|at| text.get(at..at + 10).and_then(logic::parse_iso));
+        if let (Some(day), Some(today)) = (day, today) {
+            if day < today {
+                chip.kind = "due-late".into();
+            } else if day == today {
+                chip.kind = "due-today".into();
+            }
+        }
+    }
+    chips
 }
 
 /// The note with the box of its task on `line` flipped, or `None` when that line is not a task.
@@ -115,6 +144,32 @@ pub fn toggle_task_line_expecting(
     expected_text: String,
 ) -> Option<String> {
     logic::toggle_task_expecting(&text, line as usize, &expected_text)
+}
+
+/// The note after a tick on the task on `line` on `today_iso` (`2026-11-23`): an open repeating task
+/// moves its due date to the next day and stays open; any other flips its box. `None` when that line
+/// is not a task. With a day it cannot read, the box flips.
+#[uniffi::export]
+pub fn complete_task_line(text: String, line: u32, today_iso: String) -> Option<String> {
+    match logic::parse_iso(&today_iso) {
+        Some(today) => logic::complete_task(&text, line as usize, today),
+        None => logic::toggle_task(&text, line as usize),
+    }
+}
+
+/// `complete_task_line` for the task whose text is `expected_text`: `None` when the line no longer
+/// holds that task.
+#[uniffi::export]
+pub fn complete_task_line_expecting(
+    text: String,
+    line: u32,
+    expected_text: String,
+    today_iso: String,
+) -> Option<String> {
+    match logic::parse_iso(&today_iso) {
+        Some(today) => logic::complete_task_expecting(&text, line as usize, &expected_text, today),
+        None => logic::toggle_task_expecting(&text, line as usize, &expected_text),
+    }
 }
 
 /// The tasks of `notes` that the query picks, one group per list of the query. `today_iso` is
@@ -137,7 +192,11 @@ pub fn filter_tasks(query: String, notes: Vec<NoteTasksInput>, today_iso: String
         .flat_map(|note| {
             logic::tasks_in(&note.text)
                 .into_iter()
-                .map(move |task| (note.path.clone(), task))
+                .map(move |mut task| {
+                    // A repeating task with no date written shows on its next day.
+                    task.due = task.due_on(today);
+                    (note.path.clone(), task)
+                })
         })
         .collect();
     let groups = filter
@@ -225,6 +284,19 @@ mod tests {
     }
 
     #[test]
+    fn chips_on_a_day_tell_today_and_late_apart() {
+        let kinds = |line: &str| -> Vec<String> {
+            task_chips_on(line.into(), "2026-12-12".into())
+                .into_iter()
+                .map(|c| c.kind)
+                .collect()
+        };
+        assert_eq!(kinds("- [ ] a due:2026-12-11 p1"), ["due-late", "p1"]);
+        assert_eq!(kinds("- [ ] a due: 2026-12-12"), ["due-today"]);
+        assert_eq!(kinds("- [ ] a every day due:2026-12-13"), ["repeat", "due"]);
+    }
+
+    #[test]
     fn chips_of_a_plain_line_are_empty() {
         assert!(task_chips("plain #tag".into()).is_empty());
     }
@@ -254,6 +326,32 @@ mod tests {
         );
         // Checked, the task keeps its text: the same toggle flips it back.
         assert_eq!(toggle_task_line_expecting(toggled, 3, expected), Some(text));
+    }
+
+    #[test]
+    fn a_repeating_task_rolls_on_and_shows_without_a_date() {
+        let text = "- [ ] Walk — repeats every Friday, due:2026-12-11 p1".to_string();
+        let tasks = tasks_in_note(text.clone());
+        assert_eq!(tasks[0].repeats.as_deref(), Some("Every Fri"));
+        assert_eq!(tasks[0].title, "Walk");
+        assert_eq!(
+            complete_task_line(text.clone(), 0, "2026-12-11".into()).as_deref(),
+            Some("- [ ] Walk — repeats every Friday, due:2026-12-18 p1")
+        );
+        assert_eq!(
+            complete_task_line_expecting(text.clone(), 0, "Other".into(), "2026-12-11".into()),
+            None
+        );
+        // A repeat with no date is due on its next day in the lists.
+        let found = filter_tasks(
+            "7 days".into(),
+            vec![note("a.md", "- [ ] Stretch every monday")],
+            "2026-12-12".into(),
+        );
+        assert_eq!(
+            found.groups[0].tasks[0].task.due.as_deref(),
+            Some("2026-12-14")
+        );
     }
 
     #[test]

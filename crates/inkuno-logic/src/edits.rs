@@ -264,6 +264,28 @@ pub fn flip_task(text: &str, at: usize) -> Option<Splice> {
     Some(flip_box(text, lr.start + box_at))
 }
 
+/// `flip_box` as a tick on `today` does it: when the box at `at` is that of an open repeating task
+/// (`every Friday`), its due date moves to the next day and the box stays open (`tasks::roll`).
+pub fn flip_box_on(text: &str, at: usize, today: md::Date) -> Splice {
+    let lr = line_range(text, at);
+    let line = &text[lr.clone()];
+    let own_box = md::task_box(line).is_some_and(|(box_at, _)| lr.start + box_at == at);
+    match own_box.then(|| crate::tasks::roll(line, today)).flatten() {
+        Some((range, with)) => (lr.start + range.start..lr.start + range.end, with),
+        None => flip_box(text, at),
+    }
+}
+
+/// `flip_task` as a tick on `today` does it (see `flip_box_on`).
+pub fn flip_task_on(text: &str, at: usize, today: md::Date) -> Option<Splice> {
+    let lr = line_range(text, at);
+    if in_code(text, lr.start) {
+        return None;
+    }
+    let (box_at, _) = md::task_box(&text[lr.clone()])?;
+    Some(flip_box_on(text, lr.start + box_at, today))
+}
+
 /// Where the content of a line starts: after its heading, list or quote marker (and, for an
 /// ordered task, its box), else after its indent.
 fn content_start(line: &str) -> usize {
@@ -563,6 +585,17 @@ mod tests {
         assert_eq!(flip_task("1. [x] b", 0), Some((4..5, " ".into())));
         assert_eq!(flip_task("- b", 0), None);
         assert_eq!(flip_task("```\n- [ ] b\n```", 4), None);
+        // A repeating task moves its date and stays open.
+        let today = (2026, 12, 11);
+        assert_eq!(
+            flip_task_on("a\n- [ ] walk every day due:2026-12-11", 3, today),
+            Some((27..37, "2026-12-12".into()))
+        );
+        assert_eq!(flip_task_on("- [ ] b", 0, today), Some((3..4, "x".into())));
+        assert_eq!(
+            flip_box_on("- [x] walk every day", 2, today),
+            (3..4, " ".into())
+        );
     }
 
     #[test]

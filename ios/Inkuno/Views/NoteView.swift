@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import QuickLook
+import UniformTypeIdentifiers
 import InkunoCore
 
 /// A request from the palette's `>` commands to open a segment of the panel for a note. `id` makes each
@@ -87,6 +89,13 @@ struct NoteView: View {
     @State private var figureEditing = false
     /// The figure the magnifier opened: its fullscreen viewer shows while it is set.
     @State private var viewerItem: ViewerItem?
+    /// A file a link names that is not a note (a PDF, a picture, a document): Quick Look shows it while set.
+    @State private var previewURL: URL?
+    /// A file a link names outside the vault and every folder the app may read: the alert offers to let the app
+    /// read its folder.
+    @State private var unreachableLink: URL?
+    /// The folder picker for `unreachableLink` is up.
+    @State private var showLinkedFolderImporter = false
 
     init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }) {
         self.url = url
@@ -243,6 +252,37 @@ struct NoteView: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .quickLookPreview($previewURL)
+        .alert(
+            "Open “\(unreachableLink?.lastPathComponent ?? "")”?",
+            isPresented: Binding(
+                get: { unreachableLink != nil && !showLinkedFolderImporter },
+                set: { if !$0 && !showLinkedFolderImporter { unreachableLink = nil } }
+            )
+        ) {
+            Button("Choose Folder…") { showLinkedFolderImporter = true }
+            Button("Cancel", role: .cancel) { unreachableLink = nil }
+        } message: {
+            Text(
+                "It is in “\(unreachableLink?.deletingLastPathComponent().lastPathComponent ?? "")”, outside your notes folder. "
+                    + "Choose that folder, or one that holds it, once, and links into it open from then on."
+            )
+        }
+        .fileImporter(isPresented: $showLinkedFolderImporter, allowedContentTypes: [.folder]) { result in
+            let wanted = unreachableLink
+            unreachableLink = nil
+            switch result {
+            case .success(let folder):
+                do {
+                    try vault.addLinkedFolder(folder)
+                    if let wanted { openFile(wanted) }
+                } catch {
+                    flash(error.localizedDescription)
+                }
+            case .failure(let error):
+                flash(error.localizedDescription)
+            }
         }
         .fullScreenCover(item: $viewerItem) { item in
             FigureViewer(
@@ -425,6 +465,9 @@ struct NoteView: View {
         editor.onOpenComment = { openedComment = $0 }
         editor.onFigureEditing = { figureEditing = $0 }
         editor.onFlash = { flash($0) }
+        editor.onAttach = { picture in
+            try vault.saveAttachment(picture.data, name: picture.name, ext: picture.ext, forNote: file)
+        }
         editor.onViewFigure = { placed, image in
             viewerItem = ViewerItem(placed: placed, image: image)
         }
@@ -466,27 +509,41 @@ struct NoteView: View {
         switch link.kind {
         case .wiki:
             let inner = String(markup.dropFirst(2).dropLast(2))
-            guard let target = InkunoCore.linkTarget(inner: inner),
-                  let found = try? vault.searchIndex().resolve(name: target.note),
-                  let noteURL = vault.noteURL(path: found.path)
-            else {
+            guard let target = InkunoCore.linkTarget(inner: inner) else {
                 showPalette(query: link.target)
                 return
             }
-            showNote(noteURL, anchor: target.anchor)
+            // The index is read in the background if nothing built it yet, so the tap never stalls the editor.
+            Task {
+                guard let found = try? await vault.loadIndex().resolve(name: target.note),
+                      let noteURL = vault.noteURL(path: found.path)
+                else {
+                    showPalette(query: link.target)
+                    return
+                }
+                showNote(noteURL, anchor: target.anchor)
+            }
         case .note:
             // The core resolves the path from this note's folder, or the vault for a leading "/"
-            // (`resolve_note_link`): `..` stays inside the vault and `.md` is added when missing.
+            // (`resolve_note_link`): `.md` is added when missing.
             let anchor = link.anchor.map { InkunoCore.LinkAnchor.heading(title: $0) } ?? .whole
             // A note outside the vault (a scratch note) links from the vault's root, as the desktop's unsaved note.
             let from = vault.relativePath(of: file) ?? "New.md"
-            guard let found = InkunoCore.resolveNoteLink(notePath: from, target: link.target),
-                  let noteURL = vault.noteURL(path: found)
+            if let found = InkunoCore.resolveNoteLink(notePath: from, target: link.target),
+               let noteURL = vault.noteURL(path: found),
+               FileManager.default.fileExists(atPath: noteURL.path) {
+                showNote(noteURL, anchor: anchor)
+                return
+            }
+            // No note there: the file as written (a PDF, a picture, a note or document beside the vault, such as
+            // `../../Cloud Documents/CV.pdf` when the vault is `Cloud Notes`).
+            guard let path = InkunoCore.resolveLinkFile(notePath: from, target: link.target),
+                  let fileURL = vault.linkedFileURL(path: path)
             else {
                 flash("No note at “\(link.target)”.")
                 return
             }
-            showNote(noteURL, anchor: anchor)
+            openFile(fileURL, anchor: anchor)
         case .tag:
             showPalette(query: "#" + link.target)
         case .url, .heading, .footnote:
@@ -521,6 +578,28 @@ struct NoteView: View {
         }
         let line = (try? vault.readNote(at: noteURL)).flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
         openLinked(noteURL, line.map { Int($0) })
+    }
+
+    /// Opens the file a link names that is no note of the vault: a Markdown file opens as a note, anything else in
+    /// Quick Look. Outside every folder the app may read, the alert offers to let it read that folder.
+    private func openFile(_ fileURL: URL, anchor: InkunoCore.LinkAnchor = .whole) {
+        guard vault.canReach(fileURL) else {
+            unreachableLink = fileURL
+            return
+        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            flash("No file at “\(fileURL.lastPathComponent)”.")
+            return
+        }
+        var isFolder: ObjCBool = false
+        FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isFolder)
+        if isFolder.boolValue {
+            flash("“\(fileURL.lastPathComponent)” is a folder. Open it from the Files app.")
+        } else if fileURL.pathExtension.lowercased() == "md" {
+            showNote(fileURL, anchor: anchor)
+        } else {
+            previewURL = fileURL
+        }
     }
 
     /// Opens the palette with `query`, for a tag or a name that no note answers.

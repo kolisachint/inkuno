@@ -345,8 +345,19 @@ final class EditorStylerTests: XCTestCase {
 
         XCTAssertEqual(color(storage, location(of: "site", in: text)), resolved(InkColor.link))
         XCTAssertEqual(storage.attribute(.backgroundColor, at: location(of: "tag", in: text), effectiveRange: nil) as? UIColor,
-                       resolved(InkColor.chip))
+                       resolved(InkColor.accent.opacity(0.10)))
+        XCTAssertEqual(color(storage, location(of: "tag", in: text)), resolved(InkColor.accent))
         XCTAssertTrue(isHidden(storage, location(of: "](", in: text)))
+    }
+
+    func testTaskPriorityAndRepeatAreColouredPills() {
+        let text = "- [ ] Walk every day p1"
+        let storage = styled(text, caretLine: 1)
+
+        XCTAssertEqual(color(storage, location(of: "p1", in: text)), resolved(InkColor.alertCaution))
+        XCTAssertEqual(storage.attribute(.backgroundColor, at: location(of: "p1", in: text), effectiveRange: nil) as? UIColor,
+                       resolved(InkColor.alertCaution.opacity(0.11)))
+        XCTAssertEqual(color(storage, location(of: "every", in: text)), resolved(InkColor.soft))
     }
 
     func testFenceMarkersAreHiddenWhileTheCaretIsOutsideTheBlock() {

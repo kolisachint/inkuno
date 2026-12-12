@@ -51,9 +51,29 @@ In a note, write the due date, the priority and the tags as plain text on a task
 - [ ] Pack the charger due:2026-11-22 p1 #travel
 ```
 
-- `due:` and a date in `YYYY-MM-DD`. A date that does not exist is not read.
+- `due:` and a date in `YYYY-MM-DD`. `due: 2027-02-09` and `due 2027-02-09` are read too. A date that does not exist is not read.
 - `p1` to `p4`. `p1` is the most urgent; `p4` is the same as no priority. A `p1` to `p3` marks the box in colour.
 - `#tag` anywhere in the line.
+- A repeat, as in Todoist: `every Friday`, `repeats monthly`, `repeats:every 2nd Tuesday at 3 pm`.
+
+While you edit, the line keeps the text you wrote. Away from the cursor, and in the task lists, the date, the priority, the repeat and each tag show as pills of their own colour: the date red when it is past, the priority in its colour, the tags in the accent colour.
+
+#### Repeating tasks
+
+A repeat starts at `every`, `every!` or `repeats` and runs to a comma, a dash, `due`, a priority, a tag or the end of the line. These are understood, with any number in place of 2:
+
+| Write | Comes back |
+|---|---|
+| `every day` · `daily` · `every 2 days` | Each day, or each second day |
+| `every weekday` · `every weekend` | Monday to Friday, or Saturday and Sunday |
+| `every Friday` · `every mon, fri` · `every other Monday` | On those days of the week |
+| `every week` · `every 2 weeks` · `every month` · `every 3 months` · `every year` | From the due date |
+| `every 2nd Tuesday` · `every first Monday` · `every last Friday` | That weekday of each month |
+| `every 15th` · `every last day` | That day of each month |
+| `every jan 15` | Each year on that day |
+| `at 3 pm` · `at 15:30` after any of them | The time is shown on the pill |
+
+A repeating task is listed even without a due date: it is due on the first day the repeat falls on. When you tick it, the box stays open and the due date on the same line moves to the next day the repeat falls on, so the line reads `due:2027-03-09` after `due:2027-02-09` for `every 2nd Tuesday`. `every!` counts from the day you tick the task rather than from its due date. On the iPhone, **Undo** in the notice puts the old date back.
 
 Tasks in fenced code blocks are not read.
 

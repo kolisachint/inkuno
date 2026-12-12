@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The live editor's text view: TextKit 2. It asks its controller about Enter and Tab from the keyboard,
 /// so a list continues as one undo step.
@@ -10,6 +11,36 @@ final class EditorTextView: UITextView {
     var onTraitChange: (() -> Void)?
     /// Called after the text view lays out: the controller repositions its figure views.
     var onLayout: (() -> Void)?
+    /// Called with the pictures dropped on the note or pasted (when the clipboard holds a picture and no text), on
+    /// the main thread once their bytes are read. Nil: pictures are not taken.
+    var onPictures: (([DroppedPicture]) -> Void)?
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), isEditable, onPictures != nil, UIPasteboard.general.hasImages {
+            return true
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        let board = UIPasteboard.general
+        if isEditable, let onPictures, board.hasImages, !board.hasStrings {
+            DroppedPicture.load(board.itemProviders, then: onPictures)
+            return
+        }
+        super.paste(sender)
+    }
+
+    /// A drop (or a paste through the paste configuration) of pictures: they go to the controller; anything else
+    /// is UIKit's.
+    override func paste(itemProviders: [NSItemProvider]) {
+        let pictures = itemProviders.filter { DroppedPicture.imageType(of: $0) != nil }
+        if isEditable, let onPictures, !pictures.isEmpty {
+            DroppedPicture.load(pictures, then: onPictures)
+            return
+        }
+        super.paste(itemProviders: itemProviders)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -61,5 +92,41 @@ struct LiveMarkdownEditor: UIViewRepresentable {
         controller.textSize = textSize
         controller.showMarkers = showMarkers
         controller.update(text: text)
+    }
+}
+
+/// A picture dropped or pasted on the note: its bytes, the name it came with (nil for most pasted pictures) and
+/// its file extension.
+struct DroppedPicture: Sendable {
+    let data: Data
+    let name: String?
+    let ext: String
+
+    /// The first image type the provider offers.
+    static func imageType(of provider: NSItemProvider) -> UTType? {
+        provider.registeredTypeIdentifiers.lazy.compactMap { UTType($0) }.first { $0.conforms(to: .image) }
+    }
+
+    /// Reads the providers' pictures off the main thread, then hands them over on it, in their order. A provider
+    /// whose bytes cannot be read is skipped.
+    static func load(_ providers: [NSItemProvider], then deliver: @escaping ([DroppedPicture]) -> Void) {
+        let group = DispatchGroup()
+        let read = Slots<DroppedPicture?>(count: providers.count, empty: nil)
+        for (index, provider) in providers.enumerated() {
+            guard let type = imageType(of: provider) else { continue }
+            group.enter()
+            let name = provider.suggestedName
+            let ext = type.preferredFilenameExtension ?? "png"
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                defer { group.leave() }
+                guard let data else { return }
+                let named = name.map { ($0 as NSString).pathExtension.isEmpty ? "\($0).\(ext)" : $0 }
+                read.set(index, DroppedPicture(data: data, name: named, ext: ext))
+            }
+        }
+        group.notify(queue: .main) {
+            let pictures = read.values.compactMap { $0 }
+            if !pictures.isEmpty { deliver(pictures) }
+        }
     }
 }

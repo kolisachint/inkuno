@@ -29,6 +29,8 @@ Run `inkuno help` for the commands. Read a note with `inkuno read <note> --json`
 pass the token to `inkuno edit` or `inkuno append`. Never delete a note: use `inkuno trash`.
 ```
 
+For a fuller guide, with how the vault's files, links, pictures and tasks are written and how to keep it tidy, save Inkuno's agent guide at the top of your vault and add your own folders to it: `inkuno guide vault-agents > AGENTS.md`. See [A guide for agents in your vault](vault-agents.md).
+
 ## Which vault
 
 Every command works on one vault, found in this order:

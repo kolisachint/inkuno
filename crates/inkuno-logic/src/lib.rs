@@ -7,6 +7,7 @@
 //! `history` (back/forward travel) is cut with its feature: not carried over.
 
 pub mod assistant;
+pub mod attach;
 pub mod block;
 pub mod commands;
 pub mod daily;
@@ -27,6 +28,7 @@ pub mod pending;
 pub mod prefs;
 pub mod rank;
 pub mod recall;
+pub mod recur;
 pub mod review;
 pub mod revision;
 pub mod routes;

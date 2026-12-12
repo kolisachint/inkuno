@@ -150,6 +150,34 @@ pub fn note_link(note_path: &str, target: &str) -> Option<String> {
     }
 }
 
+/// The path a `[text](path)` link of the note at `note_path` names, as written: from the vault root,
+/// no `.md` added, and `..` free to climb out of the vault, kept as leading `../` parts (a link to
+/// `../../Cloud Documents/CV.pdf` from `Notes/Career.md` is `../Cloud Documents/CV.pdf`). For a link
+/// that `note_link` finds no note for: a PDF, a picture, a folder, a file beside the vault. None for
+/// an empty path.
+pub fn file_link(note_path: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = match target.starts_with('/') {
+        true => Vec::new(),
+        false => note_path
+            .rsplit_once('/')
+            .map_or(Vec::new(), |(folder, _)| folder.split('/').collect()),
+    };
+    let mut ups = 0;
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.pop().is_none() => ups += 1,
+            ".." => {}
+            part => parts.push(part),
+        }
+    }
+    parts.retain(|part| !part.is_empty() && *part != ".");
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!("{}{}", "../".repeat(ups), parts.join("/")))
+}
+
 /// The file names (lowercase) the note's text links to, outside code and front matter: the
 /// `[[wikilinks]]`, the `[text](path)` links and the images, by the last part of their path.
 pub fn file_links(text: &str) -> Vec<String> {
@@ -354,5 +382,25 @@ mod tests {
             .map(|n| n.name.as_str())
             .collect();
         assert_eq!(found, ["A", "b"]);
+    }
+
+    #[test]
+    fn a_file_link_keeps_its_extension_and_may_leave_the_vault() {
+        assert_eq!(
+            file_link(
+                "Notes/Career documents.md",
+                "../../Cloud Documents/Career/CV 2026.pdf"
+            )
+            .as_deref(),
+            Some("../Cloud Documents/Career/CV 2026.pdf")
+        );
+        assert_eq!(
+            file_link("Notes/a.md", "pics/b.png").as_deref(),
+            Some("Notes/pics/b.png")
+        );
+        assert_eq!(file_link("a.md", "/x/./y.pdf").as_deref(), Some("x/y.pdf"));
+        assert_eq!(file_link("a.md", "Plan").as_deref(), Some("Plan"));
+        assert_eq!(file_link("a.md", ""), None);
+        assert_eq!(file_link("a.md", ".."), None);
     }
 }

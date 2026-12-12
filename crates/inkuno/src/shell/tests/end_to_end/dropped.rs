@@ -1,5 +1,7 @@
-//! Files dropped on the note: copied into its `assets/` folder and linked, one undo step, never
-//! overwritten. The drop is handed to the editor directly (a gpui drop cannot be built in a test).
+//! Files dropped on the note: copied and linked, one undo step, never overwritten. A note of the
+//! vault keeps them in `Attachments/<its folders>/<note> - <file>`; a note of no vault in the
+//! `assets/` folder beside it. The drop is handed to the editor directly (a gpui drop cannot be
+//! built in a test).
 
 use super::*;
 
@@ -21,6 +23,13 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     let png = b"\x89PNG\r\n\x1a\nfirst".to_vec();
     fs::write(depot.join("photo de classe.png"), &png).unwrap();
 
+    let attach = |cx: &mut gpui::VisualTestContext, to: Option<(PathBuf, String)>| {
+        shell.update(cx, |s, cx| {
+            s.pane().editor.update(cx, |e, _| e.set_attach(to))
+        });
+    };
+    // A note of no vault: `assets/` beside it.
+    attach(cx, None);
     j.load(cx, "# Titre\n\nTexte", 0);
     let before = text(cx);
     drop_at_end(cx, vec![depot.join("photo de classe.png")]);
@@ -60,4 +69,34 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     assert!(!assets.join("absent.png").exists());
     cx.simulate_keystrokes("secondary-z");
     assert!(!text(cx).contains("rapport.pdf"));
+
+    // A note of the vault, in a folder: `Attachments/` under the same folder, named after the
+    // note, the address climbing from the note's folder; a camera's name gives way to the time.
+    attach(cx, Some((root.clone(), "Notes/Career.md".into())));
+    j.load(cx, "# Career\n", 0);
+    fs::write(depot.join("IMG_0042.JPG"), b"\xff\xd8camera").unwrap();
+    drop_at_end(
+        cx,
+        vec![
+            depot.join("photo de classe.png"),
+            depot.join("IMG_0042.JPG"),
+        ],
+    );
+    let saved = root.join("Attachments/Notes/Career - photo de classe.png");
+    assert_eq!(fs::read(&saved).unwrap(), png);
+    assert!(
+        text(cx).contains(
+            "![Career - photo de classe.png](../Attachments/Notes/Career%20-%20photo%20de%20classe.png)"
+        ),
+        "{}",
+        text(cx)
+    );
+    let timed: Vec<String> = fs::read_dir(root.join("Attachments/Notes"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".jpg"))
+        .collect();
+    assert_eq!(timed.len(), 1, "{timed:?}");
+    assert!(timed[0].starts_with("Career - 20"), "{timed:?}");
+    attach(cx, None);
 }

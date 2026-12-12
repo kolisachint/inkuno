@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import InkunoCore
 @testable import Inkuno
 
 @MainActor
@@ -33,6 +34,44 @@ final class VaultStoreTests: XCTestCase {
         try FileManager.default.setAttributes(
             [.modificationDate: now.addingTimeInterval(-daysAgo * 86_400)], ofItemAtPath: url.path
         )
+    }
+
+    // MARK: Files that links name
+
+    func testALinkOutOfTheVaultNeedsItsFolderAllowed() throws {
+        let inside = try touch("Notes/Paper.pdf")
+        let docs = "Docs-\(UUID().uuidString)"
+        let path = try XCTUnwrap(InkunoCore.resolveLinkFile(notePath: "Notes/Career.md", target: "../../\(docs)/CV.pdf"))
+        XCTAssertEqual(path, "../\(docs)/CV.pdf")
+        let outside = try XCTUnwrap(store.linkedFileURL(path: path))
+        XCTAssertEqual(outside.lastPathComponent, "CV.pdf")
+        XCTAssertEqual(outside.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path,
+                       root.deletingLastPathComponent().standardizedFileURL.path)
+        XCTAssertTrue(store.canReach(inside))
+        XCTAssertFalse(store.canReach(outside))
+        let folder = outside.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try store.addLinkedFolder(folder)
+        XCTAssertTrue(store.canReach(outside))
+        XCTAssertEqual(store.linkedFolders.count, 1)
+    }
+
+    func testADroppedPictureGoesToAttachmentsUnderTheNotesFolder() throws {
+        let note = try touch("Notes/Career.md", "# Career")
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 1])
+        let first = try store.saveAttachment(png, name: "screen 1.png", ext: "png", forNote: note)
+        XCTAssertEqual(first.name, "Career - screen 1.png")
+        XCTAssertEqual(first.link, "../Attachments/Notes/Career%20-%20screen%201.png")
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Attachments/Notes/Career - screen 1.png")), png)
+        // The same bytes are reused; other bytes under the name get the next free one.
+        XCTAssertEqual(try store.saveAttachment(png, name: "screen 1.png", ext: "png", forNote: note).name, first.name)
+        let other = try store.saveAttachment(Data([9]), name: "screen 1.png", ext: "png", forNote: note)
+        XCTAssertEqual(other.name, "Career - screen 1 2.png")
+        // A pasted picture has no name: the date and time name it.
+        let pasted = try store.saveAttachment(png, name: nil, ext: "png", forNote: note,
+                                              now: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(pasted.name.hasPrefix("Career - 19"), pasted.name)
     }
 
     // MARK: Listing

@@ -55,30 +55,44 @@ struct PaletteSheet: View {
         var id: URL { entry.url }
     }
 
-    /// The index's matches for the query, in its order (names and tags first, then text).
-    private var matches: [(entry: VaultEntry, kind: SearchKind, snippet: String?)] {
-        guard let index = vault.index, !needle.isEmpty else { return [] }
-        return index.search(query: needle, limit: UInt32(notes.count + 8)).compactMap { hit in
-            entriesByPath[hit.path].map { (entry: $0, kind: hit.kind, snippet: hit.snippet?.text) }
+    /// What the query finds, worked out once when the query, the listed files or the index change, and not on
+    /// every draw: the body reads these rows a dozen times, and each read used to search the index again.
+    private struct Found {
+        var names: [VaultEntry] = []
+        var texts: [TextHit] = []
+        var media: [VaultEntry] = []
+        var create = false
+    }
+
+    @State private var found = Found()
+
+    private var nameHits: [VaultEntry] { found.names }
+    private var contentHits: [TextHit] { found.texts }
+    private var mediaHits: [VaultEntry] { found.media }
+    private var showCreateRow: Bool { found.create }
+
+    /// Searches the index for the query (names and tags first, then text, in its order), and the pictures by name
+    /// (core `rank_names`), best first, for quick-open.
+    private func refind() {
+        let needle = needle
+        guard !isCommandMode, !needle.isEmpty else {
+            found = Found()
+            return
         }
-    }
-
-    private var nameHits: [VaultEntry] {
-        matches.filter { $0.kind != .byText }.map(\.entry)
-    }
-
-    private var contentHits: [TextHit] {
-        matches.filter { $0.kind == .byText }.map { TextHit(entry: $0.entry, snippet: $0.snippet) }
-    }
-
-    private var showCreateRow: Bool {
-        offersCreate(query: needle, names: notes.map(\.title))
-    }
-
-    /// Images whose file name matches the query (core `rank_names`), best first, for quick-open.
-    private var mediaHits: [VaultEntry] {
-        guard !isCommandMode, !needle.isEmpty else { return [] }
-        return rankNames(query: needle, names: media.map(\.title)).map { media[Int($0)] }
+        var next = Found()
+        if let index = vault.index {
+            for hit in index.search(query: needle, limit: UInt32(notes.count + 8)) {
+                guard let entry = entriesByPath[hit.path] else { continue }
+                if hit.kind == .byText {
+                    next.texts.append(TextHit(entry: entry, snippet: hit.snippet?.text))
+                } else {
+                    next.names.append(entry)
+                }
+            }
+        }
+        next.media = rankNames(query: needle, names: media.map(\.title)).map { media[Int($0)] }
+        next.create = offersCreate(query: needle, names: notes.map(\.title))
+        found = next
     }
 
     private var commands: [PaletteCommand] {
@@ -176,8 +190,10 @@ struct PaletteSheet: View {
             }
             .task {
                 query = initialQuery
-                reload()
+                await reload()
             }
+            .onChange(of: query) { refind() }
+            .onChange(of: vault.indexVersion) { refind() }
         }
     }
 
@@ -255,16 +271,21 @@ struct PaletteSheet: View {
 
     // MARK: Data
 
-    private func reload() {
+    /// Lists the vault's notes and pictures off the main thread, then brings the index up to date in the background
+    /// (only notes whose date moved are read again). The sheet opens at once with what the index already holds.
+    private func reload() async {
         pendingCount = currentNote.map { vault.pendingCount(for: $0) } ?? 0
         do {
-            notes = try vault.allNotes()
-            media = try vault.allImages()
-            entriesByPath = Dictionary(uniqueKeysWithValues: notes.compactMap { entry in
+            let walk = try await vault.walkInBackground()
+            notes = walk.notes
+            media = walk.images
+            entriesByPath = Dictionary(walk.notes.compactMap { entry in
                 vault.relativePath(of: entry.url).map { ($0, entry) }
-            })
-            try vault.rebuildIndex()
+            }, uniquingKeysWith: { first, _ in first })
+            refind()
             error = nil
+            try await vault.loadIndex(refresh: true)
+            refind()
         } catch {
             self.error = error.localizedDescription
         }

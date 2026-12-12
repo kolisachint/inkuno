@@ -336,6 +336,8 @@ pub struct Editor {
     targets: Rc<[(String, PathBuf)]>,
     /// Folders to look for images in: the note's, then the vault.
     dirs: Vec<PathBuf>,
+    /// The vault and the note's path in it, for a note of a vault: where dropped files go.
+    attach: Option<(PathBuf, String)>,
     /// Vault images by file name (lowercase): wherever they are
     /// stored, a note finds them.
     images: HashMap<String, PathBuf>,
@@ -523,6 +525,7 @@ impl Editor {
             notes: Rc::from([]),
             targets: Rc::from([]),
             dirs: Vec::new(),
+            attach: None,
             images: HashMap::new(),
             copied: None,
             hover: None,
@@ -705,6 +708,12 @@ impl Editor {
         self.version += 1;
         self.epoch += 1;
         self.dirs = dirs;
+    }
+
+    /// The vault and the note's vault-relative path (`Notes/Career.md`), for a note of a vault: a
+    /// dropped file goes to `Attachments/` (see `drop_paths`). None for any other note.
+    pub fn set_attach(&mut self, attach: Option<(PathBuf, String)>) {
+        self.attach = attach;
     }
 
     /// Content of the code block the cursor is in.
