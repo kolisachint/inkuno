@@ -67,6 +67,8 @@ struct NoteView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var saveTask: Task<Void, Never>?
+    /// Watches the file for another device's version (Dropbox, iCloud), made on first appearance.
+    @State private var presenter: NoteFilePresenter?
     @State private var showSlash = false
     @State private var panelTab: PanelTab?
     @State private var showPending = false
@@ -207,12 +209,20 @@ struct NoteView: View {
             openRequested(panelRequest)
             applyRequested(formatRequest)
             wireEditor()
+            if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
+            presenter?.watch(file)
         }
+        .onChange(of: file) { _, renamed in presenter?.watch(renamed) }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteChanged)) { note in
             guard (note.object as? URL) == file else { return }
             reloadFromDisk()
         }
-        .onDisappear(perform: leave)
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoAppBecameActive)) { _ in checkDisk() }
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoAppWentBackground)) { _ in flush() }
+        .onDisappear {
+            presenter?.watch(nil)
+            leave()
+        }
         .task { await load() }
         .sheet(isPresented: $showSlash) {
             SlashSheet { item in
@@ -335,13 +345,17 @@ struct NoteView: View {
         }
     }
 
-    /// Debounced save: one second after the last change.
+    /// Debounced save: one second after the last change. While the keyboard composes, it waits another second.
     private func scheduleSave() {
         guard loaded, text != savedText else { return }
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
+            if editor.isComposing {
+                scheduleSave()
+                return
+            }
             save()
         }
     }
@@ -351,14 +365,48 @@ struct NoteView: View {
         save()
     }
 
+    /// Writes the text, folding in a change another device made to the file since it was read (`saveNote`): the
+    /// Mac's edit synced by Dropbox is merged, never overwritten. The same lines changed on both sides keep this
+    /// text in the note and the other version next to it, as the desktop does.
     private func save() {
         guard loaded, !trashed, text != savedText else { return }
         followTitle()
         do {
-            try vault.writeNote(text, to: file)
-            savedText = text
+            switch try vault.saveNote(text, to: file, base: savedText) {
+            case .written:
+                savedText = text
+            case .merged(let merged):
+                savedText = merged
+                text = merged
+                editor.merge(text: merged)
+                flash("Merged a change made on another device.")
+            case .keptBoth(let copy):
+                savedText = text
+                flash("This note also changed on another device. That version is kept as \(copy.deletingPathExtension().lastPathComponent).")
+            }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// The file may hold another device's version: Dropbox or iCloud replaced it while the note was open or the app
+    /// was away. Read off the main thread; a file that still holds what the editor last read or wrote changes
+    /// nothing (the app's own saves land here too). With no unsaved typing the new version is shown; with typing, a
+    /// save merges both (`save`).
+    private func checkDisk() {
+        guard loaded, !trashed else { return }
+        let url = file
+        Task {
+            guard let disk = try? await vault.readNoteInBackground(at: url) else { return }
+            guard loaded, !trashed, url == file, disk != savedText else { return }
+            if text == savedText {
+                adoptTitle(of: disk)
+                savedText = disk
+                text = disk
+                editor.merge(text: disk)
+            } else {
+                flush()
+            }
         }
     }
 

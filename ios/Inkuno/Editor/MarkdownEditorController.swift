@@ -236,6 +236,32 @@ final class MarkdownEditorController: NSObject {
         restyleAll()
     }
 
+    /// True while the keyboard composes text (a marked range): the text must not be replaced under it.
+    var isComposing: Bool { textView.markedTextRange != nil }
+
+    /// Replaces the text with a merge of it (another device's change folded in), keeping the caret on the text it
+    /// was in: unmoved before the first changed character, shifted by the change in length after it.
+    func merge(text: String) {
+        guard textView.markedTextRange == nil else { return }
+        let old = textView.textStorage.string as NSString
+        guard old as String != text else { return }
+        let caret = textView.selectedRange.location
+        let location = Self.caretAfterMerge(old: old as String, new: text, caret: caret)
+        update(text: text)
+        textView.selectedRange = NSRange(location: location, length: 0)
+    }
+
+    /// Where a caret at `caret` (UTF-16) in `old` stands in `new`: unmoved up to the first changed character,
+    /// shifted by the change in length after it, never past the end.
+    nonisolated static func caretAfterMerge(old: String, new: String, caret: Int) -> Int {
+        let a = old as NSString, b = new as NSString
+        var same = 0
+        let shortest = min(a.length, b.length)
+        while same < shortest, a.character(at: same) == b.character(at: same) { same += 1 }
+        let moved = caret <= same ? caret : caret + (b.length - a.length)
+        return max(0, min(moved, b.length))
+    }
+
     /// Restyles the whole text: after a load, a settings change or an appearance change.
     func restyleAll() {
         guard textView.markedTextRange == nil else { return }

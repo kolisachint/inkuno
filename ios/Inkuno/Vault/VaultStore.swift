@@ -512,8 +512,72 @@ final class VaultStore {
     /// Saves a note atomically (temporary file, then rename), through file coordination.
     func writeNote(_ text: String, to url: URL) throws {
         let data = Data(text.utf8)
-        try coordinateWrite(url) { try data.write(to: $0, options: .atomic) }
+        try coordinateWrite(url, options: .forReplacing) { try data.write(to: $0, options: .atomic) }
         indexNote(at: url, text: text)
+    }
+
+    /// How the editor's text meets the file on disk when it is saved (`reconcile`).
+    enum Reconciled: Equatable {
+        /// The file holds what the editor last read or wrote (or is gone): the editor's text is written as it is.
+        case ours
+        /// Another device changed other lines: both changes, merged by the core (`mergeTexts`), are written.
+        case merged(String)
+        /// Another device changed the same lines: the editor's text is written, and `theirs` goes next to the note
+        /// as a conflict copy, as the desktop keeps the other version.
+        case clash(theirs: String)
+    }
+
+    /// The editor's text `ours`, last read or written as `base`, against what the file holds now (`disk`, nil when
+    /// it is gone). Pure, so tested alone.
+    nonisolated static func reconcile(ours: String, base: String, disk: String?) -> Reconciled {
+        guard let disk, disk != base, disk != ours else { return .ours }
+        if ours == base { return .merged(disk) }
+        if let merged = InkunoCore.mergeTexts(base: base, ours: ours, theirs: disk) { return .merged(merged) }
+        return .clash(theirs: disk)
+    }
+
+    /// What `saveNote` wrote.
+    enum SaveOutcome: Equatable {
+        /// The editor's text, as it was.
+        case written
+        /// The editor's text merged with a change made on another device: the editor shows this text now.
+        case merged(String)
+        /// The editor's text; the other device's version of the same lines is kept at `conflictCopy`.
+        case keptBoth(conflictCopy: URL)
+    }
+
+    /// Saves the editor's text without losing a change another device made to the file since the editor read it
+    /// (`base`): Dropbox or iCloud may have replaced the file while the note was open or the app was away. The read
+    /// and the write happen in one coordinated write, so no other coordinated writer slips between them.
+    func saveNote(_ text: String, to url: URL, base: String, now: Date = .now) throws -> SaveOutcome {
+        let reconciled = try coordinateWrite(url, options: .forReplacing) { coordinated -> Reconciled in
+            let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
+            let result = Self.reconcile(ours: text, base: base, disk: disk)
+            let written: String
+            if case .merged(let merged) = result { written = merged } else { written = text }
+            try Data(written.utf8).write(to: coordinated, options: .atomic)
+            return result
+        }
+        switch reconciled {
+        case .ours:
+            indexNote(at: url, text: text)
+            return .written
+        case .merged(let merged):
+            indexNote(at: url, text: merged)
+            return .merged(merged)
+        case .clash(let theirs):
+            indexNote(at: url, text: text)
+            let folder = url.deletingLastPathComponent()
+            let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+            let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
+            let name = conflictCopyName(name: url.lastPathComponent, date: date)
+            let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
+            try coordinateWrite(copy) { try Data(theirs.utf8).write(to: $0, options: .withoutOverwriting) }
+            indexNote(at: copy, text: theirs)
+            NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+            return .keptBoth(conflictCopy: copy)
+        }
     }
 
     /// The vault-relative path a picture dropped or pasted on the note at `notePath` is first offered: in
@@ -659,10 +723,14 @@ final class VaultStore {
         return try output.get()
     }
 
-    func coordinateWrite<T>(_ url: URL, _ body: (URL) throws -> T) throws -> T {
+    /// `.forReplacing` for a write that replaces the whole file (an atomic save), so the file provider (Dropbox,
+    /// iCloud) treats it as a new version of the same item and uploads it.
+    func coordinateWrite<T>(
+        _ url: URL, options: NSFileCoordinator.WritingOptions = [], _ body: (URL) throws -> T
+    ) throws -> T {
         var coordinationError: NSError?
         var output: Result<T, Error>?
-        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { coordinated in
+        NSFileCoordinator().coordinate(writingItemAt: url, options: options, error: &coordinationError) { coordinated in
             output = Result { try body(coordinated) }
         }
         if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }

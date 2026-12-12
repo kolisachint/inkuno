@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct InkunoApp: App {
@@ -46,6 +47,7 @@ enum Route: Hashable {
 /// Onboarding until a folder is chosen; then Home as the stack root, with push routes.
 struct RootView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = []
     @State private var showPalette = false
     /// The note the palette was opened from, captured when it opens: the sheet reads this instead of
@@ -92,6 +94,21 @@ struct RootView: View {
                     }
             }
             .inkNotice($notice)
+            // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
+            // the lists and the open note read it again on return; on leaving, the open note saves at once.
+            .onChange(of: scenePhase) { old, phase in
+                switch phase {
+                case .active where old != .active:
+                    NotificationCenter.default.post(name: .inkunoAppBecameActive, object: nil)
+                    NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+                case .background:
+                    let task = UIApplication.shared.beginBackgroundTask(withName: "inkuno.save")
+                    NotificationCenter.default.post(name: .inkunoAppWentBackground, object: nil)
+                    UIApplication.shared.endBackgroundTask(task)
+                default:
+                    break
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteRenamed)) { note in
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
                 // A chain of renames keeps the route's first URL as the key.
