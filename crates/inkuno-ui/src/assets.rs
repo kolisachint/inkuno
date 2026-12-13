@@ -128,6 +128,8 @@ pub fn init_fonts(cx: &mut App) {
         let mut names = cx.text_system().all_font_names();
         // gpui used to list its special system font itself; the settings still offer it.
         names.push(".SystemUIFont".to_string());
+        // The smaller copy of JetBrains Mono is for inline code only, not a face to choose.
+        names.retain(|n| n != BUNDLED_INLINE_CODE);
         names.sort();
         names.dedup();
         let names: &'static [String] = names.leak();
