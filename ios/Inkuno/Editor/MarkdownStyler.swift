@@ -549,9 +549,11 @@ struct MarkdownStyler {
         var spec = lineFont(line)
         var foreground = lineColor(line, callout: callout)
         var extra: [NSAttributedString.Key: Any] = [:]
-        // Inline code is the size of its line (the desktop cannot draw a smaller span: `typography.md` §1).
-        if bits & StyleBit.code != 0 && line.content != .fence && line.content != .code && line.content != .table {
+        // Inline code, in a line of text or a table cell, is JetBrains Mono at `InkType.inlineCodeScale` of its line, so it
+        // sits at Inter's size as in the prototype (`code.ic`, 0.86 em); the desktop draws the same (`typography.md` §1).
+        if bits & StyleBit.code != 0 && line.content != .fence && line.content != .code {
             spec.mono = true
+            spec.size *= InkType.inlineCodeScale
             extra[.backgroundColor] = color(InkColor.codeBackground)
         }
         if bits & StyleBit.bold != 0 {
@@ -708,14 +710,17 @@ struct MarkdownStyler {
                                       range: NSRange(location: row.start + Int(span.startUtf16), length: Int(span.lenUtf16)))
             }
             if row.index == header {
-                // Semibold in the text face, keeping each run's size and the hidden markers hidden.
+                // Semibold in the text face, keeping each run's size and the hidden markers hidden; inline code keeps its face.
                 let lineRange = NSRange(location: row.start, length: row.length)
                 var runs: [(NSRange, UIFont)] = []
                 storage.enumerateAttribute(.font, in: lineRange) { value, range, _ in
                     if let font = value as? UIFont, font.pointSize >= 0.1 { runs.append((range, font)) }
                 }
+                let codeFamily = InkFont.ui(.code, size: tableFont.pointSize).familyName
                 for (range, font) in runs {
-                    storage.addAttribute(.font, value: InkFont.ui(.text, size: font.pointSize, weight: .semibold), range: range)
+                    let mono = font.familyName == codeFamily
+                    storage.addAttribute(.font, value: InkFont.ui(mono ? .code : .text, size: font.pointSize, weight: .semibold),
+                                         range: range)
                 }
             }
         }

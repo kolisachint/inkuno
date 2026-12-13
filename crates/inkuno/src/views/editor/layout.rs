@@ -3,7 +3,7 @@
 use super::listing::{self, Nesting};
 use super::*;
 use crate::logic::prefs::Prefs;
-use crate::ui::assets::{mono_draws_cjk, needs_system_font, serif};
+use crate::ui::assets::{inline_mono, mono_draws_cjk, needs_system_font, serif};
 use crate::ui::theme::type_scale as ts;
 
 /// Space kept after the last character of a code line that scrolls sideways.
@@ -1026,9 +1026,12 @@ pub fn text_runs(
                         FontStyle::Normal
                     },
                     // H1 and H2 are the serif (Source Serif 4, `docs/design/typography.md`); the other titles follow
-                    // the chosen sans, in semibold. Code spans stay mono.
-                    ..font(if code {
+                    // the chosen sans, in semibold. Code spans stay mono: a code line at the code size, a span
+                    // inside a line of text in the inline face, drawn smaller to sit at the sans' size.
+                    ..font(if code && style.mono {
                         mono()
+                    } else if code {
+                        inline_mono()
                     } else if matches!(style.heading, 1 | 2) {
                         serif()
                     } else {
@@ -3917,7 +3920,7 @@ mod tests {
                 (
                     piece,
                     r.font.style == FontStyle::Italic,
-                    r.font.family == mono(),
+                    r.font.family == mono() || r.font.family == inline_mono(),
                 )
             })
             .collect()
@@ -3935,6 +3938,45 @@ mod tests {
             chip: false,
             semi: false,
         }
+    }
+
+    /// Code inside a line of text takes the inline face (JetBrains Mono drawn smaller, so it sits at
+    /// the sans' size); a code line keeps the code face at the code size.
+    #[test]
+    fn inline_code_takes_the_smaller_face_and_code_lines_the_full_one() {
+        let t = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let family = |flag: u32, style: RunStyle| {
+            text_runs(&t, "x", &[flag], |_| false, &style)[0]
+                .font
+                .family
+                .clone()
+        };
+        assert_eq!(family(md::CODE, plain()), inline_mono());
+        assert_eq!(
+            family(
+                0,
+                RunStyle {
+                    mono: true,
+                    ..plain()
+                }
+            ),
+            mono()
+        );
+        assert_eq!(
+            family(
+                md::CODE,
+                RunStyle {
+                    mono: true,
+                    ..plain()
+                }
+            ),
+            mono()
+        );
+        assert_ne!(
+            inline_mono(),
+            mono(),
+            "the bundled code face has a smaller copy"
+        );
     }
 
     #[test]

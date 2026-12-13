@@ -17,8 +17,8 @@ is the reference for the CSS). The body is 16 px; the UI chrome keeps its size.
 | H3 | Inter SemiBold (600) | 18 | 1.33; room above 16 px |
 | H4 | Inter SemiBold (600) | 16 | 1.4; room above 16 px |
 | H5 / H6 | Inter Medium (500); H6 soft colour | 16 (the body) | the body's line; room above 22 px |
-| Inline code (in body) | JetBrains Mono Regular | 15 (same as the line: see below) | follows the line |
-| Inline code (in a heading) | JetBrains Mono Regular | the heading's size | follows the heading |
+| Inline code (in body, lists, tables) | JetBrains Mono Regular | 0.86 of the line (13 on a 15 body): see below | follows the line |
+| Inline code (in a heading) | JetBrains Mono Regular | 0.86 of the heading's size | follows the heading |
 | Code blocks | JetBrains Mono Regular | 13 | 20/13 (≈1.54) |
 | Table cells, table rows (source) | Inter Regular | 14 | 20/14 (≈1.43) |
 | Table header | Inter SemiBold (600) | 14 | 20/14 |
@@ -46,14 +46,17 @@ was 1.6 and made body lines about 1.94 em. The block gap is 9 px above each body
 takes the title room of the desktop, and a blank line between blocks is only that gap unless the
 caret is on it. The default note text size is 15 for a new install (`NoteTextSize.defaultValue`);
 a stored size is read as it was. Known difference: iOS sets table cells in JetBrains Mono, not
-Inter, because its column padding counts monospace columns. Inline code is the size of its line on
+Inter, because its column padding counts monospace columns. Inline code is 0.86 of its line on
 both platforms.
 
-**Inline code at a smaller size is not done.** gpui 0.2.2 shapes a whole line at one font size
-(`TextRun` carries no size), so a code span inside body text draws at the line's 15 px. Its
-x-height is about the same as Inter's at equal px (JetBrains Mono's is slightly larger), so it
-reads correctly, but a true 0.87x span needs a per-run size from gpui or splitting the line.
-Headings already scale their code spans with the heading.
+**Inline code is 0.86 of its line (2026-12-13, owner: at the line's size it looked bigger than
+Inter).** The prototypes draw it at 0.86 em (`code.ic`). On iOS the styler sets the span's size
+(`InkType.inlineCodeScale`), in body text, headings and table cells. gpui shapes a whole line at
+one font size (`TextRun` carries no size), so the desktop bundles JetBrains Mono Inline: copies of
+the four JetBrains Mono files whose em is 1163 units, not 1000, so the same glyphs draw at 86% of
+the line's size (`scripts/inline_mono_font.py`, standard library only; `inline_mono` in
+`crates/inkuno-ui/src/assets.rs`). Code lines keep the full face at the code size. A code face the
+user chose has no smaller copy, so its inline code stays the size of the line.
 
 Principles: variable fonts, **bundled locally** with OFL licence notices
 (no download, no system dependency), **user-changeable later** via the

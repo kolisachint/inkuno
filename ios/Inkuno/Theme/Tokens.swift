@@ -353,8 +353,11 @@ enum InkType {
     /// The room above a heading at `bodyPoints`, H1 to H6: the desktop's title pads (`layout.rs`, the `pad` of each
     /// `Kind::Heading`, v2's `.b.k-h`, `.n1`, `.n3`).
     static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
-    /// Code blocks: size and line at `bodyPoints` (14 on 22). Inline code is the body size.
+    /// Code blocks: size and line at `bodyPoints` (14 on 22).
     static let codePoints: CGFloat = 14
+    /// Inline code (in body text, a heading or a table cell): JetBrains Mono at this share of its line's size, so it sits
+    /// at Inter's size beside it (the prototype's `code.ic`, 0.86 em). The desktop's JetBrains Mono Inline is the same scale.
+    static let inlineCodeScale: CGFloat = 0.86
     static let codeLine: CGFloat = 22
     /// Table cells: size and line at `bodyPoints` (15 on 22), in the text face.
     static let tablePoints: CGFloat = 15
