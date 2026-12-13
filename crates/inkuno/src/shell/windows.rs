@@ -220,8 +220,9 @@ pub(super) fn open_blank(cx: &mut App) {
 }
 
 /// Opens a window as `saved` says: its folder (one that is gone since shows the welcome page), its
-/// place and its tabs.
-pub(super) fn open(saved: Saved, cx: &mut App) -> Option<AnyWindowHandle> {
+/// place and its tabs. gpui opens the window on its next turn, so the window is not there yet when
+/// this returns.
+pub(super) fn open(saved: Saved, cx: &mut App) {
     let vault = saved.folder.clone().filter(|folder| folder.is_dir());
     let lost = saved.folder.clone().filter(|folder| !folder.is_dir());
     let recent = vault::load_config().1;
@@ -242,17 +243,19 @@ pub(super) fn open(saved: Saved, cx: &mut App) -> Option<AnyWindowHandle> {
         Some(name) => format!("{name} — Inkuno"),
         None => "Inkuno".into(),
     };
-    let handle = cx
-        .open_window(options(bounds, title), |window, cx| {
-            cx.new(|cx| {
-                let mut shell = Shell::new(vault, recent, saved.panes, window, cx);
-                shell.lost = lost;
-                shell
-            })
+    let opening = cx.open_window(options(bounds, title), move |window, cx| {
+        cx.new(|cx| {
+            let mut shell = Shell::new(vault, recent, saved.panes, window, cx);
+            shell.lost = lost;
+            shell
         })
-        .ok()?;
-    let _ = handle.update(cx, |_, window, _| window.activate_window());
-    Some(handle.into())
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(handle) = opening.await {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        }
+    })
+    .detach();
 }
 
 /// The options of every window: the same title bar, app id and decorations.

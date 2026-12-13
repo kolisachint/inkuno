@@ -5,7 +5,7 @@
 /// elsewhere this does nothing.
 ///
 /// The window's `NSView` is the content view gpui created for it (`MacWindow::window_handle`,
-/// gpui-pre-macos 0.3.14 `src/window.rs:2586-2593`); its `window` is the `NSWindow`, whose
+/// gpui_platform_macos 0.3.0 `src/window.rs:2662-2669`); its `window` is the `NSWindow`, whose
 /// `standardWindowButton:` gives each button (`NSWindowCloseButton` 0, `NSWindowMiniaturizeButton` 1,
 /// `NSWindowZoomButton` 2; cocoa 0.26.0 `appkit.rs:389-397`). Nothing else of the window is touched.
 /// AppKit must be called on the main thread: the shell calls this from its render, which runs there.
