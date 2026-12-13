@@ -1,5 +1,5 @@
 [toolchain]
-# Floor is 1.98, not 1.88: crates/inkuno/src/shell/render.rs uses `if let` match guards,
-# which 1.88 rejects (E0658). Verified by the full suite on 1.98.1.
-channel = "1.98"
+# Floor is 1.100: gpui 0.3.0 (gpui-macros) uses `str::trim_prefix`, which 1.99 still rejects
+# (E0658). The crates without gpui keep their own floor in `rust-version`.
+channel = "1.100"
 components = ["rustfmt", "clippy"]

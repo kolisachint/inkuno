@@ -521,10 +521,8 @@ impl Palette {
             }
         }
         // Like the settings: offered only when searched for.
-        for (label, item) in [(folder_label(), Item::Folder)] {
-            if !q.is_empty() && command(&q, label) {
-                items.push(item);
-            }
+        if !q.is_empty() && command(&q, folder_label()) {
+            items.push(Item::Folder);
         }
         for (label, item) in [
             (review_label(), Item::Review),

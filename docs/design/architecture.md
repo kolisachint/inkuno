@@ -1,6 +1,6 @@
 # Architecture
 
-Inkuno is a Cargo workspace built on [GPUI](https://www.gpui.rs/) (`gpui-pre` 0.3.14, pinned): the app is the
+Inkuno is a Cargo workspace built on [GPUI](https://www.gpui.rs/) (`gpui` 0.3.0, pinned): the app is the
 crate `crates/inkuno`, the pure logic is `crates/inkuno-logic`, the outside world is `crates/inkuno-platform`, the look is `crates/inkuno-ui`, the read-only HTML viewer (`inkuno view`, tao + wry, no gpui, built when the `viewer` feature is on) is `crates/inkuno-view`, the UniFFI wrapper over the logic for the iPhone app is `crates/inkuno-ffi`, the native iPhone app (SwiftUI, xcodegen, not a Cargo crate) is `ios/`, and the root manifest only lists them. This page is the
 map: where things live, which way the dependencies go, and the rules the code keeps.
 
@@ -202,4 +202,4 @@ sequenceDiagram
 - **Interface text** always goes through `tr("English", "Français")`: the app is English-only for now and the French forms are being removed.
 - **Pure first**: logic that can be a pure function lives in `crates/inkuno-logic/src/` (re-exported through `crates/inkuno-logic/src/`) and is unit-tested there;
   every user journey is tested end to end with simulated keystrokes (GPUI's test platform).
-- **No new dependency** without asking: `Cargo.lock` comes from gpui-pre 0.3.14's and is fragile.
+- **No new dependency** without asking: `Cargo.lock` comes from gpui 0.3.0's and is fragile.

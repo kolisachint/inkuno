@@ -2,13 +2,13 @@
 name = "inkuno-ui"
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 description = "The look of Inkuno: theme, fonts and icons, widgets, figures (gpui, no window logic)"
 license = "MIT"
 
 [dependencies]
 # Same versions as the app's Cargo.lock: never re-resolve, keep --locked/--offline green.
-gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui = { version = "=0.3.0" }
 inkuno-figures = { version = "0.0.1", path = "../inkuno-figures" }
 inkuno-logic = { version = "0.0.1", path = "../inkuno-logic" }
 inkuno-platform = { version = "0.0.1", path = "../inkuno-platform" }
