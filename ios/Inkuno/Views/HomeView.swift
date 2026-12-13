@@ -35,12 +35,15 @@ struct HomeView: View {
         var id: String { url.path }
     }
 
-    private struct RecentNote: Identifiable, Sendable {
+    /// A row of Recent: a note (by when it was changed) or an HTML page opened in the app (by when it was opened).
+    struct RecentNote: Identifiable, Sendable, Equatable {
         let url: URL
         let name: String
         let folder: String
         let modified: Date?
         let excerpt: String
+        /// An HTML page: it opens in the page view, and its line reads "HTML page".
+        var isPage = false
         var id: String { url.path }
     }
 
@@ -130,6 +133,28 @@ struct HomeView: View {
     nonisolated static func folderName(ofPath path: String) -> String {
         guard let slash = path.lastIndex(of: "/") else { return "Notes" }
         return String(path[..<slash])
+    }
+
+    /// Recent's rows: the notes changed last and the HTML pages opened last, newest first, `limit` of them.
+    nonisolated static func mergedRecent(notes: [RecentNote], pages: [RecentNote], limit: Int = 5) -> [RecentNote] {
+        let rows = notes + pages
+        return Array(rows.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }.prefix(limit))
+    }
+
+    /// The Recent rows of the pages in `visits` (vault-relative paths under `root`) still on disk.
+    nonisolated static func pageRows(_ visits: [RecentPages.Visit], root: URL) -> [RecentNote] {
+        visits.compactMap { visit in
+            let url = root.appendingPathComponent(visit.path)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return RecentNote(
+                url: url,
+                name: url.deletingPathExtension().lastPathComponent,
+                folder: folderName(ofPath: visit.path),
+                modified: visit.opened,
+                excerpt: "HTML page",
+                isPage: true
+            )
+        }
     }
 
     /// The count line of the daily note: "2 of 5 tasks done", or "No tasks yet".
@@ -317,10 +342,16 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(recentNotes) { note in
                     Button {
-                        path.append(.note(note.url))
+                        path.append(note.isPage ? .page(note.url) : .note(note.url))
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
+                                if note.isPage {
+                                    Image(systemName: "globe")
+                                        .font(InkType.caption)
+                                        .foregroundStyle(InkColor.faint)
+                                        .accessibilityLabel("HTML page")
+                                }
                                 Text(note.name)
                                     .font(InkType.rowTitle)
                                     .foregroundStyle(InkColor.ink)
@@ -478,7 +509,8 @@ struct HomeView: View {
         today = todayISO
         daily = lists.daily
         dueTasks = lists.due
-        recentNotes = lists.recent
+        let pages = root.map { Self.pageRows(RecentPages(vault: $0).visits(), root: $0) } ?? []
+        recentNotes = Self.mergedRecent(notes: lists.recent, pages: pages)
         noteCount = snapshots.count
         folders = lists.folders
         recall = (try? await vault.loadIndex().recall(

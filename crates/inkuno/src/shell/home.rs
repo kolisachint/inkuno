@@ -511,19 +511,19 @@ impl Shell {
         body
     }
 
-    /// The five notes opened last, most recent first: each with its age, its folder and the start of
-    /// its text. A click opens the note.
+    /// The five notes and HTML pages opened last, most recent first: each with its age, its folder
+    /// and the start of its text (a page reads "HTML page"). A click opens it.
     fn recent_card(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let now = SystemTime::now();
-        let notes: Vec<&Note> = self
+        let items: Vec<RecentItem> = self
             .recent
             .iter()
-            .filter_map(|path| self.notes.iter().find(|n| &n.path == path))
+            .filter_map(|path| recent_item(path, &self.notes))
             .take(5)
             .collect();
         let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
-        if notes.is_empty() {
+        if items.is_empty() {
             body = body.child(
                 div()
                     .px(t.px(14.))
@@ -536,7 +536,7 @@ impl Shell {
                     .child(tr("No recent note yet.", "Aucune note récente.")),
             );
         }
-        for (i, note) in notes.into_iter().enumerate() {
+        for (i, note) in items.into_iter().enumerate() {
             let days = now.duration_since(note.mtime).unwrap_or_default().as_secs() / 86_400;
             let folder = note
                 .path
@@ -602,7 +602,7 @@ impl Shell {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(t.soft)
-                                    .child(format!(" · {}", recall::first_line(&note.body))),
+                                    .child(format!(" · {}", note.line)),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.open(&path, window, cx))),
@@ -610,4 +610,33 @@ impl Shell {
         }
         body
     }
+}
+
+/// A row of Home's Recent card: a note of the vault, or an HTML page opened in the app.
+pub(super) struct RecentItem {
+    pub(super) path: PathBuf,
+    mtime: SystemTime,
+    /// The start of the note's text, or "HTML page" for a page.
+    line: String,
+}
+
+/// The Recent row for `path` from the recent list: the note it names, or the HTML page when it is
+/// one still on disk. None for anything else (a note since removed, a picture).
+pub(super) fn recent_item(path: &Path, notes: &[Note]) -> Option<RecentItem> {
+    if let Some(note) = notes.iter().find(|n| n.path == path) {
+        return Some(RecentItem {
+            path: note.path.clone(),
+            mtime: note.mtime,
+            line: recall::first_line(&note.body),
+        });
+    }
+    if !platform::viewer::is_html(path) {
+        return None;
+    }
+    let mtime = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(RecentItem {
+        path: path.to_path_buf(),
+        mtime,
+        line: tr("HTML page", "Page HTML").to_string(),
+    })
 }

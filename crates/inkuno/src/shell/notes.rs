@@ -344,6 +344,8 @@ impl Shell {
             if platform::viewer::is_html(path)
                 && (self.open_html_tab(path, cx) || self.open_html_in_viewer(path))
             {
+                // A page opened in the app counts as opened: Home lists it among the recent ones.
+                self.touch(path);
                 return false;
             }
             // The test platform opens nothing: it records what it would have been asked.
