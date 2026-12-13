@@ -1188,9 +1188,12 @@ impl Shell {
                                 return this.nav_mark(ix, held.shift, cx);
                             }
                             // A single click on a note previews it in the italic tab, which the next single click
-                            // replaces (v2 #3, as the arrows do); a second click, or Enter, opens it for good.
+                            // replaces (v2 #3, as the arrows do); a second click, or Enter, opens it for good. An HTML
+                            // page has no preview, so a single click opens it (the arrows still only select it).
                             let single = matches!(e, ClickEvent::Mouse(_)) && e.click_count() == 1;
-                            let note = this.nav.rows.get(ix).is_some_and(|r| r.dir.is_none());
+                            let note = this.nav.rows.get(ix).is_some_and(|r| {
+                                r.dir.is_none() && !crate::platform::viewer::is_html(&r.path)
+                            });
                             if single
                                 && note
                                 && this.nav.panel == Panel::Split
