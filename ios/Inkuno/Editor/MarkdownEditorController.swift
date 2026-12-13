@@ -1114,8 +1114,13 @@ final class MarkdownEditorController: NSObject {
             onSlash?()
         case .hash:
             replace(selection, with: "#")
-        case .wikiLink:
-            replace(selection, with: "[[]]", selection: NSRange(location: selection.location + 2, length: 0))
+        case .bullet:
+            applyEdit(InkunoCore.turnLine(
+                text: textView.textStorage.string,
+                startUtf16: UInt64(selection.location),
+                endUtf16: UInt64(NSMaxRange(selection)),
+                turn: .bullet
+            ))
         case .task:
             applyEdit(InkunoCore.turnLine(
                 text: textView.textStorage.string,

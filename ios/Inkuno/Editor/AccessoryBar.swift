@@ -2,10 +2,11 @@ import UIKit
 
 /// The actions of the keyboard accessory bar.
 enum EditorAccessoryAction {
-    case slash, hash, wikiLink, task, indent, outdent, undo, hideKeyboard
+    case slash, hash, bullet, task, indent, outdent, undo, hideKeyboard
 }
 
-/// The bar above the keyboard: `/ # [[ task indent outdent undo hide`. 44 pt, on the InkColor tokens.
+/// The bar above the keyboard: `/ # - task indent outdent undo hide`. A bullet, not a `[[` link: bullets are
+/// far more common on the phone, and a link to a note is one `/` away (Insert block). 44 pt, on the InkColor tokens.
 final class EditorAccessoryBar: UIView {
     var onAction: ((EditorAccessoryAction) -> Void)?
 
@@ -14,7 +15,7 @@ final class EditorAccessoryBar: UIView {
     private static let items: [Item] = [
         (.slash, "/", nil, "Insert block"),
         (.hash, "#", nil, "Tag"),
-        (.wikiLink, "[[", nil, "Link to a note"),
+        (.bullet, "-", nil, "Bullet"),
         (.task, nil, "checkmark.square", "Task"),
         (.indent, nil, "increase.indent", "Indent"),
         (.outdent, nil, "decrease.indent", "Outdent"),

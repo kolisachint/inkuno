@@ -51,7 +51,12 @@ enum FolderLayout {
     private static func migrateInside(_ root: URL, scratch: Bool = false) throws {
         let fm = FileManager.default
         let url = { (rel: String) in root.appendingPathComponent(rel) }
-        for step in migrationPlan(snapshot: snapshot(of: root, scratch: scratch)) {
+        let plan = migrationPlan(snapshot: snapshot(of: root, scratch: scratch))
+        // Nothing to move: the marker alone would make the app's folder (`.inkuno`) just to say so. On a Dropbox
+        // folder seen through the Files app that hidden folder can arrive as "Unknown file.inkuno" at the top of
+        // Dropbox, so a plain folder is left as it is until it has something to settle (`skipsMarkerOnly`).
+        if Self.skipsMarkerOnly(plan, appFolderExists: isDirectory(appFolder(in: root))) { return }
+        for step in plan {
             switch step {
             case .createDir(let path):
                 try fm.createDirectory(at: url(path), withIntermediateDirectories: true)
@@ -68,6 +73,19 @@ enum FolderLayout {
                 try writeMarker(in: root)
             }
         }
+    }
+
+    /// The app's own folder in `root` (`.inkuno`), the parent of the marker.
+    static func appFolder(in root: URL) -> URL {
+        layoutMarker(in: root).deletingLastPathComponent()
+    }
+
+    /// Whether a migration plan is only the marker for a folder that has no app folder yet: nothing would
+    /// move, and writing it would create the app folder in the person's vault for no reason. The marker is
+    /// written later, with the first trash (`makeTrash`) or the first real move.
+    static func skipsMarkerOnly(_ plan: [MigrationStep], appFolderExists: Bool) -> Bool {
+        guard !appFolderExists else { return false }
+        return plan.allSatisfy { if case .writeMarker = $0 { return true } else { return false } }
     }
 
     /// What the core's migration needs to know of the folder (core `LayoutSnapshot`). Names are matched

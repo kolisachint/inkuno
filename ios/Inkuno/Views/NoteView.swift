@@ -49,6 +49,8 @@ struct NoteView: View {
     @Binding var notice: InkNotice?
     /// Pushes a note a tapped link opens, with the 0-based line of the link's heading or block (see `RootView`).
     let openLinked: (URL, Int?) -> Void
+    /// Pushes an HTML page a tapped link opens, in the app's own page view (see `RootView`).
+    let openPage: (URL) -> Void
 
     /// Where the note is now: `url` until the note is renamed on save to follow its title.
     @State private var file: URL
@@ -99,7 +101,7 @@ struct NoteView: View {
     /// The folder picker for `unreachableLink` is up.
     @State private var showLinkedFolderImporter = false
 
-    init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }) {
+    init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }, openPage: @escaping (URL) -> Void = { _ in }) {
         self.url = url
         _file = State(initialValue: url)
         self.createIfMissing = createIfMissing
@@ -108,6 +110,7 @@ struct NoteView: View {
         _pendingLine = State(initialValue: startLine)
         _notice = notice
         self.openLinked = openLinked
+        self.openPage = openPage
     }
 
     /// A scratch note lives outside the vault (`ScratchStore`): no versions, pending list or vault trash.
@@ -631,8 +634,8 @@ struct NoteView: View {
         openLinked(noteURL, line.map { Int($0) })
     }
 
-    /// Opens the file a link names that is no note of the vault: a Markdown file opens as a note, anything else in
-    /// Quick Look. Outside every folder the app may read, the alert offers to let it read that folder.
+    /// Opens the file a link names that is no note of the vault: a Markdown file opens as a note, an HTML page in the
+    /// app's own page view, anything else in Quick Look. Outside every folder the app may read, the alert offers to let it read that folder.
     private func openFile(_ fileURL: URL, anchor: InkunoCore.LinkAnchor = .whole) {
         guard vault.canReach(fileURL) else {
             unreachableLink = fileURL
@@ -648,9 +651,16 @@ struct NoteView: View {
             flash("“\(fileURL.lastPathComponent)” is a folder. Open it from the Files app.")
         } else if fileURL.pathExtension.lowercased() == "md" {
             showNote(fileURL, anchor: anchor)
+        } else if Self.opensInApp(fileURL) {
+            openPage(fileURL)
         } else {
             previewURL = fileURL
         }
+    }
+
+    /// An HTML page opens in the app's page view (as from the file tree), not in Quick Look or another app.
+    static func opensInApp(_ fileURL: URL) -> Bool {
+        ["html", "htm"].contains(fileURL.pathExtension.lowercased())
     }
 
     /// Opens the palette with `query`, for a tag or a name that no note answers.
