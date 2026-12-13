@@ -41,17 +41,34 @@ enum FolderLayout {
 
     /// Brings the folder's layout up to date, once (see `migrateInside`), through file coordination,
     /// like the trash and rename writes: a Files-app change mid-move cannot interleave.
-    static func migrate(_ root: URL, scratch: Bool = false) throws {
-        try coordinate(root) { try migrateInside($0, scratch: scratch) }
+    static func migrate(_ root: URL, scratch: Bool = false, defaults: UserDefaults = .standard) throws {
+        try coordinate(root) { try migrateInside($0, scratch: scratch, defaults: defaults) }
+    }
+
+    /// The defaults key that records, on this device, that the folder at `root` had nothing to move: it counts as
+    /// marked from then on (as the marker file would make it), without the app folder being made to say so.
+    static func settledKey(for root: URL) -> String {
+        "inkuno.layoutSettled." + VaultStore.canonicalPath(root)
     }
 
     /// Runs the core's migration (`migrationPlan`, the desktop's `migrate_folder`) on what the disk
     /// holds: nothing is overwritten (a taken name gets a number), a marked folder never migrates, and
     /// the marker is written last, so a second call finds nothing to move.
-    private static func migrateInside(_ root: URL, scratch: Bool = false) throws {
+    private static func migrateInside(_ root: URL, scratch: Bool = false, defaults: UserDefaults = .standard) throws {
         let fm = FileManager.default
         let url = { (rel: String) in root.appendingPathComponent(rel) }
-        for step in migrationPlan(snapshot: snapshot(of: root, scratch: scratch)) {
+        let settled = defaults.bool(forKey: settledKey(for: root))
+        let plan = migrationPlan(snapshot: snapshot(of: root, scratch: scratch, settled: settled))
+        // Nothing to move: the marker alone would make the app's folder (`.inkuno`) just to say so. On a Dropbox
+        // folder seen through the Files app that hidden folder can arrive as "Unknown file.inkuno" at the top of
+        // Dropbox, so a plain folder is left as it is until it has something to settle (`skipsMarkerOnly`).
+        // The folder still migrates only once: this device remembers it was settled, so a `.trash` another app makes
+        // later is left where it is, as the marker would leave it.
+        if Self.skipsMarkerOnly(plan, appFolderExists: isDirectory(appFolder(in: root))) {
+            defaults.set(true, forKey: settledKey(for: root))
+            return
+        }
+        for step in plan {
             switch step {
             case .createDir(let path):
                 try fm.createDirectory(at: url(path), withIntermediateDirectories: true)
@@ -70,9 +87,22 @@ enum FolderLayout {
         }
     }
 
+    /// The app's own folder in `root` (`.inkuno`), the parent of the marker.
+    static func appFolder(in root: URL) -> URL {
+        layoutMarker(in: root).deletingLastPathComponent()
+    }
+
+    /// Whether a migration plan is only the marker for a folder that has no app folder yet: nothing would
+    /// move, and writing it would create the app folder in the person's vault for no reason. The marker is
+    /// written later, with the first trash (`makeTrash`) or the first real move.
+    static func skipsMarkerOnly(_ plan: [MigrationStep], appFolderExists: Bool) -> Bool {
+        guard !appFolderExists else { return false }
+        return plan.allSatisfy { if case .writeMarker = $0 { return true } else { return false } }
+    }
+
     /// What the core's migration needs to know of the folder (core `LayoutSnapshot`). Names are matched
     /// exactly, case included.
-    private static func snapshot(of root: URL, scratch: Bool) -> LayoutSnapshot {
+    private static func snapshot(of root: URL, scratch: Bool, settled: Bool = false) -> LayoutSnapshot {
         let fm = FileManager.default
         let trash = Self.trash(in: root)
         let legacy = root.appendingPathComponent(legacyScratchRevisionFolder(), isDirectory: true)
@@ -82,7 +112,7 @@ enum FolderLayout {
             return TrashEntry(name: name, dir: children != nil, children: children ?? [])
         } : nil
         return LayoutSnapshot(
-            marked: exists(layoutMarker(in: root)),
+            marked: settled || exists(layoutMarker(in: root)),
             moving: isDirectory(root.appendingPathComponent(trashMovingFolder(), isDirectory: true)),
             bin: exists(revisionBin(in: root)),
             trash: entries,

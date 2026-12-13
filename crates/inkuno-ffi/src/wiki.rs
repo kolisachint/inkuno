@@ -282,6 +282,19 @@ pub fn markdown_link(title: String, from_folder_rel: String, target_rel: String)
     )
 }
 
+/// The Markdown link the backlink picker writes to the vault file `target_rel` (a note, an HTML page
+/// or a picture), in a note of the folder `from_folder_rel` (`""` for the root), as the desktop's
+/// picker writes it (`inkuno_logic::wiki::file_link`): titled with the file's name without its
+/// extension, relative, names percent-encoded; a picture embedded, `![stem](address)`.
+#[uniffi::export]
+pub fn backlink_markdown(from_folder_rel: String, target_rel: String) -> String {
+    wiki::file_link(
+        Path::new(""),
+        Path::new(&from_folder_rel),
+        Path::new(&target_rel),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +392,22 @@ mod tests {
         assert_eq!(
             markdown_link("My [x]".into(), "ideas".into(), "other/My x.md".into()),
             "[My \\[x\\]](../other/My%20x.md)"
+        );
+    }
+
+    #[test]
+    fn a_backlink_links_a_note_or_a_page_and_embeds_a_picture() {
+        assert_eq!(
+            backlink_markdown("ideas".into(), "Plan.md".into()),
+            "[Plan](../Plan.md)"
+        );
+        assert_eq!(
+            backlink_markdown(String::new(), "Pages/Year report.html".into()),
+            "[Year report](Pages/Year%20report.html)"
+        );
+        assert_eq!(
+            backlink_markdown("ideas".into(), "ideas/Attachments/chart.png".into()),
+            "![chart](Attachments/chart.png)"
         );
     }
 

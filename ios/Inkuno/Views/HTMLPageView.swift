@@ -86,7 +86,11 @@ struct HTMLPageView: View {
                     .accessibilityLabel("More")
                 }
             }
-            .task(id: currentURL) { title = HTMLTitle.displayTitle(for: currentURL, vault: vault) }
+            .task(id: currentURL) {
+                title = HTMLTitle.displayTitle(for: currentURL, vault: vault)
+                // A page opened in the app is listed in Home's Recent, beside the notes.
+                RecentPages.record(currentURL, in: vault)
+            }
             .task {
                 // Compiled before the webview is created (cached by id): a failure shows an error and
                 // nothing loads.

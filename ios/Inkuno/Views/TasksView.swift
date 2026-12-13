@@ -24,18 +24,25 @@ struct TasksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            // The prototype's spacing: the title 16 pt above the field, the hint 8 pt under it and 12 pt above the
+            // chips, the chips 16 pt above the lists, 28 pt between lists.
+            VStack(alignment: .leading, spacing: 0) {
+                title
                 filterField
                 hint(current)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
                 chips
+                    .padding(.bottom, 16)
                 results(current)
             }
-            .padding(.top, 8)
+            .padding(.top, 4)
             .padding(.bottom, 32)
         }
         .background(InkColor.ground)
+        // The big title is the serif one in the content, as on Home; the navigation bar keeps the small title.
         .navigationTitle("Tasks")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -58,9 +65,22 @@ struct TasksView: View {
 
     // MARK: Parts
 
+    /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in.
+    private var title: some View {
+        Text("Tasks")
+            .font(InkType.serif(34, style: .largeTitle))
+            .tracking(-0.68)
+            .foregroundStyle(InkColor.ink)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, InkMetrics.listMarginH)
+            .padding(.bottom, 16)
+    }
+
+    /// The filter field, as the prototype's `.fbox`: 48 pt high, a 13 pt radius, a hairline border.
     private var filterField: some View {
         HStack(spacing: 9) {
             Image(systemName: "line.3.horizontal.decrease.circle")
+                .font(InkType.scaled(18))
                 .foregroundStyle(InkColor.soft)
             TextField(Self.defaultQuery, text: $query)
                 .font(InkType.mono)
@@ -81,12 +101,12 @@ struct TasksView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
-        .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.field, style: .continuous))
+        .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.filter, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: InkRadius.field, style: .continuous)
-                .stroke(InkColor.line, lineWidth: 1)
+            RoundedRectangle(cornerRadius: InkRadius.filter, style: .continuous)
+                .strokeBorder(InkColor.hairline, lineWidth: 1)
         )
-        .padding(.horizontal, InkMetrics.cardMarginH)
+        .padding(.horizontal, InkMetrics.listMarginH)
     }
 
     /// The count of open tasks, or the parse error of the query in faint text.
@@ -106,10 +126,11 @@ struct TasksView: View {
             Button("Syntax") {
                 showHelp = true
             }
-            .font(InkType.caption)
+            .font(InkType.caption.weight(.medium))
             .foregroundStyle(InkColor.accent)
+            .frame(minHeight: 28)
         }
-        .padding(.horizontal, InkMetrics.cardMarginH + 4)
+        .padding(.horizontal, 24)
     }
 
     private var chips: some View {
@@ -131,13 +152,13 @@ struct TasksView: View {
                             .foregroundStyle(InkColor.accent)
                             .padding(.horizontal, 15)
                             .frame(minHeight: 44)
-                            .overlay(Capsule().strokeBorder(InkColor.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                            .overlay(Capsule().strokeBorder(InkColor.accent.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("tasks.saveFilter")
                 }
             }
-            .padding(.horizontal, InkMetrics.cardMarginH)
+            .padding(.horizontal, InkMetrics.listMarginH)
         }
     }
 
@@ -158,7 +179,7 @@ struct TasksView: View {
                 .padding(.horizontal, 15)
                 .frame(minHeight: 44)
                 .background(selected ? InkColor.accent : InkColor.sheet, in: Capsule())
-                .overlay(Capsule().strokeBorder(InkColor.line, lineWidth: selected ? 0 : 1))
+                .overlay(Capsule().strokeBorder(selected ? InkColor.accent : InkColor.hairline, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -177,17 +198,29 @@ struct TasksView: View {
             let groups = result.groups
             ForEach(groups.indices, id: \.self) { index in
                 let group = groups[index]
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // The prototype's `.gh`: the query as a code chip (13 pt mono on the chip ground, a 1 pt rim), its
+                    // count beside it in soft text, 24 pt in and 8 pt above its list.
                     if groups.count > 1 {
                         HStack(spacing: 8) {
                             Text(group.label)
                                 .font(InkType.scaled(13, role: .code))
-                                .foregroundStyle(InkColor.soft)
+                                .foregroundStyle(InkColor.ink)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(InkColor.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .strokeBorder(InkColor.chipLine, lineWidth: 1)
+                                )
                             Text("\(group.tasks.count)")
                                 .font(InkType.caption)
-                                .foregroundStyle(InkColor.faint)
+                                .monospacedDigit()
+                                .foregroundStyle(InkColor.soft)
                         }
-                        .padding(.horizontal, InkMetrics.cardMarginH + 8)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
                     }
                     TaskList(
                         tasks: group.tasks,
@@ -197,6 +230,7 @@ struct TasksView: View {
                         onOpen: open
                     )
                 }
+                .padding(.bottom, index < groups.count - 1 ? InkMetrics.listGap : 0)
             }
         }
     }

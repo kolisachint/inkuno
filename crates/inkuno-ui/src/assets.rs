@@ -18,6 +18,12 @@ pub static FAMILIES: OnceLock<Vec<&'static str>> = OnceLock::new();
 const BUNDLED_TEXT: &str = "Inter";
 const BUNDLED_CODE: &str = "JetBrains Mono";
 
+/// JetBrains Mono at 86% of the size, for inline code beside the sans (`inline_mono`): gpui shapes a
+/// line at one size, so the smaller face is a copy whose em is larger (unitsPerEm 1163, not 1000)
+/// under its own family name. Made by `scripts/inline_mono_font.py`; same OFL licence, which reserves
+/// no font name.
+const BUNDLED_INLINE_CODE: &str = "JetBrains Mono Inline";
+
 /// The text face's chain, first installed wins: the bundled Inter, then the system UI font. Inter
 /// is always registered, so `.SystemUIFont` is in practice never reached; it stays in the chain as
 /// the stated order. Hiragino Sans is not in the chain: it is chosen in the settings when installed.
@@ -39,8 +45,9 @@ static FONTS: RwLock<(&str, &str)> = RwLock::new((BUNDLED_TEXT, BUNDLED_CODE));
 /// cuts (regular, medium, semibold and bold, each with its italic); JetBrains Mono pairs its
 /// staged variable regulars with static bolds (one family either way, so bold and semibold keep
 /// working). Plex Sans and Plex Mono are no longer bundled nor in the font chains below. Source
-/// Serif 4 SemiBold (SIL OFL, `LICENSE-Source-Serif.txt`) is the serif, `BUNDLED_SERIF`.
-pub const FONT_FILES: [&[u8]; 13] = [
+/// Serif 4 SemiBold (SIL OFL, `LICENSE-Source-Serif.txt`) is the serif, `BUNDLED_SERIF`. The last
+/// four are JetBrains Mono Inline (`BUNDLED_INLINE_CODE`), the same cuts drawn smaller.
+pub const FONT_FILES: [&[u8]; 17] = [
     include_bytes!("../assets/fonts/Inter-Regular.otf"),
     include_bytes!("../assets/fonts/Inter-Italic.otf"),
     include_bytes!("../assets/fonts/Inter-Bold.otf"),
@@ -54,6 +61,10 @@ pub const FONT_FILES: [&[u8]; 13] = [
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
     include_bytes!("../assets/fonts/SourceSerif4-Semibold.otf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoInline[wght].ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoInline-Italic[wght].ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoInline-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoInline-BoldItalic.ttf"),
 ];
 
 pub fn sans() -> &'static str {
@@ -62,6 +73,22 @@ pub fn sans() -> &'static str {
 
 pub fn mono() -> &'static str {
     FONTS.read().unwrap().1
+}
+
+/// The face of code inside a line of text (`` `code` `` in a paragraph, a list or a table): the
+/// bundled JetBrains Mono drawn at 86% (`BUNDLED_INLINE_CODE`), so it sits at the sans' size as in
+/// the prototypes. A code face the user chose is kept at full size: there is no smaller copy of it.
+pub fn inline_mono() -> &'static str {
+    inline_face(mono())
+}
+
+/// The inline face for the code face `face` (see `inline_mono`).
+fn inline_face(face: &'static str) -> &'static str {
+    if face == BUNDLED_CODE {
+        BUNDLED_INLINE_CODE
+    } else {
+        face
+    }
 }
 
 /// The bundled serif's family name: Source Serif 4, SemiBold (`SourceSerif4-Semibold.otf`).
@@ -101,6 +128,8 @@ pub fn init_fonts(cx: &mut App) {
         let mut names = cx.text_system().all_font_names();
         // gpui used to list its special system font itself; the settings still offer it.
         names.push(".SystemUIFont".to_string());
+        // The smaller copy of JetBrains Mono is for inline code only, not a face to choose.
+        names.retain(|n| n != BUNDLED_INLINE_CODE);
         names.sort();
         names.dedup();
         let names: &'static [String] = names.leak();
@@ -605,8 +634,8 @@ pub fn logo(t: Theme) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUNDLED_CODE, BUNDLED_TEXT, CODE_CHAIN, FONT_FILES, TEXT_CHAIN, draws_cjk, logo_nib_color,
-        pick_font,
+        BUNDLED_CODE, BUNDLED_INLINE_CODE, BUNDLED_TEXT, CODE_CHAIN, FONT_FILES, TEXT_CHAIN,
+        draws_cjk, inline_face, logo_nib_color, pick_font,
     };
     use crate::theme::Theme;
     use gpui::{Hsla, WindowAppearance, rgb};
@@ -684,11 +713,11 @@ mod tests {
     }
 
     /// The bundled text and code faces are real font files: Inter (static cuts), JetBrains
-    /// Mono (variable regulars, static bolds) and the Source Serif 4 serif. Thirteen non-trivial
-    /// files, TrueType (`00 01 00 00`) or CFF-flavoured OpenType (`OTTO`).
+    /// Mono (variable regulars, static bolds), the Source Serif 4 serif and JetBrains Mono Inline.
+    /// Seventeen non-trivial files, TrueType (`00 01 00 00`) or CFF-flavoured OpenType (`OTTO`).
     #[test]
     fn bundled_fonts_are_real_fonts() {
-        assert_eq!(FONT_FILES.len(), 13);
+        assert_eq!(FONT_FILES.len(), 17);
         for (i, f) in FONT_FILES.iter().enumerate() {
             assert!(
                 f.len() > 100_000,
@@ -737,5 +766,59 @@ mod tests {
                 face.weight.0
             );
         }
+    }
+
+    /// A font file's unitsPerEm, read from its `head` table.
+    fn units_per_em(font: &[u8]) -> u16 {
+        let be16 = |at: usize| u16::from_be_bytes([font[at], font[at + 1]]);
+        let be32 =
+            |at: usize| u32::from_be_bytes([font[at], font[at + 1], font[at + 2], font[at + 3]]);
+        let head = (0..usize::from(be16(4)))
+            .map(|i| 12 + 16 * i)
+            .find(|&at| &font[at..at + 4] == b"head")
+            .expect("a head table");
+        be16(be32(head + 8) as usize + 18)
+    }
+
+    /// JetBrains Mono Inline is JetBrains Mono drawn at 86%: each of its four files has the em of its
+    /// twin made larger (1000 to 1163), and every weight and slant inline code asks for resolves
+    /// under its own family name, so it never stands in for the full-size face.
+    #[test]
+    fn inline_mono_is_jetbrains_mono_drawn_smaller() {
+        use resvg::usvg::fontdb::{Database, Family, Query, Stretch, Style, Weight};
+        for (full, inline) in FONT_FILES[8..12].iter().zip(&FONT_FILES[13..17]) {
+            assert_eq!(units_per_em(full), 1000);
+            assert_eq!(units_per_em(inline), 1163);
+            let scale = 1000. / f32::from(units_per_em(inline));
+            assert!((scale - 0.86).abs() < 0.001, "inline scale {scale}");
+        }
+        let mut db = Database::new();
+        FONT_FILES[13..]
+            .iter()
+            .for_each(|f| db.load_font_data(f.to_vec()));
+        for (wanted, italic) in [(400, false), (700, false), (400, true), (700, true)] {
+            let query = Query {
+                families: &[Family::Name(BUNDLED_INLINE_CODE)],
+                weight: Weight(wanted),
+                stretch: Stretch::Normal,
+                style: if italic { Style::Italic } else { Style::Normal },
+            };
+            assert!(
+                db.query(&query).is_some(),
+                "no inline face for weight {wanted} italic {italic}"
+            );
+        }
+        assert!(
+            db.faces()
+                .all(|f| f.families.iter().all(|(n, _)| n != BUNDLED_CODE))
+        );
+    }
+
+    /// Inline code takes the smaller copy only of the bundled code face; a chosen one stays itself.
+    #[test]
+    fn inline_code_face_follows_the_code_face() {
+        assert_eq!(inline_face(BUNDLED_CODE), BUNDLED_INLINE_CODE);
+        assert_eq!(inline_face("Menlo"), "Menlo");
+        assert_eq!(inline_face("PlemolJP Console NF"), "PlemolJP Console NF");
     }
 }

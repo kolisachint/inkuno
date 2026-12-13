@@ -65,7 +65,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Shift+click on a view's button, title of a view` | Shift+click stacks the view under those shown in its dock; drag its title to another place in a dock, or to the right edge to open the right dock. Escape lets go |
 | Dragging a tab | Onto a tab bar: it moves there; onto the middle of a pane: it joins it; near an edge of a pane: a new pane opens there with it. A file from the tree does the same. Escape lets go without moving anything |
 | Border between panes | Drag it to share the room; double click: even shares |
-| Opening a file | Double-click or Enter in the tree, choose in the palette, follow a link: the file opens in a tab of its own, or its tab comes to the front if it is already open; an HTML page opens in a tab on macOS, in its own window on Linux, in the system's app on Windows; a single click or the arrows in the tree preview notes in a single italic tab, which the next preview replaces |
+| Opening a file | Double-click or Enter in the tree, choose in the palette, follow a link: the file opens in a tab of its own, or its tab comes to the front if it is already open; an HTML page opens in a tab on macOS, in its own window on Linux, in the system's app on Windows; a single click or the arrows in the tree preview notes in a single italic tab, which the next preview replaces; a single click opens an HTML page |
 | `Ctrl+W` | Save and close the focused tab; keep it open if saving fails |
 |  | Close the other tabs of the pane, each saved first; one that fails to save stays open |
 |  | Close all the tabs of the pane; the other panes keep theirs |
@@ -188,7 +188,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | \>  | Quote |
 | `` ```rust `` | Code block: colors, copy icon |
 | `---` | Divider |
-| `[[` | Link to a note |
+| `[[` | Link to a note, an HTML page or a picture of the vault |
 | `@` | Link to the note of a day: @today, @monday, @2026-10-09 |
 | `![](image.png)` | Picture, under its line |
 | `![[` | Suggests the pictures and diagrams of the vault |

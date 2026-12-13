@@ -224,13 +224,43 @@ final class VaultTrashTests: XCTestCase {
 
     // MARK: Layout marker — the new layout migrates once, then never again
 
-    func testMigrateWritesTheLayoutMarker() throws {
+    func testMigrateWritesTheLayoutMarkerInTheAppFolder() throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".inkuno"), withIntermediateDirectories: true)
+
         store.migrateLayout()
 
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/layout"), encoding: .utf8), "2\n")
     }
 
+    /// A plain folder with nothing to settle gets no `.inkuno` folder: on Dropbox through the Files app that
+    /// hidden folder arrived as "Unknown file.inkuno" at the top of Dropbox, holding only the marker.
+    func testAFolderWithNothingToMoveGetsNoAppFolder() throws {
+        store.migrateLayout()
+        _ = store.trashCount()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno").path))
+    }
+
+    func testAPlainFolderStillMigratesOnlyOnce() throws {
+        store.migrateLayout()
+        _ = try touch(".trash/Stranded.md", "stranded")
+
+        store.migrateLayout()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".trash/Stranded.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno").path))
+    }
+
+    func testTheFirstTrashStillWritesTheMarker() throws {
+        let note = try touch("Plan.md", "plan")
+
+        _ = try store.trashItem(at: note)
+
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent(".inkuno/layout"), encoding: .utf8), "2\n")
+    }
+
     func testAMarkedFolderNeverMigrates() throws {
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".inkuno"), withIntermediateDirectories: true)
         store.migrateLayout()
         _ = try touch(".trash/Stranded.md", "stranded")
 

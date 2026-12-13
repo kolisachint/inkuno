@@ -405,6 +405,30 @@ fn the_tree_previews_in_a_single_tab(cx: &mut TestAppContext) {
         shell.read_with(cx, |s, _| s.opened.last().cloned()),
         Some(root.join("rapport.pdf"))
     );
+    // The page counts as opened: it heads the recent list, and Home's Recent card shows it.
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.recent.first().cloned()),
+        Some(root.join("page.html"))
+    );
+    let row = crate::shell::home::recent_item(&root.join("page.html"), &[], Some(&root)).unwrap();
+    assert_eq!(row.path, root.join("page.html"));
+    assert!(row.page, "a page's Recent row has its globe");
+    // A page outside the vault has no Recent row: the list is the vault's.
+    let elsewhere = root.parent().unwrap().join("page.html");
+    assert!(crate::shell::home::recent_item(&elsewhere, &[], Some(&root)).is_none());
+    // An `.htm` page is a page too: the viewer, not the system's application.
+    fs::write(root.join("old.htm"), "<h1>Old</h1>").unwrap();
+    shell.update_in(cx, |s, window, cx| {
+        s.open(&root.join("old.htm"), window, cx)
+    });
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.viewed.last().cloned()),
+        Some(root.join("old.htm"))
+    );
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.opened.last().cloned()),
+        Some(root.join("rapport.pdf"))
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

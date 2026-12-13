@@ -31,7 +31,7 @@ extension VaultStore {
     /// Idempotent; called before anything reads or writes the trash.
     func migrateLayout() {
         guard let root = vaultURL else { return }
-        try? FolderLayout.migrate(root)
+        try? FolderLayout.migrate(root, defaults: defaults)
     }
 
     /// The pending-changes list beside a note: `.inkuno/pending/<note path>.json` (core `sidecarPath`).
@@ -183,7 +183,7 @@ extension VaultStore {
     @discardableResult
     func trashItem(at url: URL) throws -> URL {
         guard let root = vaultURL, let bin = trashDir else { throw VaultError.noVault }
-        try FolderLayout.migrate(root)
+        try FolderLayout.migrate(root, defaults: defaults)
         try FolderLayout.makeTrash(in: root)
         let free = bin.appendingPathComponent(trashName(name: url.lastPathComponent, taken: Self.names(in: bin)))
         let isFolder = Self.isFolder(url)
@@ -208,7 +208,7 @@ extension VaultStore {
     @discardableResult
     func restoreFromTrash(at url: URL) throws -> URL {
         guard let root = vaultURL else { throw VaultError.noVault }
-        try FolderLayout.migrate(root)
+        try FolderLayout.migrate(root, defaults: defaults)
         let folder = restoreDestination(of: url, root: root)
         let isFolder = Self.isFolder(url)
         let free = Self.freeURL(for: url.lastPathComponent, isDir: isFolder, in: folder)

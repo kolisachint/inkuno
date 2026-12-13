@@ -243,13 +243,13 @@ final class InkunoWalkTests: XCTestCase {
         let app = try launch(theme: .light)
 
         // 30 Home: the Today and overdue list shows the overdue tasks of the Errands note.
-        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section")
+        expect(app.staticTexts["Today and overdue"], "home due section")
         expect(labelContaining(app, "Renew the passport"), "home lists the overdue passport task")
         shot("30-home")
 
         // 30b Home scrolled: the Folders chips and the Recent notes sit below the due list.
-        scrollToRow(app, "FOLDERS")
-        expect(app.staticTexts["RECENT"], "home Recent section")
+        scrollToRow(app, "Folders")
+        expect(app.staticTexts["Recent"], "home Recent section")
         shot("30b-home-scrolled")
 
         // 31 Tasks: the checklist button opens the default filter, "today | overdue". The list may still be
@@ -386,7 +386,7 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
         goBack(app)
         expect(app.buttons["home.today"], "home for the dark redesign shots")
-        expect(app.staticTexts["TODAY AND OVERDUE"], "home due section in Dark")
+        expect(app.staticTexts["Today and overdue"], "home due section in Dark")
         shot("30-home")
 
         // Home has just come back from two pops: a tap while the last one still animates can be dropped.

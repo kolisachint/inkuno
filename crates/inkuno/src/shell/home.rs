@@ -27,18 +27,33 @@ const ONE_COLUMN: f32 = 720.;
 /// Below this width the actions of Home drop their shortcut hints (`New note  Ctrl+N`).
 const HINTS_FROM: f32 = 560.;
 
-/// A card of Home: the sheet with its faint border, as the prototype's cards.
-fn card(t: Theme) -> Div {
+/// A card of Home and of the Tasks page: the sheet with its faint border, as v4.2's `.hcard` (1 px
+/// `--line`, 14 px radius).
+pub(super) fn card(t: Theme) -> Div {
     div()
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
-        .rounded(t.card())
+        .rounded(t.home_card())
         .bg(t.panel)
         .border_1()
-        .border_color(t.line)
+        .border_color(t.hairline())
         .overflow_hidden()
+}
+
+/// A line of a card under its heading or its previous row, with a hairline above it: an empty note
+/// ("Nothing due today."), or a count of more rows. v4.2's `.empty-t`: 12 px above, 14 px under, 13 px soft.
+fn card_note(t: Theme, text: String) -> Div {
+    div()
+        .px(t.px(14.))
+        .pt(t.px(12.))
+        .pb(t.px(14.))
+        .border_t_1()
+        .border_color(t.hairline())
+        .text_size(t.px(13.))
+        .text_color(t.soft)
+        .child(text)
 }
 
 /// A card's heading: its title, its count (when it has one), and what sits at its right. The title
@@ -81,7 +96,8 @@ fn ring(done: usize, total: usize, t: Theme) -> impl IntoElement {
     } else {
         done as f32 / total as f32
     };
-    let (track, accent) = (t.line, t.accent);
+    // The track is the faint `--line` of the prototype, under the accent arc.
+    let (track, accent) = (t.hairline(), t.accent);
     div()
         .flex_none()
         .relative()
@@ -142,7 +158,7 @@ fn ring(done: usize, total: usize, t: Theme) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .text_size(t.px(12.))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text)
                 .child(format!("{done}/{total}")),
         )
@@ -178,7 +194,7 @@ fn action_button(
         .gap(t.px(8.))
         .rounded(t.tab())
         .border_1()
-        .border_color(t.line)
+        .border_color(t.hairline())
         .bg(t.panel)
         .text_size(t.px(13.))
         .text_color(t.text)
@@ -395,10 +411,10 @@ impl Shell {
             .w_full()
             .min_w_0()
             .p(t.px(16.))
-            .rounded(t.card())
+            .rounded(t.home_card())
             .bg(t.panel)
             .border_1()
-            .border_color(t.line)
+            .border_color(t.hairline())
             .shadow(t.menu())
             .cursor_pointer()
             .hover(|s| s.border_color(t.accent.opacity(0.35)))
@@ -441,7 +457,7 @@ impl Shell {
                     .mt(t.px(12.))
                     .pt(t.px(11.))
                     .border_t_1()
-                    .border_color(t.line)
+                    .border_color(t.hairline())
                     .text_size(t.px(14.))
                     .line_height(t.px(21.))
                     .text_color(t.soft)
@@ -477,67 +493,51 @@ impl Shell {
             Some(all_tasks.into_any_element()),
         ));
         if rows.is_empty() {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .pt(t.px(12.))
-                    .pb(t.px(14.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(13.))
-                    .text_color(t.soft)
-                    .child(tr("Nothing due today.", "Rien à faire aujourd'hui.")),
-            );
+            body = body.child(card_note(
+                t,
+                tr("Nothing due today.", "Rien à faire aujourd'hui.").to_string(),
+            ));
         }
         for (i, row) in rows.iter().take(DUE_SHOWN).enumerate() {
-            body = body.child(self.task_row(1000 + i, &notes[row.note], &row.task, true, cx));
+            body = body.child(self.task_row(1000 + i, &notes[row.note], &row.task, true, true, cx));
         }
         if total > DUE_SHOWN {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .py(t.px(10.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(12.))
-                    .text_color(t.soft)
-                    .child(format!(
-                        "{} {}",
-                        total - DUE_SHOWN,
-                        tr("more in Tasks", "de plus dans Tâches")
-                    )),
-            );
+            body = body.child(card_note(
+                t,
+                format!(
+                    "{} {}",
+                    total - DUE_SHOWN,
+                    tr("more in Tasks", "de plus dans Tâches")
+                ),
+            ));
         }
         body
     }
 
-    /// The five notes opened last, most recent first: each with its age, its folder and the start of
-    /// its text. A click opens the note.
+    /// The five notes and HTML pages opened last, most recent first: each with its age, its folder
+    /// and the start of its text (a page reads "HTML page"). A click opens it.
     fn recent_card(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let now = SystemTime::now();
-        let notes: Vec<&Note> = self
+        let items: Vec<RecentItem> = self
             .recent
             .iter()
-            .filter_map(|path| self.notes.iter().find(|n| &n.path == path))
+            .filter_map(|path| recent_item(path, &self.notes, self.vault.as_deref()))
             .take(5)
             .collect();
         let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
-        if notes.is_empty() {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .pt(t.px(4.))
-                    .pb(t.px(14.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(13.))
-                    .text_color(t.soft)
-                    .child(tr("No recent note yet.", "Aucune note récente.")),
-            );
+        if items.is_empty() {
+            body = body.child(card_note(
+                t,
+                tr("No recent note yet.", "Aucune note récente.").to_string(),
+            ));
         }
-        for (i, note) in notes.into_iter().enumerate() {
-            let days = now.duration_since(note.mtime).unwrap_or_default().as_secs() / 86_400;
+        for (i, note) in items.into_iter().enumerate() {
+            // A page shows no age: the file's date says when it was written, not when it was opened.
+            let age = note.mtime.map_or_else(String::new, |mtime| {
+                let days = now.duration_since(mtime).unwrap_or_default().as_secs() / 86_400;
+                recall::ago(days as i64).to_string()
+            });
             let folder = note
                 .path
                 .parent()
@@ -548,6 +548,15 @@ impl Shell {
                     |name| name.to_string_lossy().into_owned(),
                 );
             let path = note.path.clone();
+            // A page has a small globe before its name, in the faint grey of the age.
+            let globe = note.page.then(|| {
+                svg()
+                    .path("i-globe.svg")
+                    .size(t.px(13.))
+                    .flex_none()
+                    .self_center()
+                    .text_color(t.dim)
+            });
             body = body.child(
                 div()
                     .id(gpui::SharedString::from(format!("home-recent-{i}")))
@@ -557,7 +566,7 @@ impl Shell {
                     .px(t.px(14.))
                     .py(t.px(10.))
                     .border_t_1()
-                    .border_color(t.line)
+                    .border_color(t.hairline())
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .child(
@@ -565,6 +574,7 @@ impl Shell {
                             .flex()
                             .items_baseline()
                             .gap(t.px(8.))
+                            .children(globe)
                             .child(
                                 div()
                                     .flex_1()
@@ -580,7 +590,7 @@ impl Shell {
                                     .flex_none()
                                     .text_size(t.px(12.))
                                     .text_color(t.dim)
-                                    .child(recall::ago(days as i64)),
+                                    .child(age),
                             ),
                     )
                     .child(
@@ -602,7 +612,7 @@ impl Shell {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(t.soft)
-                                    .child(format!(" · {}", recall::first_line(&note.body))),
+                                    .child(format!(" · {}", note.line)),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.open(&path, window, cx))),
@@ -610,4 +620,41 @@ impl Shell {
         }
         body
     }
+}
+
+/// A row of Home's Recent card: a note of the vault, or an HTML page opened in the app.
+pub(super) struct RecentItem {
+    pub(super) path: PathBuf,
+    /// When the note was changed; none for a page, whose file date is not when it was opened.
+    mtime: Option<SystemTime>,
+    /// The start of the note's text, or "HTML page" for a page.
+    line: String,
+    /// An HTML page: its row has a globe before its name, as on the iPhone.
+    pub(super) page: bool,
+}
+
+/// The Recent row for `path` from the recent list: the note it names, or the HTML page when it is
+/// one of the vault (`root`) still on disk. None for anything else (a note since removed, a picture,
+/// a page outside the vault).
+pub(super) fn recent_item(path: &Path, notes: &[Note], root: Option<&Path>) -> Option<RecentItem> {
+    if let Some(note) = notes.iter().find(|n| n.path == path) {
+        return Some(RecentItem {
+            path: note.path.clone(),
+            mtime: Some(note.mtime),
+            line: recall::first_line(&note.body),
+            page: false,
+        });
+    }
+    if !platform::viewer::is_html(path) || !root.is_some_and(|root| path.starts_with(root)) {
+        return None;
+    }
+    if !path.is_file() {
+        return None;
+    }
+    Some(RecentItem {
+        path: path.to_path_buf(),
+        mtime: None,
+        line: tr("HTML page", "Page HTML").to_string(),
+        page: true,
+    })
 }

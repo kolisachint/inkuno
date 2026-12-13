@@ -1,6 +1,6 @@
 //! The left sidebar (P2, files only): it never enters Versions, Assistant or Outline, which live in
 //! the right dock; its Search row opens the palette as Ctrl+P does; its Scratch section lists the
-//! scratch notes. No process is started.
+//! scratch notes; one click opens an HTML page from the tree. No process is started.
 
 use super::*;
 
@@ -208,4 +208,79 @@ fn quiet_settings_row_opens_the_settings_tab(cx: &mut TestAppContext) {
         s.panes.iter().any(|pane| pane.settings.is_some())
     }));
     let _ = fs::remove_dir_all(root);
+}
+
+/// One click on an HTML page in the tree opens it in the viewer, as a double click did: a page has no
+/// preview, and the second click of a double click does not open it again. A note still only previews on
+/// one click.
+#[gpui::test]
+fn a_single_click_opens_an_html_page_from_the_tree(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "html-single-click");
+    fs::write(root.join("Note.md"), "# Note\n").unwrap();
+    fs::write(root.join("page.html"), "<h1>Page</h1>").unwrap();
+    fs::write(root.join("old.htm"), "<h1>Old</h1>").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    shell.update_in(cx, |s, window, cx| {
+        s.show_nav(Mode::Tree, false, window, cx)
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext, name: &str| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let row = cx
+            .debug_bounds(leak(format!("nav-row-{name}")))
+            .unwrap_or_else(|| panic!("{name} is listed in the tree"))
+            .center();
+        cx.simulate_click(row, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+
+    click(cx, "page.html");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.viewed.last().cloned()),
+        Some(root.join("page.html")),
+        "one click opens the page"
+    );
+    click(cx, "old.htm");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.viewed.last().cloned()),
+        Some(root.join("old.htm"))
+    );
+    // The second click of a double click does not open the page again.
+    let viewed = shell.read_with(cx, |s, _| s.viewed.len());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = cx.debug_bounds("nav-row-old.htm").unwrap().center();
+    for count in [1, 2] {
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: gpui::Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: gpui::Modifiers::none(),
+            click_count: count,
+        });
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.viewed.len()),
+        viewed + 1,
+        "a double click opens the page once"
+    );
+    let viewed = viewed + 1;
+    click(cx, "Note");
+    shell.read_with(cx, |s, _| {
+        assert_eq!(s.viewed.len(), viewed, "a note is not a page");
+        assert_eq!(
+            s.pane().path.as_ref(),
+            Some(&root.join("Note.md")),
+            "one click previews the note"
+        );
+    });
+    let _ = fs::remove_dir_all(&root);
 }

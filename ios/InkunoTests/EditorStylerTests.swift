@@ -211,6 +211,27 @@ final class EditorStylerTests: XCTestCase {
         XCTAssertFalse(face.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), "the table is set in the text face")
     }
 
+    func testInlineCodeIsTheCodeFaceAtTheInlineScaleOfItsLine() {
+        let text = "some `code` here\n\n| a `b` |\n| - |\n| `c` |"
+        let storage = styled(text, caretLine: nil)
+        let codeFamily = InkFont.ui(.code, size: 12).familyName
+        let tableSize = InkType.tablePoints * 16 / InkType.bodyPoints
+
+        let body = font(storage, location(of: "code", in: text))
+        XCTAssertEqual(body.familyName, codeFamily)
+        XCTAssertEqual(body.pointSize, 16 * InkType.inlineCodeScale, accuracy: 0.01, "inline code sits at Inter's size")
+        XCTAssertEqual(font(storage, location(of: "some", in: text)).pointSize, 16, accuracy: 0.01)
+        XCTAssertNotNil(storage.attribute(.backgroundColor, at: location(of: "code", in: text), effectiveRange: nil))
+
+        let header = font(storage, location(of: "b`", in: text))
+        XCTAssertEqual(header.familyName, codeFamily, "the header's semibold keeps inline code in the code face")
+        XCTAssertEqual(header.pointSize, tableSize * InkType.inlineCodeScale, accuracy: 0.01)
+        let cell = font(storage, location(of: "c`", in: text))
+        XCTAssertEqual(cell.familyName, codeFamily)
+        XCTAssertEqual(cell.pointSize, tableSize * InkType.inlineCodeScale, accuracy: 0.01)
+        XCTAssertEqual(font(storage, location(of: "a `", in: text)).pointSize, tableSize, accuracy: 0.01)
+    }
+
     func testTheCaretOnATableShowsItsRawMarkdown() {
         let text = "| a | b |\n| - | - |\n| 1 | two |"
         let storage = styled(text, caretLine: 1)

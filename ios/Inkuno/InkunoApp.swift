@@ -38,6 +38,8 @@ enum Route: Hashable {
     case image(URL)
     /// A note a link in another note opened: its line is scrolled to once it loads.
     case linked(URL, line: Int?)
+    /// An HTML page a link in a note opened: shown in the app's own page view, not another app.
+    case page(URL)
     /// The Tasks screen: the open tasks of the vault, filtered by a query.
     case tasks
     case settings
@@ -143,11 +145,13 @@ struct RootView: View {
         case .tree(let folder):
             TreeView(folder: folder, path: $path, openPalette: openPalette, notice: $notice)
         case .note(let url):
-            NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote)
+            NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
         case .image(let url):
             ImageFileView(url: url, path: $path, notice: $notice)
         case .linked(let url, let line):
-            NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote)
+            NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
+        case .page(let url):
+            HTMLPageView(url: url, path: $path, notice: $notice)
         case .tasks:
             TasksView(path: $path)
         case .settings:
@@ -163,6 +167,11 @@ struct RootView: View {
     /// A link in a note opened another note: it is pushed, so Back returns to the note the link was tapped in.
     private func openLinkedNote(_ url: URL, _ line: Int?) {
         path.append(.linked(url, line: line))
+    }
+
+    /// A link in a note opened an HTML page: it is pushed in the app's page view, so Back returns to the note.
+    private func openLinkedPage(_ url: URL) {
+        path.append(.page(url))
     }
 
     /// Runs when the palette has closed: a panel command opens its segment on the note.

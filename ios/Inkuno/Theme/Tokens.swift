@@ -54,6 +54,12 @@ enum InkColor {
 
     // Interaction washes: hover, selected (the pill) and pressed are the ink at their alpha
     static let line = token(\.line)
+    /// The faint hairline of a card, a list, a chip or a divider between rows on Home and Tasks: the v2.3 prototype's
+    /// `--line`, the ink at 9 % in both appearances (`rgba(28,31,29,.09)`, `rgba(232,240,234,.09)`). `line` stays the
+    /// stronger grey of the quote bar and the editor's rules.
+    static let hairline = dyn(rgb(lightPalette.ink, 0.09), rgb(darkPalette.ink, 0.09))
+    /// The border of an open task box in a list: the prototype's `--box`, the ink at 30 % in light and 35 % in dark.
+    static let taskBox = dyn(rgb(lightPalette.ink, 0.30), rgb(darkPalette.ink, 0.35))
     static let hover = token(\.ink, alpha: \.hoverAlpha)
     static let selected = token(\.ink, alpha: \.pillAlpha)
     static let pressed = token(\.ink, alpha: \.pressedAlpha)
@@ -347,8 +353,11 @@ enum InkType {
     /// The room above a heading at `bodyPoints`, H1 to H6: the desktop's title pads (`layout.rs`, the `pad` of each
     /// `Kind::Heading`, v2's `.b.k-h`, `.n1`, `.n3`).
     static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
-    /// Code blocks: size and line at `bodyPoints` (14 on 22). Inline code is the body size.
+    /// Code blocks: size and line at `bodyPoints` (14 on 22).
     static let codePoints: CGFloat = 14
+    /// Inline code (in body text, a heading or a table cell): JetBrains Mono at this share of its line's size, so it sits
+    /// at Inter's size beside it (the prototype's `code.ic`, 0.86 em). The desktop's JetBrains Mono Inline is the same scale.
+    static let inlineCodeScale: CGFloat = 0.86
     static let codeLine: CGFloat = 22
     /// Table cells: size and line at `bodyPoints` (15 on 22), in the text face.
     static let tablePoints: CGFloat = 15
@@ -399,6 +408,10 @@ enum InkMetrics {
     static let rowPaddingV: CGFloat = 8
 
     static let cardMarginH: CGFloat = 16
+    /// The side margin of Home's and Tasks' cards and lists in the v2.3 prototype (`margin: 0 20px`).
+    static let listMarginH: CGFloat = 20
+    /// The room under a list or a card of Home and Tasks before the next section (`margin-bottom: 28px`).
+    static let listGap: CGFloat = 28
     static let cardMarginBottom: CGFloat = 12
     static let cardPaddingH: CGFloat = 16
     static let cardPaddingV: CGFloat = 14
@@ -427,6 +440,14 @@ enum InkRadius {
     static let table: CGFloat = 8
     static let field: CGFloat = 10
     static let taskBox: CGFloat = 6
+    /// Home's daily note card (the prototype's `.today`).
+    static let today: CGFloat = 18
+    /// A list of rows on Home and Tasks: the due tasks, the recent notes (`.tlist`, `.nlist`).
+    static let list: CGFloat = 16
+    /// The filter field of Tasks (`.fbox`).
+    static let filter: CGFloat = 13
+    /// A task's box in a list: a 20 pt rounded square (`.lead.box`).
+    static let listTaskBox: CGFloat = 7
     // pill = 999: use Capsule()
 }
 

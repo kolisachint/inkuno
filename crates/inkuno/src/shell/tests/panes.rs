@@ -713,3 +713,25 @@ fn an_html_page_is_not_restored_at_startup(cx: &mut TestAppContext) {
         assert!(s.opened.is_empty(), "{:?}", s.opened);
     });
 }
+
+/// With no saved tabs, the first pane takes the most recent file, but never an HTML page where pages
+/// are not tabs: a page at the head of the recent list (it counts as opened) is passed over for the
+/// next note, and no viewer starts.
+#[gpui::test]
+fn a_recent_html_page_does_not_open_at_startup(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "html-recent-restore");
+    fs::write(root.join("Note.md"), "# Note\n").unwrap();
+    fs::write(root.join("page.html"), "<h1>Page</h1>").unwrap();
+    shell.update_in(cx, |s, window, cx| {
+        s.recent = vec![root.join("page.html"), root.join("Note.md")];
+        s.restore_panes(None, Vec::new(), false, Some(&root), window, cx);
+    });
+    shell.read_with(cx, |s, _| {
+        assert_eq!(
+            s.pane().path.as_deref(),
+            Some(root.join("Note.md").as_path())
+        );
+        assert!(s.viewed.is_empty(), "{:?}", s.viewed);
+        assert!(s.opened.is_empty(), "{:?}", s.opened);
+    });
+}
