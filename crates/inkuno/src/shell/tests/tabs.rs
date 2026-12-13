@@ -412,6 +412,7 @@ fn the_tree_previews_in_a_single_tab(cx: &mut TestAppContext) {
     );
     let row = crate::shell::home::recent_item(&root.join("page.html"), &[]).unwrap();
     assert_eq!(row.path, root.join("page.html"));
+    assert!(row.page, "a page's Recent row has its globe");
     // An `.htm` page is a page too: the viewer, not the system's application.
     fs::write(root.join("old.htm"), "<h1>Old</h1>").unwrap();
     shell.update_in(cx, |s, window, cx| {

@@ -229,24 +229,28 @@ impl Shell {
         cx.notify();
     }
 
-    /// One task as the Home and Tasks views draw it: its box (its border coloured by priority; a
-    /// click ticks it), its title (a click opens the note at its line), its due and tag chips, and
-    /// the name of its note when `with_note`. `key` tells the rows of one view apart.
+    /// One task as the Home and Tasks views draw it, as v4.2's `.trow`: its box (17 px, its border
+    /// coloured by priority; a click ticks it), its title (14 px; a click opens the note at its line),
+    /// then a line of small text under it: its due and tag chips, and the name of its note when
+    /// `with_note`. A hairline sits above the row when `top_rule` (every row but the first of a card
+    /// with no heading). `key` tells the rows of one view apart.
     pub(super) fn task_row(
         &self,
         key: usize,
         note: &NoteTasks,
         task: &Task,
         with_note: bool,
+        top_rule: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let t = self.theme;
         let today = today();
-        let box_color = match task.priority {
-            1 => t.caution,
-            2 => t.alert("[!warning]").unwrap_or(t.accent),
-            3 => t.alert("[!note]").unwrap_or(t.accent),
-            _ => t.soft,
+        // A priority draws the box's border 1.5 px in its colour; no priority, 1 px of the faint box grey.
+        let (box_color, box_width) = match task.priority {
+            1 => (t.caution, 1.5),
+            2 => (t.alert("[!warning]").unwrap_or(t.accent), 1.5),
+            3 => (t.alert("[!note]").unwrap_or(t.accent), 1.5),
+            _ => (t.todo_box, 1.),
         };
         let (tick_path, open_path) = (note.path.clone(), note.path.clone());
         let (tick_line, open_line) = (task.line, task.line);
@@ -256,23 +260,34 @@ impl Shell {
             let (fg, bg) = if task_view::overdue(due, today) {
                 (t.caution, t.caution.opacity(0.11))
             } else if due == today {
-                (t.accent, t.accent.opacity(0.12))
+                (t.accent, t.accent_soft)
             } else {
                 (t.soft, t.chip.unwrap_or(t.hover))
             };
             chips.push(chip(task_view::due_label(due, today), fg, bg, t));
         }
+        // A tag is accent text with no ground, as the prototype's `.tag`.
         for tag in &task.tags {
-            chips.push(chip(format!("#{tag}"), t.accent, t.accent.opacity(0.10), t));
+            chips.push(chip(format!("#{tag}"), t.accent, gpui::transparent_black(), t).px_0());
         }
         let note_name = with_note.then(|| {
             div()
-                .flex_none()
-                .max_w(t.px(160.))
+                .min_w_0()
+                .max_w(t.px(240.))
                 .truncate()
                 .text_size(t.px(12.))
                 .text_color(t.soft)
                 .child(note.name.clone())
+        });
+        let meta = (!chips.is_empty() || note_name.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(t.px(6.))
+                .mt(t.px(1.))
+                .children(chips)
+                .children(note_name)
         });
         div()
             .id(gpui::SharedString::from(format!("task-row-{key}")))
@@ -282,8 +297,7 @@ impl Shell {
             .gap(t.px(10.))
             .px(t.px(14.))
             .py(t.px(10.))
-            .border_t_1()
-            .border_color(t.line)
+            .when(top_rule, |row| row.border_t_1().border_color(t.hairline()))
             .hover(|s| s.bg(t.hover))
             .child(
                 div()
@@ -291,10 +305,11 @@ impl Shell {
                     .debug_selector(move || format!("task-box-{key}"))
                     .flex_none()
                     .mt(t.px(2.))
-                    .size(t.px(16.))
-                    .rounded(t.small())
-                    .border_1()
+                    .size(t.px(17.))
+                    .rounded(t.task_box())
+                    .border(t.px(box_width))
                     .border_color(box_color)
+                    .bg(t.panel)
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -307,7 +322,6 @@ impl Shell {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(t.px(4.))
                     .child(
                         div()
                             .id(gpui::SharedString::from(format!("task-title-{key}")))
@@ -321,22 +335,21 @@ impl Shell {
                                 this.open_task(&open_path, open_line, &open_title, window, cx)
                             })),
                     )
-                    .children(
-                        (!chips.is_empty())
-                            .then(|| div().flex().flex_wrap().gap(t.px(4.)).children(chips)),
-                    ),
+                    .children(meta),
             )
-            .children(note_name)
     }
 }
 
-/// A small label on a tinted ground: a due date, a tag.
+/// A small label on a tinted ground: a due date, a tag. v4.2's `.due`: .78 of the 14 px row (11 px),
+/// Medium, 1.55 high, 6 px each side, a 6 px radius.
 pub(super) fn chip(label: String, fg: Hsla, bg: Hsla, t: Theme) -> Div {
     div()
         .flex_none()
         .px(t.px(6.))
         .rounded(t.small())
-        .text_size(t.px(12.))
+        .text_size(t.px(11.))
+        .line_height(t.px(17.))
+        .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(fg)
         .bg(bg)
         .whitespace_nowrap()

@@ -27,18 +27,33 @@ const ONE_COLUMN: f32 = 720.;
 /// Below this width the actions of Home drop their shortcut hints (`New note  Ctrl+N`).
 const HINTS_FROM: f32 = 560.;
 
-/// A card of Home: the sheet with its faint border, as the prototype's cards.
-fn card(t: Theme) -> Div {
+/// A card of Home and of the Tasks page: the sheet with its faint border, as v4.2's `.hcard` (1 px
+/// `--line`, 14 px radius).
+pub(super) fn card(t: Theme) -> Div {
     div()
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
-        .rounded(t.card())
+        .rounded(t.home_card())
         .bg(t.panel)
         .border_1()
-        .border_color(t.line)
+        .border_color(t.hairline())
         .overflow_hidden()
+}
+
+/// A line of a card under its heading or its previous row, with a hairline above it: an empty note
+/// ("Nothing due today."), or a count of more rows. v4.2's `.empty-t`: 12 px above, 14 px under, 13 px soft.
+fn card_note(t: Theme, text: String) -> Div {
+    div()
+        .px(t.px(14.))
+        .pt(t.px(12.))
+        .pb(t.px(14.))
+        .border_t_1()
+        .border_color(t.hairline())
+        .text_size(t.px(13.))
+        .text_color(t.soft)
+        .child(text)
 }
 
 /// A card's heading: its title, its count (when it has one), and what sits at its right. The title
@@ -81,7 +96,8 @@ fn ring(done: usize, total: usize, t: Theme) -> impl IntoElement {
     } else {
         done as f32 / total as f32
     };
-    let (track, accent) = (t.line, t.accent);
+    // The track is the faint `--line` of the prototype, under the accent arc.
+    let (track, accent) = (t.hairline(), t.accent);
     div()
         .flex_none()
         .relative()
@@ -142,7 +158,7 @@ fn ring(done: usize, total: usize, t: Theme) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .text_size(t.px(12.))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text)
                 .child(format!("{done}/{total}")),
         )
@@ -178,7 +194,7 @@ fn action_button(
         .gap(t.px(8.))
         .rounded(t.tab())
         .border_1()
-        .border_color(t.line)
+        .border_color(t.hairline())
         .bg(t.panel)
         .text_size(t.px(13.))
         .text_color(t.text)
@@ -395,10 +411,10 @@ impl Shell {
             .w_full()
             .min_w_0()
             .p(t.px(16.))
-            .rounded(t.card())
+            .rounded(t.home_card())
             .bg(t.panel)
             .border_1()
-            .border_color(t.line)
+            .border_color(t.hairline())
             .shadow(t.menu())
             .cursor_pointer()
             .hover(|s| s.border_color(t.accent.opacity(0.35)))
@@ -441,7 +457,7 @@ impl Shell {
                     .mt(t.px(12.))
                     .pt(t.px(11.))
                     .border_t_1()
-                    .border_color(t.line)
+                    .border_color(t.hairline())
                     .text_size(t.px(14.))
                     .line_height(t.px(21.))
                     .text_color(t.soft)
@@ -477,36 +493,23 @@ impl Shell {
             Some(all_tasks.into_any_element()),
         ));
         if rows.is_empty() {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .pt(t.px(12.))
-                    .pb(t.px(14.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(13.))
-                    .text_color(t.soft)
-                    .child(tr("Nothing due today.", "Rien à faire aujourd'hui.")),
-            );
+            body = body.child(card_note(
+                t,
+                tr("Nothing due today.", "Rien à faire aujourd'hui.").to_string(),
+            ));
         }
         for (i, row) in rows.iter().take(DUE_SHOWN).enumerate() {
-            body = body.child(self.task_row(1000 + i, &notes[row.note], &row.task, true, cx));
+            body = body.child(self.task_row(1000 + i, &notes[row.note], &row.task, true, true, cx));
         }
         if total > DUE_SHOWN {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .py(t.px(10.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(12.))
-                    .text_color(t.soft)
-                    .child(format!(
-                        "{} {}",
-                        total - DUE_SHOWN,
-                        tr("more in Tasks", "de plus dans Tâches")
-                    )),
-            );
+            body = body.child(card_note(
+                t,
+                format!(
+                    "{} {}",
+                    total - DUE_SHOWN,
+                    tr("more in Tasks", "de plus dans Tâches")
+                ),
+            ));
         }
         body
     }
@@ -524,17 +527,10 @@ impl Shell {
             .collect();
         let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
         if items.is_empty() {
-            body = body.child(
-                div()
-                    .px(t.px(14.))
-                    .pt(t.px(4.))
-                    .pb(t.px(14.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(t.px(13.))
-                    .text_color(t.soft)
-                    .child(tr("No recent note yet.", "Aucune note récente.")),
-            );
+            body = body.child(card_note(
+                t,
+                tr("No recent note yet.", "Aucune note récente.").to_string(),
+            ));
         }
         for (i, note) in items.into_iter().enumerate() {
             let days = now.duration_since(note.mtime).unwrap_or_default().as_secs() / 86_400;
@@ -548,6 +544,15 @@ impl Shell {
                     |name| name.to_string_lossy().into_owned(),
                 );
             let path = note.path.clone();
+            // A page has a small globe before its name, in the faint grey of the age.
+            let globe = note.page.then(|| {
+                svg()
+                    .path("i-globe.svg")
+                    .size(t.px(13.))
+                    .flex_none()
+                    .self_center()
+                    .text_color(t.dim)
+            });
             body = body.child(
                 div()
                     .id(gpui::SharedString::from(format!("home-recent-{i}")))
@@ -557,7 +562,7 @@ impl Shell {
                     .px(t.px(14.))
                     .py(t.px(10.))
                     .border_t_1()
-                    .border_color(t.line)
+                    .border_color(t.hairline())
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .child(
@@ -565,6 +570,7 @@ impl Shell {
                             .flex()
                             .items_baseline()
                             .gap(t.px(8.))
+                            .children(globe)
                             .child(
                                 div()
                                     .flex_1()
@@ -618,6 +624,8 @@ pub(super) struct RecentItem {
     mtime: SystemTime,
     /// The start of the note's text, or "HTML page" for a page.
     line: String,
+    /// An HTML page: its row has a globe before its name, as on the iPhone.
+    pub(super) page: bool,
 }
 
 /// The Recent row for `path` from the recent list: the note it names, or the HTML page when it is
@@ -628,6 +636,7 @@ pub(super) fn recent_item(path: &Path, notes: &[Note]) -> Option<RecentItem> {
             path: note.path.clone(),
             mtime: note.mtime,
             line: recall::first_line(&note.body),
+            page: false,
         });
     }
     if !platform::viewer::is_html(path) {
@@ -638,5 +647,6 @@ pub(super) fn recent_item(path: &Path, notes: &[Note]) -> Option<RecentItem> {
         path: path.to_path_buf(),
         mtime,
         line: tr("HTML page", "Page HTML").to_string(),
+        page: true,
     })
 }

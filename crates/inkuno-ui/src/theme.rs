@@ -899,6 +899,34 @@ impl Theme {
     pub fn card(&self) -> Pixels {
         self.px(10.)
     }
+
+    /// The radius of a card of the Home and Tasks pages (v4.2's `.hcard` and `.today`): 14 px.
+    pub fn home_card(&self) -> Pixels {
+        self.px(14.)
+    }
+
+    /// The radius of the Tasks page's filter field (v4.2's `.fbox`): 11 px.
+    pub fn filter_field(&self) -> Pixels {
+        self.px(11.)
+    }
+
+    /// The radius of a task's box in a list of tasks (v4.2's `.box`): 5 px.
+    pub fn task_box(&self) -> Pixels {
+        self.px(5.)
+    }
+
+    /// The radius of a filter written as code in the Tasks page (v4.2's `.gh code`, `.fhelp code`): 4 px.
+    pub fn code_chip(&self) -> Pixels {
+        self.px(4.)
+    }
+
+    /// The faint hairline of a card, a divider between its rows, or a chip, on the Home and Tasks pages: the
+    /// prototypes' `--line`, the text at 9 % on a light sheet and 8 % on a dark one. `line` stays for strokes
+    /// that must be seen at 3:1 (graph edges, diagrams).
+    pub fn hairline(&self) -> Hsla {
+        self.text.opacity(if self.bg.l < 0.5 { 0.08 } else { 0.09 })
+    }
+
     /// The radius of a sheet laid on the ground: the note, the panel, the tools.
     #[allow(dead_code)] // used by the views from step 3 of #91
     pub fn sheet(&self) -> Pixels {
@@ -1716,5 +1744,24 @@ mod tests {
         assert_eq!(base_seeds("Quiet Light"), base_seeds("Light"));
         assert!(base_seeds("Quiet Dark").1);
         assert!(!base_seeds("Nope").1);
+    }
+
+    /// The Home and Tasks hairline is the prototypes' `--line`: the ink at 9 % in Light (v4.2
+    /// `rgba(28,31,29,.09)`) and 8 % in Dark.
+    #[test]
+    fn the_hairline_is_the_prototypes_faint_line() {
+        for (name, alpha) in [("Light", 0.09), ("Dark", 0.08)] {
+            let t = Theme::of(
+                &Prefs::parse(&format!("theme={name}\n")),
+                WindowAppearance::Light,
+            );
+            let hair = t.hairline();
+            assert_eq!(
+                (hair.h, hair.s, hair.l),
+                (t.text.h, t.text.s, t.text.l),
+                "{name}"
+            );
+            assert!((hair.a - alpha).abs() < 1e-6, "{name}: alpha {}", hair.a);
+        }
     }
 }

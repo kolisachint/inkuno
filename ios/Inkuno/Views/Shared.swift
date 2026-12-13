@@ -32,6 +32,16 @@ struct InkSectionTitle: View {
     }
 }
 
+/// A 1 pt divider in the faint hairline colour (the prototype's `--line`), between the rows of a card on Home and Tasks.
+struct InkHairline: View {
+    var body: some View {
+        Rectangle()
+            .fill(InkColor.hairline)
+            .frame(height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
 enum InkFormat {
     /// "today", "yesterday", "3 days ago", "a month ago", in local days (core `age_label`). Empty when the
     /// date is unknown.

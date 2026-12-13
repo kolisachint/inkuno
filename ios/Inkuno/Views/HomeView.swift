@@ -172,21 +172,54 @@ struct HomeView: View {
 
     // MARK: Parts
 
-    /// The header: the date eyebrow in the accent colour, above the big serif "Today" title, as the prototype sets them.
+    /// The header: the date eyebrow in the accent colour, above the big serif "Today" title, as the prototype's `.hhead`
+    /// sets them (13 pt SemiBold eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in, 18 pt above the card).
     private var eyebrow: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(Self.weekdayLine(.now))
-                .font(InkType.scaled(15, weight: .semibold))
+                .font(InkType.scaled(13, weight: .semibold))
                 .foregroundStyle(InkColor.accent)
-                .padding(.horizontal, InkMetrics.cardMarginH + 4)
-                .padding(.top, 4)
                 .accessibilityIdentifier("home.eyebrow")
             Text("Today")
-                .font(InkType.serif(34, style: .largeTitle))
+                .font(InkType.serif(38, style: .largeTitle))
+                .tracking(-0.76)
                 .foregroundStyle(InkColor.ink)
-                .padding(.horizontal, InkMetrics.cardMarginH + 4)
                 .accessibilityAddTraits(.isHeader)
         }
+        .padding(.horizontal, 22)
+        .padding(.top, 4)
+        .padding(.bottom, 18)
+    }
+
+    /// A section's heading, as the prototype's `.shead h2`: 20 pt SemiBold at -0.015 em, its count beside it in faint
+    /// Medium, and an optional action at the right in the accent. 24 pt in, 8 pt above its list.
+    private func sectionHead<Trailing: View>(
+        _ title: String, count: Int? = nil, @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title)
+                .font(InkType.scaled(20, weight: .semibold))
+                .tracking(-0.3)
+                .foregroundStyle(InkColor.ink)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if let count {
+                Text("\(count)")
+                    .font(InkType.scaled(20, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(InkColor.faint)
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .frame(minHeight: 32)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 8)
+    }
+
+    /// A section's heading with nothing at its right.
+    private func sectionHead(_ title: String, count: Int? = nil) -> some View {
+        sectionHead(title, count: count) { EmptyView() }
     }
 
     private var dailyCard: some View {
@@ -211,29 +244,36 @@ struct HomeView: View {
                         .font(InkType.scaled(12, weight: .semibold))
                         .foregroundStyle(InkColor.faint)
                 }
+                // The start of the note under a hairline: 13 pt above the rule, 12 pt under it, 15 pt soft at 1.45.
                 if let excerpt = daily?.excerpt, !excerpt.isEmpty {
                     Text(excerpt)
-                        .font(InkType.body)
+                        .font(InkType.scaled(15))
+                        .lineSpacing(3)
                         .foregroundStyle(InkColor.soft)
                         .lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 13)
+                        .padding(.top, 12)
                         .overlay(alignment: .top) {
-                            Rectangle().fill(InkColor.line).frame(height: 1)
+                            InkHairline()
                         }
                         .padding(.top, 13)
                 }
             }
-            .padding(InkMetrics.cardPaddingH)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.card, style: .continuous))
-            // The prototype's daily card is a white sheet lifted by a soft shadow, with no border.
-            .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+            .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.today, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: InkRadius.today, style: .continuous)
+                    .strokeBorder(InkColor.hairline, lineWidth: 1)
+            )
+            // The prototype's `.today`: a white sheet with a hairline border, lifted by `--shadow-menu` (a 1 pt near edge
+            // and a soft 28 pt fall).
+            .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 10)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, InkMetrics.cardMarginH)
-        .padding(.top, 8)
-        .padding(.bottom, InkMetrics.cardMarginBottom + 4)
+        .padding(.horizontal, InkMetrics.listMarginH)
+        .padding(.bottom, InkMetrics.listGap)
         .accessibilityIdentifier("home.today")
     }
 
@@ -250,7 +290,7 @@ struct HomeView: View {
         let fraction = total == 0 ? 0 : Double(done) / Double(total)
         return ZStack {
             Circle()
-                .stroke(InkColor.line, lineWidth: 4)
+                .stroke(InkColor.hairline, lineWidth: 4)
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(InkColor.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -265,21 +305,16 @@ struct HomeView: View {
     }
 
     private var dueSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                InkSectionTitle("Today and overdue")
-                Text("\(dueTasks.count)")
-                    .font(InkType.caption)
-                    .foregroundStyle(InkColor.faint)
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHead("Today and overdue", count: dueTasks.count) {
                 Button("All tasks") {
                     path.append(.tasks)
                 }
-                .font(InkType.caption.weight(.medium))
+                .font(InkType.scaled(15))
                 .foregroundStyle(InkColor.accent)
+                .frame(minHeight: 36)
                 .accessibilityIdentifier("home.allTasks")
             }
-            .padding(.horizontal, InkMetrics.cardMarginH + 4)
             TaskList(
                 tasks: dueTasks,
                 today: today,
@@ -288,13 +323,12 @@ struct HomeView: View {
                 onOpen: open
             )
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, InkMetrics.listGap)
     }
 
     private var foldersSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InkSectionTitle("Folders")
-                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHead("Folders")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if let root = vault.vaultURL {
@@ -308,12 +342,14 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, InkMetrics.cardMarginH)
+                .padding(.horizontal, InkMetrics.listMarginH)
             }
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, InkMetrics.listGap)
     }
 
+    /// A folder as the prototype's `.fchip`: a 44 pt pill with a hairline, its icon in the accent, its name in 15 pt
+    /// Medium and its count in faint digits.
     private func folderChip(_ title: String, count: Int, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -325,35 +361,39 @@ struct HomeView: View {
                     .foregroundStyle(InkColor.ink)
                 Text("\(count)")
                     .font(InkType.scaled(15))
+                    .monospacedDigit()
                     .foregroundStyle(InkColor.faint)
             }
             .padding(.horizontal, 15)
             .frame(minHeight: 44)
             .background(InkColor.sheet, in: Capsule())
-            .overlay(Capsule().strokeBorder(InkColor.line, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(InkColor.hairline, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
+    /// The notes changed last and the pages opened last, as the prototype's `.nlist`: a card with a hairline border and
+    /// a hairline between rows; each row has its name (16 pt SemiBold) and age, then its folder in the accent and the
+    /// start of its text (or "HTML page") on one soft line. A page has a globe before its name.
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InkSectionTitle("Recent")
-                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+        let shape = RoundedRectangle(cornerRadius: InkRadius.list, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            sectionHead("Recent")
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(recentNotes) { note in
+                ForEach(Array(recentNotes.enumerated()), id: \.element.id) { index, note in
                     Button {
                         path.append(note.isPage ? .page(note.url) : .note(note.url))
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 if note.isPage {
                                     Image(systemName: "globe")
-                                        .font(InkType.caption)
+                                        .font(InkType.scaled(13))
                                         .foregroundStyle(InkColor.faint)
                                         .accessibilityLabel("HTML page")
                                 }
                                 Text(note.name)
-                                    .font(InkType.rowTitle)
+                                    .font(InkType.scaled(16, weight: .semibold))
                                     .foregroundStyle(InkColor.ink)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
@@ -361,37 +401,47 @@ struct HomeView: View {
                                     .font(InkType.caption)
                                     .foregroundStyle(InkColor.faint)
                             }
-                            Text(recentLine(note))
-                                .font(InkType.caption)
-                                .foregroundStyle(InkColor.soft)
-                                .lineLimit(2)
+                            HStack(spacing: 0) {
+                                Text(note.folder)
+                                    .font(InkType.scaled(14, weight: .medium))
+                                    .foregroundStyle(InkColor.accent)
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                                if !note.excerpt.isEmpty {
+                                    Text(" · \(note.excerpt)")
+                                        .font(InkType.scaled(14))
+                                        .foregroundStyle(InkColor.soft)
+                                        .lineLimit(1)
+                                }
+                            }
                         }
-                        .padding(.horizontal, InkMetrics.cardPaddingH)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .overlay(alignment: .top) {
+                        if index > 0 {
+                            InkHairline()
+                        }
+                    }
                 }
             }
-            .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.rowGroup, style: .continuous))
-            .padding(.horizontal, InkMetrics.cardMarginH)
+            .background(InkColor.sheet, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(InkColor.hairline, lineWidth: 1))
+            .padding(.horizontal, InkMetrics.listMarginH)
         }
-        .padding(.bottom, 16)
-    }
-
-    /// "Projects · the first line of the note" for a recent note.
-    private func recentLine(_ note: RecentNote) -> String {
-        note.excerpt.isEmpty ? note.folder : "\(note.folder) · \(note.excerpt)"
+        .padding(.bottom, InkMetrics.listGap)
     }
 
     private var recallSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            InkSectionTitle("From a month ago")
-                .padding(.horizontal, InkMetrics.cardMarginH + 4)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHead("From a month ago")
             recallCards
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, InkMetrics.listGap)
     }
 
     private var recallCards: some View {
@@ -401,24 +451,29 @@ struct HomeView: View {
                     Button {
                         if let url = vault.noteURL(path: note.path) { path.append(.note(url)) }
                     } label: {
+                        // The prototype's `.rc` card: 15 pt name, 13 pt soft date, a hairline border and no shadow.
                         VStack(alignment: .leading, spacing: 6) {
                             Text(note.name)
-                                .font(InkType.rowTitle)
+                                .font(InkType.scaled(15, weight: .semibold))
                                 .foregroundStyle(InkColor.ink)
                                 .lineLimit(2)
                             Spacer(minLength: 0)
                             Text(Self.recallDate(days: note.days))
                                 .font(InkType.caption)
-                                .foregroundStyle(InkColor.faint)
+                                .foregroundStyle(InkColor.soft)
                         }
-                        .padding(InkMetrics.cardPaddingH)
+                        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
                         .frame(width: InkMetrics.recallWidth, height: 104, alignment: .topLeading)
                         .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.card, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: InkRadius.card, style: .continuous)
+                                .strokeBorder(InkColor.hairline, lineWidth: 1)
+                        )
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, InkMetrics.cardMarginH)
+            .padding(.horizontal, InkMetrics.listMarginH)
         }
     }
 
@@ -440,7 +495,7 @@ struct HomeView: View {
                 .frame(height: 50)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(InkColor.sheet, in: Capsule())
-                .overlay(Capsule().strokeBorder(InkColor.line, lineWidth: 1))
+                .overlay(Capsule().strokeBorder(InkColor.hairline, lineWidth: 1))
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
             }
             .buttonStyle(.plain)

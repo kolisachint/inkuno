@@ -11,23 +11,26 @@ extension FoundTask {
     }
 }
 
-/// The box of a task: a ring coloured by priority (p1 red, p2 amber, p3 blue, none faint), filled with a check when done.
+/// The box of a task, as the prototype's `.lead.box`: a 20 pt rounded square with a 1.5 pt border coloured by priority
+/// (p1 red, p2 amber, p3 blue, none the faint box grey), filled with a check when done.
 struct TaskBoxMark: View {
     let priority: Int
     let done: Bool
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: InkRadius.listTaskBox, style: .continuous)
         ZStack {
             if done {
-                Circle().fill(InkColor.accent)
+                shape.fill(InkColor.accent)
                 Image(systemName: "checkmark")
                     .font(InkType.scaled(11, weight: .bold))
                     .foregroundStyle(InkColor.onAccent)
             } else {
-                Circle().strokeBorder(ringColor, lineWidth: priority < 4 ? 1.5 : 1)
+                shape.fill(InkColor.sheet)
+                shape.strokeBorder(ringColor, lineWidth: 1.5)
             }
         }
-        .frame(width: 22, height: 22)
+        .frame(width: 20, height: 20)
         .accessibilityHidden(true)
     }
 
@@ -36,12 +39,15 @@ struct TaskBoxMark: View {
         case 1: return InkColor.alertCaution
         case 2: return InkColor.alertWarning
         case 3: return InkColor.alertNote
-        default: return InkColor.faint
+        default: return InkColor.taskBox
         }
     }
 }
 
-/// One task: its box ticks it; its text opens the note at the task's line. Shared by Home and the Tasks screen.
+/// One task: its box ticks it; its text opens the note at the task's line. Shared by Home and the Tasks screen. Laid out as
+/// the prototype's `.trow`: 12 pt above and under, the box 14 pt in and 12 pt from the text, the title at 16 pt, the chips
+/// and the note's name under it in smaller soft text, the chevron centred at the right. The box keeps a 44 pt tap target
+/// around its 20 pt square.
 struct TaskRow: View {
     let found: FoundTask
     /// The day the due chip is read against (`DayISO.of`).
@@ -50,56 +56,75 @@ struct TaskRow: View {
     let onOpen: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Button(action: onToggle) {
-                TaskBoxMark(priority: Int(found.task.priority), done: found.task.done)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(found.task.done ? "Done. Reopen" : "Mark done")
-            .accessibilityIdentifier("task.box")
-
-            Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(found.task.title.isEmpty ? found.task.text : found.task.title)
-                        .font(InkType.rowTitle)
-                        .foregroundStyle(InkColor.ink)
-                        .multilineTextAlignment(.leading)
-                    HStack(spacing: 6) {
-                        if let due = found.task.due {
-                            dueChip(due)
-                        }
-                        if let repeats = found.task.repeats {
-                            TaskPill(text: repeats, symbol: "repeat", ink: InkColor.soft, wash: InkColor.chip)
-                        }
-                        if found.task.priority < 4 {
-                            let ink = TaskPill.priorityInk(Int(found.task.priority))
-                            TaskPill(text: "P\(found.task.priority)", symbol: "flag.fill", ink: ink, wash: ink.opacity(0.12))
-                        }
-                        ForEach(found.task.tags, id: \.self) { tag in
-                            TaskPill(text: "#\(tag)", symbol: nil, ink: InkColor.accent, wash: InkColor.accent.opacity(0.10))
-                        }
-                    }
-                    Text(found.noteName)
-                        .font(InkType.caption)
-                        .foregroundStyle(InkColor.soft)
-                        .lineLimit(1)
+        HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                // The 44 pt target is centred on the box: 12 pt of it lie in the row's 14 pt inset and in the gap to the
+                // text, and its top sits 1 pt under the row's top, so the box is 13 pt down, beside the title's first line.
+                Button(action: onToggle) {
+                    TaskBoxMark(priority: Int(found.task.priority), done: found.task.done)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .padding(.top, 1)
+                .accessibilityLabel(found.task.done ? "Done. Reopen" : "Mark done")
+                .accessibilityIdentifier("task.box")
+
+                Button(action: onOpen) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(found.task.title.isEmpty ? found.task.text : found.task.title)
+                            .font(InkType.body)
+                            .lineSpacing(2)
+                            .foregroundStyle(InkColor.ink)
+                            .multilineTextAlignment(.leading)
+                        if hasPills {
+                            HStack(spacing: 6) {
+                                if let due = found.task.due {
+                                    dueChip(due)
+                                }
+                                if let repeats = found.task.repeats {
+                                    TaskPill(text: repeats, symbol: "repeat", ink: InkColor.soft, wash: InkColor.chip)
+                                }
+                                if found.task.priority < 4 {
+                                    let ink = TaskPill.priorityInk(Int(found.task.priority))
+                                    TaskPill(text: "P\(found.task.priority)", symbol: "flag.fill", ink: ink, wash: ink.opacity(0.12))
+                                }
+                                // A tag is accent text with no wash, as the prototype's `.tag`.
+                                ForEach(found.task.tags, id: \.self) { tag in
+                                    Text("#\(tag)")
+                                        .font(InkType.scaled(12, weight: .medium))
+                                        .foregroundStyle(InkColor.accent)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                        Text(found.noteName)
+                            .font(InkType.caption)
+                            .foregroundStyle(InkColor.soft)
+                            .lineLimit(1)
+                    }
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("task.open")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("task.open")
 
             Image(systemName: "chevron.right")
                 .font(InkType.scaled(12, weight: .semibold))
                 .foregroundStyle(InkColor.faint)
-                .padding(.top, 14)
+                .padding(.leading, 12)
+                .padding(.trailing, 14)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .padding(.leading, 2)
+        .frame(minHeight: 52)
+    }
+
+    /// Whether the line of chips under the title has any: a due date, a repeat, a priority or a tag.
+    private var hasPills: Bool {
+        found.task.due != nil || found.task.repeats != nil || found.task.priority < 4 || !found.task.tags.isEmpty
     }
 
     /// The due date as a chip: red when overdue, accent when today, plain otherwise.
@@ -107,12 +132,13 @@ struct TaskRow: View {
         let overdue = DueLabel.isOverdue(iso, today: today)
         let isToday = iso == today
         let ink: Color = overdue ? InkColor.red : (isToday ? InkColor.accent : InkColor.soft)
-        let wash: Color = overdue ? InkColor.red.opacity(0.12) : (isToday ? InkColor.accent.opacity(0.12) : InkColor.chip)
+        let wash: Color = overdue ? InkColor.red.opacity(0.11) : (isToday ? InkColor.tint : InkColor.chip)
         return TaskPill(text: DueLabel.text(for: iso, today: today), symbol: "calendar", ink: ink, wash: wash)
     }
 }
 
-/// A chip under a task's title, as the prototype draws them: a small icon, the text, a soft wash of its colour.
+/// A chip under a task's title, as the prototype's `.due`: a small icon, the text at 12 pt Medium (.78 of the 16 pt
+/// title), a soft wash of its colour, 6 pt each side and a 6 pt radius.
 struct TaskPill: View {
     let text: String
     let symbol: String?
@@ -126,7 +152,7 @@ struct TaskPill: View {
                     .font(InkType.scaled(9, weight: .semibold))
             }
             Text(text)
-                .font(InkType.caption.weight(.medium))
+                .font(InkType.scaled(12, weight: .medium))
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 6)
@@ -145,7 +171,8 @@ struct TaskPill: View {
     }
 }
 
-/// A card of task rows. Empty text shows when the list has none.
+/// A card of task rows, as the prototype's `.tlist`: the sheet with a hairline border and a 16 pt radius, a hairline
+/// between its rows. Empty text shows when the list has none.
 struct TaskList: View {
     let tasks: [FoundTask]
     let today: String
@@ -154,27 +181,34 @@ struct TaskList: View {
     let onOpen: (FoundTask) -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: InkRadius.list, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if tasks.isEmpty {
                 Text(emptyText)
-                    .font(InkType.caption)
-                    .foregroundStyle(InkColor.faint)
+                    .font(InkType.scaled(15))
+                    .foregroundStyle(InkColor.soft)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(InkMetrics.cardPaddingH)
+                    .padding(16)
             } else {
-                ForEach(tasks, id: \.key) { found in
+                ForEach(Array(tasks.enumerated()), id: \.element.key) { index, found in
                     TaskRow(
                         found: found,
                         today: today,
                         onToggle: { onToggle(found) },
                         onOpen: { onOpen(found) }
                     )
+                    .overlay(alignment: .top) {
+                        if index > 0 {
+                            InkHairline()
+                        }
+                    }
                 }
             }
         }
-        .padding(.vertical, 4)
-        .background(InkColor.sheet, in: RoundedRectangle(cornerRadius: InkRadius.rowGroup, style: .continuous))
-        .padding(.horizontal, InkMetrics.cardMarginH)
+        .background(InkColor.sheet, in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(InkColor.hairline, lineWidth: 1))
+        .padding(.horizontal, InkMetrics.listMarginH)
     }
 }
 

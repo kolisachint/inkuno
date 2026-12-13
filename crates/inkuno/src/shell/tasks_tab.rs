@@ -115,15 +115,17 @@ impl Shell {
         let today = today();
         let saved_here = self.prefs.filters.iter().any(|(_, q)| *q == query.trim());
 
+        // v4.2's `.fbox`: 44 px high, an 11 px radius, a 1 px border in the field grey (`--field`, the
+        // theme's `border`).
         let field = div()
             .flex()
             .items_center()
             .gap(t.px(10.))
             .h(t.px(44.))
             .px(t.px(14.))
-            .rounded(t.sheet())
+            .rounded(t.filter_field())
             .border_1()
-            .border_color(t.line)
+            .border_color(t.border)
             .bg(t.panel)
             .child(
                 svg()
@@ -154,6 +156,7 @@ impl Shell {
             .items_center()
             .gap(t.px(4.))
             .text_size(t.px(12.))
+            .font_weight(FontWeight::MEDIUM)
             .text_color(t.accent)
             .cursor_pointer()
             .child(svg().path("info.svg").size(t.px(14.)).text_color(t.accent))
@@ -163,12 +166,15 @@ impl Shell {
                 tr("Syntax", "Syntaxe")
             })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_tasks_help(cx)));
+        // v4.2's `.fhint`: 8 px under the field, 12 px above the chips, 2 px in from its sides.
         let hint = div()
             .flex()
             .items_center()
             .justify_between()
-            .mt(t.px(6.))
-            .mb(t.px(14.))
+            .gap(t.px(12.))
+            .mt(t.px(8.))
+            .mb(t.px(12.))
+            .px(t.px(2.))
             .text_size(t.px(12.))
             .child(
                 div()
@@ -186,7 +192,7 @@ impl Shell {
                 .mb(t.px(14.))
                 .rounded(t.card())
                 .border_1()
-                .border_color(t.line)
+                .border_color(t.hairline())
                 .bg(t.panel)
                 .text_size(t.px(12.))
                 .text_color(t.soft);
@@ -205,18 +211,15 @@ impl Shell {
                         .flex()
                         .items_center()
                         .px(t.px(10.))
-                        .py(t.px(5.))
+                        .py(t.px(6.))
                         .border_t_1()
-                        .border_color(t.line)
+                        .border_color(t.hairline())
                         .child(
-                            div().w(t.px(300.)).flex_none().child(
-                                div()
-                                    .px(t.px(4.))
-                                    .rounded(t.small())
-                                    .bg(t.chip.unwrap_or(t.hover))
-                                    .text_color(t.text)
-                                    .child(write),
-                            ),
+                            div()
+                                .w(t.px(300.))
+                                .flex_none()
+                                .flex()
+                                .child(code_chip(write.to_string(), t)),
                         )
                         .child(div().flex_1().child(shows)),
                 );
@@ -229,22 +232,29 @@ impl Shell {
             let on = value == query.trim();
             let picked = value.clone();
             let selector = id.clone();
+            // v4.2's `.fchip`: a 28 px pill with a hairline; the picked one on the accent tint, its
+            // border the accent at 40 %, its label the accent in Medium.
             div()
                 .id(gpui::SharedString::from(id))
                 .debug_selector(move || selector.clone())
                 .flex_none()
-                .h(t.px(26.))
-                .px(t.px(10.))
+                .h(t.px(28.))
+                .px(t.px(11.))
                 .flex()
                 .items_center()
-                .rounded(t.small())
+                .rounded_full()
                 .border_1()
-                .border_color(if on { t.accent } else { t.line })
-                .bg(if on { t.accent.opacity(0.12) } else { t.panel })
+                .border_color(if on {
+                    t.accent.opacity(0.4)
+                } else {
+                    t.hairline()
+                })
+                .bg(if on { t.accent_soft } else { t.panel })
                 .text_size(t.px(12.))
+                .when(on, |chip| chip.font_weight(FontWeight::MEDIUM))
                 .text_color(if on { t.accent } else { t.text })
                 .cursor_pointer()
-                .hover(|s| s.bg(t.hover))
+                .when(!on, |chip| chip.hover(|s| s.bg(t.hover)))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_tasks_query(&picked, cx)))
         };
@@ -272,19 +282,21 @@ impl Shell {
                     .id("tasks-save")
                     .debug_selector(|| "tasks-save".into())
                     .flex_none()
-                    .h(t.px(26.))
-                    .px(t.px(10.))
+                    .h(t.px(28.))
+                    .px(t.px(11.))
                     .flex()
                     .items_center()
-                    .gap(t.px(4.))
-                    .rounded(t.small())
+                    .gap(t.px(5.))
+                    .rounded_full()
                     .border_1()
-                    .border_color(t.line)
+                    .border_dashed()
+                    .border_color(t.accent.opacity(0.4))
+                    .bg(t.panel)
                     .text_size(t.px(12.))
                     .text_color(t.accent)
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
-                    .child(svg().path("plus.svg").size(t.px(14.)).text_color(t.accent))
+                    .child(svg().path("plus.svg").size(t.px(13.)).text_color(t.accent))
                     .child(tr("Save filter", "Enregistrer le filtre"))
                     .on_click(cx.listener(|this, _, _, cx| this.save_tasks_filter(cx)))
                     .into_any_element(),
@@ -302,45 +314,36 @@ impl Shell {
         if let Some(groups) = count {
             let many = groups.len() > 1;
             for (gi, group) in groups.iter().enumerate() {
-                let mut list = div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .rounded(t.card())
-                    .border_1()
-                    .border_color(t.line)
-                    .bg(t.panel)
-                    .overflow_hidden();
+                let mut list = super::home::card(t);
+                // v4.2's `.gh`: the query as a code chip, its count beside it in faint Medium.
                 if many {
                     list = list.child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
+                            .gap(t.px(8.))
                             .px(t.px(14.))
-                            .py(t.px(9.))
+                            .py(t.px(10.))
+                            .text_size(t.px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(code_chip(group.query.clone(), t))
                             .child(
                                 div()
-                                    .font_family(crate::ui::assets::mono())
-                                    .text_size(t.px(12.))
-                                    .text_color(t.text)
-                                    .child(group.query.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(t.px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.dim)
                                     .child(group.rows.len().to_string()),
                             ),
                     );
                 }
+                // Under a heading every row has its hairline; without one the first row has none, as
+                // `.tgroup>.trow:first-child` (the card's own border is above it).
                 if group.rows.is_empty() {
                     list = list.child(
                         div()
                             .px(t.px(14.))
-                            .py(t.px(12.))
-                            .border_t_1()
-                            .border_color(t.line)
+                            .pt(t.px(12.))
+                            .pb(t.px(14.))
+                            .when(many, |d| d.border_t_1().border_color(t.hairline()))
                             .text_size(t.px(13.))
                             .text_color(t.soft)
                             .child(tr("No tasks match.", "Aucune tâche ne correspond.")),
@@ -353,6 +356,7 @@ impl Shell {
                         note,
                         &row.task,
                         true,
+                        many || ri > 0,
                         cx,
                     ));
                 }
@@ -369,9 +373,11 @@ impl Shell {
             .pb(t.px(80.))
             .flex()
             .flex_col()
+            // The title is the bundled serif, as v4.2's `.tview h1` (36 px, SemiBold, 1.1), as Home's.
             .child(
                 div()
                     .mb(t.px(16.))
+                    .font_family(crate::ui::assets::serif())
                     .text_size(t.px(36.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .line_height(t.px(40.))
@@ -392,4 +398,21 @@ impl Shell {
             .child(page_column)
             .into_any_element()
     }
+}
+
+/// A filter written as code: the mono face at 12 px on the chip ground with its 1 px rim, a 4 px
+/// radius, as v4.2's `.fhelp code` and `.gh code`.
+fn code_chip(text: String, t: Theme) -> Div {
+    div()
+        .flex_none()
+        .px(t.px(4.))
+        .rounded(t.code_chip())
+        .border_1()
+        .border_color(t.chip_line)
+        .bg(t.chip.unwrap_or(t.hover))
+        .font_family(crate::ui::assets::mono())
+        .text_size(t.px(12.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(t.text)
+        .child(text)
 }
