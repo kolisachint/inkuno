@@ -46,7 +46,14 @@ pub const COMMANDS: &[Command] = &[
         "```mermaid\n",
         "\n```",
     ),
-    ("linknote", "Link to note", "Lien vers une note", "[[", ""),
+    // The backlink opens the `[[` picker, which offers the vault's notes, HTML pages and pictures.
+    (
+        "backlink",
+        "Backlink to a file",
+        "Lien vers un fichier",
+        "[[",
+        "",
+    ),
     ("linkdate", "Link to date", "Lien vers une date", "@", ""),
     ("tip", "Panel: tip", "Panneau : astuce", "> [!TIP]\n> ", ""),
     (
@@ -79,7 +86,7 @@ pub const BASIC: [&str; 8] = ["h1", "h2", "h3", "list", "num", "todo", "quote", 
 pub const TYPED: [&str; 4] = ["tip", "important", "caution", "meta"];
 
 /// The commands that open a picker or write elsewhere than the caret: not blocks a sheet inserts.
-const PICKERS: [&str; 4] = ["link", "image", "linknote", "linkdate"];
+const PICKERS: [&str; 4] = ["link", "image", "backlink", "linkdate"];
 
 /// The rows and columns of the table `/table` writes when no grid picks its size.
 const TABLE: (usize, usize) = (3, 3);
@@ -129,6 +136,18 @@ mod tests {
         }
         let code = templates().into_iter().find(|t| t.name == "code").unwrap();
         assert_eq!((code.markdown.as_str(), code.caret), ("```\n\n```", 3));
+    }
+
+    #[test]
+    fn the_backlink_opens_the_file_picker_and_is_found_by_back_and_link() {
+        let &(name, en, _, before, after) = COMMANDS.iter().find(|c| c.0 == "backlink").unwrap();
+        assert_eq!((before, after), ("[[", ""));
+        assert!(name.starts_with("back"));
+        assert!(en.to_lowercase().contains("link"));
+        assert!(
+            !TYPED.contains(&name),
+            "the backlink shows in the bare menu"
+        );
     }
 
     #[test]

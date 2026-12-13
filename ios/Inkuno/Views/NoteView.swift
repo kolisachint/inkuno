@@ -72,6 +72,10 @@ struct NoteView: View {
     /// Watches the file for another device's version (Dropbox, iCloud), made on first appearance.
     @State private var presenter: NoteFilePresenter?
     @State private var showSlash = false
+    /// The slash sheet's Backlink was picked: the backlink picker opens once that sheet has gone.
+    @State private var wantsBacklink = false
+    /// The backlink picker is up (`BacklinkPicker`).
+    @State private var showBacklink = false
     @State private var panelTab: PanelTab?
     @State private var showPending = false
     @State private var commentDraft: CommentDraft?
@@ -227,13 +231,23 @@ struct NoteView: View {
             leave()
         }
         .task { await load() }
-        .sheet(isPresented: $showSlash) {
+        .sheet(isPresented: $showSlash, onDismiss: openBacklinkPicker) {
             SlashSheet { item in
                 showSlash = false
-                editor.insertBlock(item)
+                if item.opensBacklinkPicker {
+                    wantsBacklink = true
+                } else {
+                    editor.insertBlock(item)
+                }
             }
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showBacklink) {
+            BacklinkPicker(noteURL: file) { markdown in
+                showBacklink = false
+                editor.insertLink(markdown)
+            }
         }
         .sheet(item: $panelTab) { tab in
             PanelSheet(noteURL: file, text: text, initialTab: tab, onSelectLine: { editor.reveal(line: $0) })
@@ -308,6 +322,13 @@ struct NoteView: View {
                 onFlash: { flash($0) }
             )
         }
+    }
+
+    /// Opens the backlink picker once the slash sheet that asked for it has gone: one sheet at a time.
+    private func openBacklinkPicker() {
+        guard wantsBacklink else { return }
+        wantsBacklink = false
+        showBacklink = true
     }
 
     /// A figure the magnifier opened: its placed layout and its note-size render.

@@ -188,7 +188,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | \>  | Quote |
 | `` ```rust `` | Code block: colors, copy icon |
 | `---` | Divider |
-| `[[` | Link to a note |
+| `[[` | Link to a note, an HTML page or a picture of the vault |
 | `@` | Link to the note of a day: @today, @monday, @2026-10-09 |
 | `![](image.png)` | Picture, under its line |
 | `![[` | Suggests the pictures and diagrams of the vault |
