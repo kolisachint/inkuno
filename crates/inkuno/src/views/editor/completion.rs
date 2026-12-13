@@ -21,7 +21,7 @@ pub(super) fn icon(name: &str) -> &'static str {
         "link" => "link.svg",
         "image" => "image.svg",
         "math" => "math.svg",
-        "linknote" => "note.svg",
+        "backlink" => "backlink.svg",
         "linkdate" => "calendar.svg",
         _ => "",
     }
@@ -37,10 +37,16 @@ fn date_label(en: &str, date: md::Date) -> String {
     format!("{weekday}, {day} {}", md::MONTHS[month as usize - 1].0)
 }
 
+/// How many choices a picker offers at most: the menu shows ten without scrolling.
+const PICKED: usize = 10;
+
 /// What completion offers: a name to put after `[[`, or a command.
 #[derive(Clone)]
 pub(super) enum Choice<'a> {
     Name(&'a str),
+    /// A file of the vault that the `[[` picker (the backlink) offers besides notes: its file name
+    /// and its path, an HTML page or a picture.
+    File(&'a str, &'a Path),
     Command(&'static Command),
     /// Day offered after `@`: its English and French name, its date.
     Date(&'static str, &'static str, md::Date),
@@ -84,6 +90,14 @@ impl Editor {
         let root = self.dirs.last().map_or(Path::new(""), PathBuf::as_path);
         let folder = self.dirs.first().map_or(root, PathBuf::as_path);
         crate::logic::wiki::link_to(title, root, folder, to)
+    }
+
+    /// The backlink to the vault file `to`, as `link_to` writes its path: `[stem](path)` for an HTML
+    /// page, `![stem](path)` for a picture (`logic::wiki::file_link`).
+    pub(super) fn file_link(&self, to: &Path) -> String {
+        let root = self.dirs.last().map_or(Path::new(""), PathBuf::as_path);
+        let folder = self.dirs.first().map_or(root, PathBuf::as_path);
+        crate::logic::wiki::file_link(root, folder, to)
     }
 
     /// The completion list, a popover above or below the cursor: after a bare `/` the Basic icon grid and
@@ -170,7 +184,7 @@ impl Editor {
                 Choice::Command((name, en, fr, ..)) => {
                     let token = match *name {
                         "rule" => "/hr".to_string(),
-                        "linknote" => "[[".to_string(),
+                        "backlink" => "[[".to_string(),
                         "linkdate" => "@".to_string(),
                         _ => format!("/{name}"),
                     };
@@ -181,6 +195,15 @@ impl Editor {
                         "image.svg"
                     } else {
                         "note.svg"
+                    },
+                    name.to_string(),
+                    String::new(),
+                ),
+                Choice::File(name, path) => (
+                    if vault::is_image(path) {
+                        "image.svg"
+                    } else {
+                        "file.svg"
                     },
                     name.to_string(),
                     String::new(),
@@ -275,7 +298,8 @@ impl Editor {
         (!items.is_empty() && self.ac_dismissed != Some(start)).then_some((start, items))
     }
 
-    /// After `[[`: the vault's notes; after `![[`: its images.
+    /// After `[[` (typed, or written by the backlink): the vault's notes, then its HTML pages and
+    /// pictures, those whose name starts with the query first; after `![[`: its pictures.
     pub(super) fn names(&self, before: &str, c: usize) -> Option<(usize, Vec<Choice<'_>>)> {
         let open = before.rfind("[[")?;
         let query = &before[open + 2..];
@@ -284,23 +308,45 @@ impl Editor {
         }
         let start = c - query.len();
         let query = query.to_lowercase();
-        // `![[` displays a file: the vault's images are
-        // offered, by file name; `[[` offers notes.
-        let embed = before[..open].ends_with('!');
-        let mut items: Vec<&str> = match embed {
-            true => self
-                .images
-                .values()
-                .filter_map(|p| p.file_name()?.to_str())
-                .collect(),
-            false => self.notes.iter().map(String::as_str).collect(),
-        };
-        items.retain(|name| name.to_lowercase().contains(&query));
-        if embed {
-            items.sort_unstable_by_key(|name| name.to_lowercase());
+        // The pictures by file name, in the order of their names: the map holds them in no order.
+        let mut pictures: Vec<(&str, &Path)> = self
+            .images
+            .values()
+            .filter_map(|p| Some((p.file_name()?.to_str()?, p.as_path())))
+            .collect();
+        pictures.sort_unstable_by_key(|(name, _)| name.to_lowercase());
+        // `![[` displays a file: the vault's pictures are offered, by file name.
+        if before[..open].ends_with('!') {
+            let mut items: Vec<&str> = pictures.into_iter().map(|(name, _)| name).collect();
+            items.retain(|name| name.to_lowercase().contains(&query));
+            items.truncate(PICKED);
+            return Some((start, items.into_iter().map(Choice::Name).collect()));
         }
-        items.truncate(6);
-        Some((start, items.into_iter().map(Choice::Name).collect()))
+        // `[[` links to a file of the vault: a note by its name or alias, then an HTML page or a
+        // picture by its file name.
+        let files: Vec<(&str, &Path)> = self
+            .pages
+            .iter()
+            .filter_map(|p| Some((p.file_name()?.to_str()?, p.as_path())))
+            .chain(pictures)
+            .collect();
+        let named: Vec<(&str, usize)> = self
+            .notes
+            .iter()
+            .map(String::as_str)
+            .chain(files.iter().map(|&(name, _)| name))
+            .enumerate()
+            .map(|(i, name)| (name, i))
+            .collect();
+        let notes = self.notes.len();
+        let items: Vec<Choice<'_>> = crate::logic::wiki::pick(&query, &named, PICKED)
+            .into_iter()
+            .map(|i| match i.checked_sub(notes) {
+                None => Choice::Name(self.notes[i].as_str()),
+                Some(f) => Choice::File(files[f].0, files[f].1),
+            })
+            .collect();
+        Some((start, items))
     }
 
     /// After a `/` at the start of a line or word, outside code: the commands whose
@@ -389,6 +435,23 @@ impl Editor {
                     let path = self.note_path(name);
                     self.link_to(name, &path)
                 };
+                if self.touches_pending(&(from..end), &text) {
+                    self.refuse_pending(cx);
+                    return true;
+                }
+                self.push_undo(true);
+                self.edit(from..end, &text, cx);
+            }
+            // A page or a picture the `[[` picker offered: a link to the page, the picture embedded.
+            Choice::File(_, path) => {
+                let from = start - 2;
+                // A `]]` the editor paired after the cursor goes with the link.
+                let end = c + if self.content[c..].starts_with("]]") {
+                    2
+                } else {
+                    0
+                };
+                let text = self.file_link(path);
                 if self.touches_pending(&(from..end), &text) {
                     self.refuse_pending(cx);
                     return true;
@@ -488,7 +551,7 @@ mod tests {
         // Only the two pickers write a `[[` or `![[` trigger, and their choices are Markdown links.
         for c in COMMANDS.iter().filter(|c| c.3.contains("[[")) {
             assert!(
-                ["linknote", "image"].contains(&c.0),
+                ["backlink", "image"].contains(&c.0),
                 "{} opens a wiki picker",
                 c.0
             );
@@ -499,5 +562,14 @@ mod tests {
             bare.iter()
                 .all(|name| !icon(name).is_empty() || ["h1", "h2", "h3"].contains(name))
         );
+    }
+
+    /// The backlink is in the bare menu, opens the `[[` picker and has its own icon.
+    #[test]
+    fn the_slash_menu_offers_the_backlink() {
+        let backlink = COMMANDS.iter().find(|c| c.0 == "backlink").unwrap();
+        assert_eq!(backlink.3, "[[");
+        assert!(!TYPED.contains(&backlink.0));
+        assert_eq!(icon("backlink"), "backlink.svg");
     }
 }

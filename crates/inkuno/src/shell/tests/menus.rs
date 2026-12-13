@@ -46,6 +46,57 @@ fn the_pickers_write_relative_links(cx: &mut TestAppContext) {
     );
 }
 
+/// The backlink: `/back` opens the `[[` picker, which offers the vault's HTML pages and pictures
+/// besides its notes. A page is linked and a picture embedded, by their paths from the note's folder.
+#[gpui::test]
+fn the_backlink_links_a_page_and_embeds_a_picture(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "menus-backlink");
+    fs::create_dir_all(root.join("Idées")).unwrap();
+    fs::create_dir_all(root.join("Pages")).unwrap();
+    let note = root.join("Idées").join("Note.md");
+    fs::write(&note, "# Note\n").unwrap();
+    fs::write(
+        root.join("Pages").join("Year report.html"),
+        "<title>Year</title>\n",
+    )
+    .unwrap();
+    fs::write(root.join("chart.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#3875c9"/></svg>"##).unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    cx.run_until_parked();
+    shell.update_in(cx, |s, window, cx| s.open(&note, window, cx));
+    cx.run_until_parked();
+    let text = |cx: &mut gpui::VisualTestContext| {
+        shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string())
+    };
+    shell.update(cx, |s, cx| {
+        s.pane()
+            .editor
+            .update(cx, |e, cx| e.load("# Note\n\n".into(), 9, cx))
+    });
+    shell.update_in(cx, |s, window, cx| {
+        let focus = s.pane().editor.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_input("/back");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(text(cx), "# Note\n\n[[");
+    cx.simulate_input("year");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        text(cx),
+        "# Note\n\n[Year report](../Pages/Year%20report.html)"
+    );
+    cx.simulate_input(" /back");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("cha");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        text(cx),
+        "# Note\n\n[Year report](../Pages/Year%20report.html) ![chart](../chart.svg)"
+    );
+}
+
 /// A selection shows the toolbar; Bold wraps the selection, and the toolbar stays for the next step.
 #[gpui::test]
 fn a_selection_shows_the_toolbar_and_bold_wraps_it(cx: &mut TestAppContext) {

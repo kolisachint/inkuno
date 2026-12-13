@@ -341,6 +341,8 @@ pub struct Editor {
     /// Vault images by file name (lowercase): wherever they are
     /// stored, a note finds them.
     images: HashMap<String, PathBuf>,
+    /// The vault's HTML pages, which the `[[` picker offers besides notes and pictures.
+    pages: Vec<PathBuf>,
     /// Start of the line whose code block was just copied.
     copied: Option<usize>,
     /// Start of the line whose copy button is hovered.
@@ -531,6 +533,7 @@ impl Editor {
             dirs: Vec::new(),
             attach: None,
             images: HashMap::new(),
+            pages: Vec::new(),
             copied: None,
             hover: None,
             view_hover: None,
@@ -710,6 +713,12 @@ impl Editor {
         self.images = named.collect();
         self.version += 1;
         self.epoch += 1;
+    }
+
+    /// The vault's HTML pages, offered by the `[[` picker (the backlink) besides notes and pictures.
+    /// Nothing is drawn from them, so nothing is laid out again.
+    pub fn set_pages(&mut self, pages: &[PathBuf]) {
+        self.pages = pages.to_vec();
     }
 
     pub fn set_dirs(&mut self, dirs: Vec<PathBuf>) {

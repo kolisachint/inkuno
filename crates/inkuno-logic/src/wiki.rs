@@ -169,6 +169,40 @@ pub fn link_to(title: &str, root: &Path, folder: &Path, target: &Path) -> String
     format!("[{label}]({})", address_of(root, &from, target, false))
 }
 
+/// The Markdown link the backlink picker writes to the vault file `target` (a note, an HTML page or
+/// a picture), from the folder `folder` of the vault `root`: titled with the file's name without its
+/// extension, its address relative and encoded as `link_to` writes it. A picture is embedded,
+/// `![stem](path)`, so that it shows under its line; a note or a page is a link, `[stem](path)`.
+pub fn file_link(root: &Path, folder: &Path, target: &Path) -> String {
+    let stem = target
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let link = link_to(&stem, root, folder, target);
+    match crate::entries::is_phone_image(target) {
+        true => format!("!{link}"),
+        false => link,
+    }
+}
+
+/// What a picker offers for `query` among `candidates`, each a name and what it stands for: the
+/// names that hold the query, case aside, those that start with it first; at equal rank the given
+/// order is kept. At most `limit`. An empty query keeps every candidate, in order.
+pub fn pick<T: Copy>(query: &str, candidates: &[(&str, T)], limit: usize) -> Vec<T> {
+    let query = query.to_lowercase();
+    let mut found: Vec<(bool, T)> = candidates
+        .iter()
+        .filter_map(|&(name, value)| {
+            let name = name.to_lowercase();
+            name.contains(&query)
+                .then(|| (!name.starts_with(&query), value))
+        })
+        .collect();
+    // A stable sort: the names that start with the query go first, each group in its order.
+    found.sort_by_key(|&(later, _)| later);
+    found.into_iter().take(limit).map(|(_, v)| v).collect()
+}
+
 /// The address `written` (a path part of a link, anchor excluded) with the note it names moved to
 /// `new`, seen from note `linker` of the vault `root`. Each segment that still names the same folder or
 /// file keeps its spelling (`./`, a doubled `.`, `%20`); the changed ones take the new names, written
@@ -857,6 +891,43 @@ mod embed_tests {
             link_to("Note x", root, &root.join("A"), &root.join("B c/Note x.md")),
             "[Note x](../B%20c/Note%20x.md)"
         );
+    }
+
+    #[test]
+    fn a_backlink_to_a_file_is_a_link_or_an_embedded_picture() {
+        let root = Path::new("/v");
+        let folder = root.join("Notes");
+        assert_eq!(
+            file_link(root, &folder, &root.join("Plan.md")),
+            "[Plan](../Plan.md)"
+        );
+        assert_eq!(
+            file_link(root, &folder, &root.join("Pages/Year report.html")),
+            "[Year report](../Pages/Year%20report.html)"
+        );
+        assert_eq!(
+            file_link(root, &folder, &root.join("Notes/Attachments/My chart.PNG")),
+            "![My chart](Attachments/My%20chart.PNG)"
+        );
+        assert_eq!(
+            file_link(root, root, &root.join("photo.heic")),
+            "![photo](photo.heic)"
+        );
+    }
+
+    #[test]
+    fn a_picker_offers_the_names_that_start_with_the_query_first() {
+        let candidates = [
+            ("Daily plan", 0),
+            ("plan.png", 1),
+            ("Plan", 2),
+            ("Report", 3),
+            ("planning.html", 4),
+        ];
+        assert_eq!(pick("PLA", &candidates, 10), [1, 2, 4, 0]);
+        assert_eq!(pick("pla", &candidates, 2), [1, 2]);
+        assert_eq!(pick("", &candidates, 10), [0, 1, 2, 3, 4]);
+        assert!(pick("zzz", &candidates, 10).is_empty());
     }
 
     #[test]

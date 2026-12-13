@@ -96,6 +96,7 @@ What lands in the note is plain Markdown.
 | `/code`, `/mermaid`, `/math` | a code block, a Mermaid diagram, a formula, with the cursor inside |
 | `/table` | a table, after you chose its size on a grid |
 | `/link`, `/image` | `[[` or `![[`, and their suggestions |
+| `/backlink` (Backlink to a file) | `[[`: search the vault's notes, HTML pages and pictures, then pick one. A note or a page becomes `[name](path)`, a picture `![name](path)`, the path relative to the note. |
 | `/date` | today's date (`2026-10-09`), in place |
 | `/meta` (also `/tags`, `/alias`) | a YAML front matter at the top of the note, wherever you are, with the cursor between the brackets of `tags: []`. If the note has one, the cursor goes there. |
 

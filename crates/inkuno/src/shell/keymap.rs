@@ -220,7 +220,7 @@ pub(super) fn help_sections(bound: &[keys::Bind], changes: &keys::Changes) -> ke
                 t("> ", tr("Quote", "Citation")),
                 t("```rust", tr("Code block: colors, copy icon", "Bloc de code : couleurs, icône de copie")),
                 t("---", tr("Divider", "Séparateur")),
-                t("[[", tr("Link to a note", "Lien vers une note")),
+                t("[[", tr("Link to a note, an HTML page or a picture of the vault", "Lien vers une note, une page HTML ou une image du coffre")),
                 t("@", tr("Link to the note of a day: @today, @monday, @2026-10-09", "Lien vers la note d'un jour : @demain, @lundi, @2026-10-09")),
                 t("![](image.png)", tr("Picture, under its line", "Image, sous sa ligne")),
                 t("![[", tr("Suggests the pictures and diagrams of the vault", "Propose les images et les schémas du coffre")),

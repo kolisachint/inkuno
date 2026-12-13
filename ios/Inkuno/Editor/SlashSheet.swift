@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The blocks the slash sheet inserts.
+/// The blocks the slash sheet inserts, and the backlink, which opens the backlink picker (`BacklinkPicker`) instead.
 enum SlashItem: CaseIterable, Identifiable {
-    case heading, bullet, numbered, task, quote, code, table, math, mermaid, divider
+    case heading, bullet, numbered, task, quote, code, table, math, mermaid, divider, backlink
 
     var id: Self { self }
 
@@ -18,7 +18,14 @@ enum SlashItem: CaseIterable, Identifiable {
         case .math: return "Math"
         case .mermaid: return "Mermaid"
         case .divider: return "Divider"
+        case .backlink: return "Backlink"
         }
+    }
+
+    /// The item opens the backlink picker, which writes a link to a note, an HTML page or a picture of the vault,
+    /// instead of inserting a block.
+    var opensBacklinkPicker: Bool {
+        self == .backlink
     }
 
     var symbol: String {
@@ -34,11 +41,13 @@ enum SlashItem: CaseIterable, Identifiable {
         // "flowchart" needs iOS 18; the app runs on 17.
         case .mermaid: return "arrow.branch"
         case .divider: return "minus"
+        case .backlink: return "link"
         }
     }
 
     /// The id of the block in the core's table (`InkunoCore.slashBlocks()`), which writes its Markdown and places
-    /// the caret. `heading` is the level-2 heading the iPhone has always inserted.
+    /// the caret. `heading` is the level-2 heading the iPhone has always inserted. `backlink` is the core's picker
+    /// command, not a block: `insertBlock` leaves the text as it is for it (the note opens the picker instead).
     var blockId: String {
         switch self {
         case .heading: return "h2"
@@ -51,6 +60,7 @@ enum SlashItem: CaseIterable, Identifiable {
         case .math: return "math"
         case .mermaid: return "mermaid"
         case .divider: return "rule"
+        case .backlink: return "backlink"
         }
     }
 }

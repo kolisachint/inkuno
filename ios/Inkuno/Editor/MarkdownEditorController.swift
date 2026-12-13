@@ -1107,6 +1107,20 @@ final class MarkdownEditorController: NSObject {
         _ = textView.becomeFirstResponder()
     }
 
+    /// Writes `markdown` (a link the backlink picker made) at the caret, in place of the selection, as one undo step.
+    /// The caret goes after it, and the keyboard comes back.
+    func insertLink(_ markdown: String) {
+        guard isEditable, !markdown.isEmpty else { return }
+        let length = (textView.textStorage.string as NSString).length
+        let selection = textView.selectedRange
+        // The note may have changed while the picker was up: the place is kept within it.
+        let location = min(selection.location, length)
+        let range = NSRange(location: location, length: min(selection.length, length - location))
+        let caret = location + (markdown as NSString).length
+        replace(range, with: markdown, selection: NSRange(location: caret, length: 0))
+        _ = textView.becomeFirstResponder()
+    }
+
     private func perform(_ action: EditorAccessoryAction) {
         let selection = textView.selectedRange
         switch action {

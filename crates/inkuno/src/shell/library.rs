@@ -373,11 +373,19 @@ impl Shell {
             })
             .collect();
         let pictures = vault::pictures(&self.images);
+        // The HTML pages, offered after `[[` (the backlink) with the notes and pictures.
+        let pages: Vec<PathBuf> = self
+            .images
+            .iter()
+            .filter(|p| platform::viewer::is_html(p.as_path()))
+            .cloned()
+            .collect();
         for pane in &self.panes[tabs] {
             pane.editor.update(cx, |e, _| {
                 e.set_notes(names.clone());
                 e.set_targets(targets.clone());
                 e.set_images(&pictures);
+                e.set_pages(&pages);
             });
         }
     }
