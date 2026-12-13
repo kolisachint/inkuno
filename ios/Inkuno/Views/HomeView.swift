@@ -390,7 +390,7 @@ struct HomeView: View {
                                     Image(systemName: "globe")
                                         .font(InkType.scaled(13))
                                         .foregroundStyle(InkColor.faint)
-                                        .accessibilityLabel("HTML page")
+                                        .accessibilityHidden(true)
                                 }
                                 Text(note.name)
                                     .font(InkType.scaled(16, weight: .semibold))

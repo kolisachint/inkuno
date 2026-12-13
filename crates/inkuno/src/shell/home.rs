@@ -522,7 +522,7 @@ impl Shell {
         let items: Vec<RecentItem> = self
             .recent
             .iter()
-            .filter_map(|path| recent_item(path, &self.notes))
+            .filter_map(|path| recent_item(path, &self.notes, self.vault.as_deref()))
             .take(5)
             .collect();
         let mut body = card(t).child(card_head(t, tr("Recent", "Récentes"), None, None));
@@ -533,7 +533,11 @@ impl Shell {
             ));
         }
         for (i, note) in items.into_iter().enumerate() {
-            let days = now.duration_since(note.mtime).unwrap_or_default().as_secs() / 86_400;
+            // A page shows no age: the file's date says when it was written, not when it was opened.
+            let age = note.mtime.map_or_else(String::new, |mtime| {
+                let days = now.duration_since(mtime).unwrap_or_default().as_secs() / 86_400;
+                recall::ago(days as i64).to_string()
+            });
             let folder = note
                 .path
                 .parent()
@@ -586,7 +590,7 @@ impl Shell {
                                     .flex_none()
                                     .text_size(t.px(12.))
                                     .text_color(t.dim)
-                                    .child(recall::ago(days as i64)),
+                                    .child(age),
                             ),
                     )
                     .child(
@@ -621,7 +625,8 @@ impl Shell {
 /// A row of Home's Recent card: a note of the vault, or an HTML page opened in the app.
 pub(super) struct RecentItem {
     pub(super) path: PathBuf,
-    mtime: SystemTime,
+    /// When the note was changed; none for a page, whose file date is not when it was opened.
+    mtime: Option<SystemTime>,
     /// The start of the note's text, or "HTML page" for a page.
     line: String,
     /// An HTML page: its row has a globe before its name, as on the iPhone.
@@ -629,23 +634,26 @@ pub(super) struct RecentItem {
 }
 
 /// The Recent row for `path` from the recent list: the note it names, or the HTML page when it is
-/// one still on disk. None for anything else (a note since removed, a picture).
-pub(super) fn recent_item(path: &Path, notes: &[Note]) -> Option<RecentItem> {
+/// one of the vault (`root`) still on disk. None for anything else (a note since removed, a picture,
+/// a page outside the vault).
+pub(super) fn recent_item(path: &Path, notes: &[Note], root: Option<&Path>) -> Option<RecentItem> {
     if let Some(note) = notes.iter().find(|n| n.path == path) {
         return Some(RecentItem {
             path: note.path.clone(),
-            mtime: note.mtime,
+            mtime: Some(note.mtime),
             line: recall::first_line(&note.body),
             page: false,
         });
     }
-    if !platform::viewer::is_html(path) {
+    if !platform::viewer::is_html(path) || !root.is_some_and(|root| path.starts_with(root)) {
         return None;
     }
-    let mtime = std::fs::metadata(path).ok()?.modified().ok()?;
+    if !path.is_file() {
+        return None;
+    }
     Some(RecentItem {
         path: path.to_path_buf(),
-        mtime,
+        mtime: None,
         line: tr("HTML page", "Page HTML").to_string(),
         page: true,
     })

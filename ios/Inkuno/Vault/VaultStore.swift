@@ -95,7 +95,8 @@ final class VaultStore {
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
 
-    private let defaults: UserDefaults
+    /// Where the store keeps its settings; also where the folder layout remembers a folder it has settled.
+    let defaults: UserDefaults
     /// The folder whose security-scoped access this store started and must stop.
     private var scopedURL: URL?
     /// The notes this store created and no note view has opened since (`takeCreated`).

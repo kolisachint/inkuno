@@ -241,6 +241,16 @@ final class VaultTrashTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno").path))
     }
 
+    func testAPlainFolderStillMigratesOnlyOnce() throws {
+        store.migrateLayout()
+        _ = try touch(".trash/Stranded.md", "stranded")
+
+        store.migrateLayout()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(".trash/Stranded.md").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".inkuno").path))
+    }
+
     func testTheFirstTrashStillWritesTheMarker() throws {
         let note = try touch("Plan.md", "plan")
 
