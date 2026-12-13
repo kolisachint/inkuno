@@ -154,6 +154,24 @@ blocks artifacts and, through `release-native.yml`, publication.
   removed. No Arch package is built or published; checksums are verified from
   the uploaded macOS + Linux downloads instead of `makepkg`.
 
+## No in-app updater (decided 2026-12-13)
+
+The owner asked for an Update button in place of Settings that downloads the new version and
+relaunches. It is not built, because nothing could check that a download is ours:
+
+- The Mac app is signed ad hoc (`scripts/bundle-macos.sh`, no Developer ID, no notarization), so an
+  update carries no identity macOS can compare with the running app.
+- `SHA256SUMS` sits in the same GitHub release as the files it lists: it catches a broken download,
+  not a changed release.
+- A file the app downloads itself gets no quarantine flag (the app is not sandboxed), so a
+  self-replacing app would skip the one Gatekeeper check a person sees today.
+- The iPhone build is an unsigned IPA re-signed by the sideloading tool every 7 days; an app cannot
+  install over itself there.
+
+What would make it safe: updates signed with a key that never sits in the release, such as Sparkle's
+EdDSA signature with the private key as a repository secret (the app holds the public key), or a
+Developer ID with notarization. Either is the owner's setup to do first.
+
 ## Test the release machinery
 
 ```bash
