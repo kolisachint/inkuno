@@ -19,13 +19,13 @@ pub(super) enum Motion {
 }
 
 impl Editor {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn caret(&self) -> usize {
         self.cursor()
     }
 
     /// Puts the cursor at byte `at` (the nearest valid one).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn place_cursor(&mut self, at: usize, cx: &mut Context<Self>) {
         let at = self.clamp(at);
         self.move_to(at, cx);
@@ -110,7 +110,7 @@ impl Editor {
     }
 
     /// Number of cursors, the main one included.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn cursors(&self) -> usize {
         self.more.len() + 1
     }

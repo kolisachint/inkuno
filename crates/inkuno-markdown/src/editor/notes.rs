@@ -92,7 +92,7 @@ impl Editor {
     }
 
     /// The commented parts of the first table, for the tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn first_notes(&mut self) -> Notes {
         let starts: Vec<usize> = self.geos.iter().map(|g| g.start).collect();
         self.note_marks(&starts)

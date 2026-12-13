@@ -235,7 +235,7 @@ impl Viewer {
         self.theme = theme;
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn state(&self) -> (bool, bool, f32, (f32, f32)) {
         (
             self.doc.is_some() || self.picture.is_some(),
@@ -246,7 +246,7 @@ impl Viewer {
     }
 
     /// Corner of the viewer in the window.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn origin(&self) -> Point<Pixels> {
         self.bounds.origin
     }

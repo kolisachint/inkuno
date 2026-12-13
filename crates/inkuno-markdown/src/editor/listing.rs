@@ -162,7 +162,7 @@ impl Nesting {
     }
 
     /// Depth of the innermost item at or above the line (`-1`: none), for the layout's signature.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn innermost(&self) -> i64 {
         self.items.as_ref().map_or(-1, |item| item.depth as i64)
     }

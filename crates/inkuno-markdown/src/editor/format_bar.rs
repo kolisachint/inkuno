@@ -6,7 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct BarState {
     /// What the formatting bar offers, with the version and selection it was computed for.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) tools: Option<((u64, Range<usize>), Tools)>,
     /// How the bar shows (see `bar_place`).
     pub(super) at: Option<Bar>,
@@ -22,7 +22,7 @@ pub(super) const BAR_WIDTH: f32 = 6. + 2. + 11. * 26. + 14. + 13. + 2. * 7.;
 
 /// Background of the button that collapses the bar: always opaque, it goes over text (the selection tint,
 /// translucent, would show what it covers).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn bar_fill(t: &Theme, open: bool) -> Hsla {
     if open {
         crate::ui::theme::blend(t.accent, t.bg, 0.2)
@@ -42,14 +42,14 @@ pub(super) enum Bar {
 
 /// What the formatting bar offers for the selection.
 #[derive(Clone, Copy)]
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) struct Tools {
     /// The inline styles applied (`md::STYLES`).
     pub(super) styles: u32,
 }
 
 impl Editor {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// The formatting bar's buttons are on screen: never, now — the bar is gone from the main UI
     /// (its module stays for the palette), so this stays false while placement still computes.
     pub fn bar_shown(&self) -> bool {
@@ -79,7 +79,7 @@ impl Editor {
     /// What the bar offers for the selection, recomputed only when the text or the selection change.
     // ponytail: nothing lights up for a selection over several lines (the gesture does handle them),
     // unless handles took cells: computing it at each mouse move would weigh on a large selection.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn tools(&mut self) -> Tools {
         let key = (self.version, self.sel.clone());
         if let Some((known, tools)) = &self.bar.tools
@@ -109,7 +109,7 @@ impl Editor {
     }
 
     /// The styles applied on the selection (`md::STYLES`), to light up the formatting bar's buttons.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn styles(&mut self) -> u32 {
         self.tools().styles
     }

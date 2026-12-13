@@ -56,7 +56,7 @@ impl Finder {
 
 impl Editor {
     /// Search, number of the current match (from 1) and number of matches.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finding(&self, cx: &App) -> Option<(String, usize, usize)> {
         let find = self.find.as_ref()?;
         Some((
@@ -67,14 +67,14 @@ impl Editor {
     }
 
     /// The bar's state for a test: the replace line shows, the replace field has the keys.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn find_mode(&self, window: &Window, cx: &App) -> Option<(bool, bool)> {
         let find = self.find.as_ref()?;
         Some((find.replace, find.with.focus_handle(cx).is_focused(window)))
     }
 
     /// The bar's two fields for a test: the search and the replacement.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn find_fields(&self) -> Option<(Entity<Field>, Entity<Field>)> {
         self.find
             .as_ref()

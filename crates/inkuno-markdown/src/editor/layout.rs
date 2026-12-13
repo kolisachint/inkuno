@@ -1192,7 +1192,7 @@ pub(super) fn elided(line: &str, marker: usize, kind: Kind, flags: &[u32]) -> Ve
 
 impl Editor {
     /// Full layouts and reused layouts, since the start.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn layouts(&self) -> (usize, usize, usize) {
         self.counts
     }
@@ -1578,7 +1578,7 @@ impl Editor {
     }
 
     /// What describes each laid out line, to compare two layouts.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[allow(clippy::type_complexity)]
     pub(super) fn signature(
         &self,
@@ -1639,7 +1639,7 @@ impl Editor {
             self.laid_out = None;
             self.relayout(bounds, window, cx);
             // Tests redo the whole layout on the side, to find the reused one in it.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if self.compare && !self.force_full {
                 let reused = self.signature();
                 // Every table of more than `grid::BIG` lines is recorded as very big, and only those.
@@ -1957,12 +1957,12 @@ impl Editor {
         let mut loading = false;
         let mut big: Vec<BigBlock> = Vec::new();
         let text_len = self.content.len();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.counts.0 += !incremental as usize;
             self.counts.1 += incremental as usize;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(plan) = &plan {
             self.counts.2 += plan.regions.iter().any(|r| r.big.is_some()) as usize;
         }
@@ -2431,7 +2431,7 @@ impl Editor {
                     Kind::Heading(4) => (px(ts::H4), px(ts::H4_ROOM), ts::H4_LEADING),
                     Kind::Heading(_) => (px(ts::BODY), px(ts::H5_ROOM), ts::BODY_LEADING),
                     // A setext underline is markup: off the caret it takes no room.
-                    Kind::Setext if self.revealed != Some(offset) => (px(1.), px(0.), 1.),
+                    Kind::Setext if !self.shows_markers(offset) => (px(1.), px(0.), 1.),
                     Kind::Code | Kind::Fence | Kind::Meta => (px(13.), px(0.), 20. / 13.),
                     Kind::Table => (px(14.), px(0.), 20. / 14.),
                     _ => (px(ts::BODY), px(0.), ts::BODY_LEADING),
@@ -2463,7 +2463,7 @@ impl Editor {
                 // the previous frame: typing only reprocesses the touched line.
                 // Typora-style: only the clicked or edited line shows its source (its markers).
                 // A plain cursor move (keyboard, search) does not reveal: it leaves `revealed` alone.
-                let live = self.revealed == Some(offset);
+                let live = self.shows_markers(offset);
                 let composed = marked
                     .clone()
                     .filter(|m| m.start <= offset + line.len() && m.end >= offset);
@@ -4732,6 +4732,28 @@ mod tests {
 
     /// Lays out `text` in an editor, with its first line live (the cursor is there) and the
     /// others not: what the tests of list items look at.
+    #[gpui::test]
+    fn markers_show_on_no_line_in_read_and_every_line_in_source(cx: &mut gpui::TestAppContext) {
+        let text = "# Title\n\nHello **bold**.\n\n- item\n";
+        let (editor, cx) = laid_out(cx, text);
+        let lines = [0, text.find("Hello").unwrap(), text.find("- item").unwrap()];
+        let shown = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| lines.map(|l| displayed(e, l).1))
+        };
+        // The editor: only the cursor's line, the first.
+        assert_eq!(shown(cx), [true, false, false]);
+        editor.update(cx, |e, cx| e.set_markers(Markers::None, cx));
+        redraw(cx);
+        assert_eq!(shown(cx), [false, false, false]);
+        editor.update(cx, |e, cx| e.set_markers(Markers::All, cx));
+        redraw(cx);
+        assert_eq!(shown(cx), [true, true, true]);
+        assert_eq!(
+            editor.read_with(cx, |e, _| displayed(e, lines[1]).0),
+            "Hello **bold**."
+        );
+    }
+
     fn laid_out<'a>(
         cx: &'a mut gpui::TestAppContext,
         text: &str,

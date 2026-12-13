@@ -11,8 +11,8 @@ Shared build cache: `CARGO_TARGET_DIR=/home/user/tgt`. Worktrees: `~/.hoocode/wo
 ## Wave 1 (parallel, disjoint files)
 - [x] T1 theme: every theme uses the Quiet look (derived extras), rename, themes.json takes optional extra tokens — `crates/inkuno-ui/src/theme.rs` (+ name literals in tests/docs)
 - [x] T2 hot reload of themes.json + keybindings.json — `inkuno-platform/src/vault.rs`, `main.rs`, `shell/config.rs` (new)
-- [x] T3 shared scroll container with auto scrollbar for palette, slash/completion, menus, popovers — `inkuno-ui/src/components/`, `views/palette.rs`, `views/editor/completion.rs`, `shell/menu.rs`
-- [x] T5 (picker not built: chip click puts caret on the fence line) code block: closing fence hidden off-cursor, language chip/picker; mermaid + latex: view always, source+view when cursor inside — `views/editor/layout.rs`, `paint.rs`
+- [x] T3 shared scroll container with auto scrollbar for palette, slash/completion, menus, popovers — `inkuno-ui/src/components/`, `views/palette.rs`, `inkuno-markdown/src/editor/completion.rs`, `shell/menu.rs`
+- [x] T5 (picker not built: chip click puts caret on the fence line) code block: closing fence hidden off-cursor, language chip/picker; mermaid + latex: view always, source+view when cursor inside — `inkuno-markdown/src/editor/layout.rs`, `paint.rs`
 
 ## Wave 2
 - [x] T6 remove the `quiet` flag and every non-Quiet branch
@@ -33,7 +33,7 @@ Shared build cache: `CARGO_TARGET_DIR=/home/user/tgt`. Worktrees: `~/.hoocode/wo
 
 ## Scout notes (for wave 2/3)
 - Settings page: `shell/settings_tab.rs` (card_row, segmented, switch, button); logic `shell/settings.rs` choose_setting; `Setting` enum `views/palette.rs:76`; prefs `inkuno-logic/src/prefs.rs`.
-- No line-spacing pref: leading per kind at `views/editor/layout.rs:1936-1941`, `lh` at ~2021; tables `grid.rs:104` line_height.
+- No line-spacing pref: leading per kind at `inkuno-markdown/src/editor/layout.rs:1936-1941`, `lh` at ~2021; tables `grid.rs:104` line_height.
 - Tables: `grid.rs:184 column_widths` (fit, shared level, NARROWEST 36); big tables (>BIG 1500) clip; Wide::Column scrolls sideways via Shift+wheel only (`mouse.rs:891`), no visible scrollbar.
 - Fonts `inkuno-ui/src/assets.rs`: Inter static R/I/B/BI (no semibold cut!), JetBrains Mono variable + static bold. Sizes: H1 28 H2 21 H3 18 H4 16 body 15@22, code 13@20, table cells mono 14@20.
 

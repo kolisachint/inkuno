@@ -267,7 +267,7 @@ impl Editor {
     }
 
     /// Where the chip of the block starting at `start` is: a test clicks it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn chip_center(&self, start: usize) -> Option<Point<Pixels>> {
         let row = self
             .rows
@@ -277,7 +277,7 @@ impl Editor {
     }
 
     /// The filter of the open picker, for the tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn language_filter(&self) -> Option<String> {
         self.lang.as_ref().map(|p| p.query.clone())
     }

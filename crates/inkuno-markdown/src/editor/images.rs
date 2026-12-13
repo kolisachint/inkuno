@@ -415,7 +415,7 @@ impl Editor {
     }
 
     /// The name offered for the first picture waiting (the field's text), if any is waiting.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn naming_offer(&self, cx: &App) -> Option<String> {
         let naming = self.naming.as_ref()?;
         Some(naming.field.read(cx).line.text.to_string())
@@ -423,7 +423,7 @@ impl Editor {
 
     /// Answers the naming bar as a person would: `Some(name)` types it and presses Enter (an empty
     /// one keeps the name offered), `None` presses Escape.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn name_picture(&mut self, typed: Option<&str>, cx: &mut Context<Self>) {
         if let (Some(typed), Some(naming)) = (typed, &self.naming)
             && !typed.is_empty()

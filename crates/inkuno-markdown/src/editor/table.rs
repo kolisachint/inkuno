@@ -6,7 +6,7 @@ use super::*;
 pub(super) type TableAt = (Range<usize>, Vec<Vec<String>>, (usize, usize));
 
 /// What a test reads of the table on screen: tallest row, rows, frame, text width and view.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) type TableState = (Pixels, i32, Bounds<Pixels>, Pixels, Bounds<Pixels>);
 
 /// Room kept under a table for the button that adds a row to it, and
@@ -149,7 +149,7 @@ pub(super) struct TableMeta {
 impl Editor {
     /// First table: how far it scrolled, largest number of visual lines of one
     /// of its rows, its frame, the text width and the view.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn table_state(&self) -> Option<TableState> {
         let rows = self.rows.iter().filter(|r| r.kind == Kind::Table);
         let tall = rows.clone().map(Row::visual_rows).max()?;
@@ -159,7 +159,7 @@ impl Editor {
     }
 
     /// Center of handle `part` of the first table.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn part_center(&self, part: Part) -> Option<Point<Pixels>> {
         self.geos
             .first()?

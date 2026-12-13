@@ -499,13 +499,13 @@ impl Editor {
     }
 
     /// Where the handle of the block under the pointer is, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn block_handle(&self) -> Option<(Bounds<Pixels>, Option<Bounds<Pixels>>)> {
         self.handle_bounds()
     }
 
     /// The block under the handle, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn hovered_block(&self) -> Option<&str> {
         self.handled().map(|block| &self.content[block])
     }

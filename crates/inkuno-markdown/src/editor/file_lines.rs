@@ -39,7 +39,7 @@ impl Editor {
     }
 
     /// The file line numbers the gutter shows, top to bottom, for the rows laid out: none while the setting is off.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn file_line_numbers(&self) -> Vec<usize> {
         self.file_line_places()
             .into_iter()
@@ -48,7 +48,7 @@ impl Editor {
     }
 
     /// Each file line number the gutter shows with the y of its text (the row's top plus its pad, as painted).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn file_line_places(&self) -> Vec<(usize, f32)> {
         if !self.theme.line_numbers {
             return Vec::new();

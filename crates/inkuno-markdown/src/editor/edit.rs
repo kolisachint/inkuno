@@ -256,7 +256,7 @@ impl Editor {
     }
 
     /// The selected text.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn selected_text(&self) -> String {
         self.content[self.sel.clone()].to_string()
     }

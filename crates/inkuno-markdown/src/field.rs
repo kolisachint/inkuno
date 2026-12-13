@@ -69,7 +69,7 @@ impl Field {
     }
 
     /// How far a scrolling field has moved its text, for a test.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn scrolled(&self) -> Pixels {
         self.scroll.get()
     }

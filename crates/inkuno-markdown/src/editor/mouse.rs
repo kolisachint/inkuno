@@ -33,7 +33,7 @@ pub(super) struct Near {
 
 impl Editor {
     /// Screen point where byte `i` is, in the middle of its line.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn point_of(&self, i: usize) -> Option<Point<Pixels>> {
         let row = &self.rows[self.row_at(i)?];
         Some(self.origin + point(px(0.), row.y + row.pad + row.lh / 2.) + row.pos(i - row.start))
@@ -41,7 +41,7 @@ impl Editor {
 
     /// Every way the pointer reaches the text, called as they are: with the lines of the last paint, whatever the
     /// text became. A key press on a modifier and a file dragged over the note come in the same way.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn pointer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let none = gpui::Modifiers::none();
         // A stripe of points inside the editor, from top to bottom, and one outside.
@@ -96,7 +96,7 @@ impl Editor {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn hand(&self) -> Option<CursorStyle> {
         self.hand
     }
@@ -717,7 +717,8 @@ impl Editor {
         let lr = self.line_range(i);
         let line = &self.content[lr.clone()];
         let col = i - lr.start;
-        if e.modifiers.secondary(cx)
+        // In the editor a link opens with Ctrl or Cmd; in a page that shows no markers (Read), with a plain click.
+        if (e.modifiers.secondary(cx) || self.markers == Markers::None)
             && let Some((range, link)) = md::links(line)
                 .into_iter()
                 .filter(|(_, link)| !matches!(link, Link::Footnote(_)))

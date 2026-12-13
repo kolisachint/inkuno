@@ -6,11 +6,8 @@
 
 // Moved to `inkuno-logic` (English-only, no gpui): shims, do not add code here.
 pub use inkuno_logic::assistant;
-pub use inkuno_logic::attach;
-pub use inkuno_logic::block;
 pub use inkuno_logic::commands;
 pub use inkuno_logic::daily;
-pub use inkuno_logic::edits;
 pub use inkuno_logic::layout;
 pub use inkuno_logic::lines;
 pub use inkuno_logic::markdown;
@@ -24,7 +21,6 @@ pub use inkuno_logic::review;
 pub use inkuno_logic::revision;
 pub use inkuno_logic::scratch;
 pub use inkuno_logic::session;
-pub use inkuno_logic::slash;
 pub use inkuno_logic::task_view;
 pub use inkuno_logic::tasks;
 pub use inkuno_logic::trash;

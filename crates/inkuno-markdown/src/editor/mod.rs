@@ -34,9 +34,9 @@ pub use blocks::*;
 use cursor::*;
 use edit::*;
 use find::*;
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 use format_bar::*;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub use format_bar::*;
 use images::*;
 use language::*;
@@ -294,8 +294,23 @@ pub enum EditorEvent {
     AskChangeComment(String),
 }
 
+/// Which lines show their source (their Markdown markers). The editor shows the clicked or edited line's;
+/// a read-only view (`crate::reader`) may show none (Read) or every line's (Source).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Markers {
+    /// No line: the note reads as a page.
+    None,
+    /// The clicked or edited line (Typora-style): the editor's way.
+    #[default]
+    Clicked,
+    /// Every line: the Markdown source, styled.
+    All,
+}
+
 pub struct Editor {
     focus: FocusHandle,
+    /// Which lines show their markers (see `Markers`).
+    markers: Markers,
     content: String,
     sel: Range<usize>,
     reversed: bool,
@@ -461,10 +476,10 @@ pub struct Editor {
     /// Tests redo the whole layout every time, to compare it with the reused one.
     force_full: bool,
     /// Test: compare each reused layout with a full layout.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     compare: bool,
     /// Test: full layouts and reused layouts.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     counts: (usize, usize, usize),
     laid_out: Option<LayoutKey>,
     /// An image or a diagram is still loading: the layout will be redone.
@@ -509,6 +524,7 @@ impl Editor {
     pub fn new(theme: Theme, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
+            markers: Markers::Clicked,
             content: String::new(),
             sel: 0..0,
             reversed: false,
@@ -593,9 +609,9 @@ impl Editor {
             dmg: None,
             laid: None,
             force_full: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             compare: std::env::var("INKUNO_NO_COMPARE").is_err(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             counts: (0, 0, 0),
             laid_out: None,
             loading: false,
@@ -630,7 +646,7 @@ impl Editor {
     }
 
     /// Who the comments written here are by (`set_author`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn author(&self) -> &str {
         &self.author
     }
@@ -643,6 +659,32 @@ impl Editor {
     /// Whether the note is read-only: a comparison, which is never changed.
     pub fn is_readonly(&self) -> bool {
         self.readonly
+    }
+
+    /// Which lines show their markers: the clicked one (the editor), none or all (a read-only view).
+    /// Everything is laid out again.
+    pub fn set_markers(&mut self, markers: Markers, cx: &mut Context<Self>) {
+        if self.markers == markers {
+            return;
+        }
+        self.markers = markers;
+        self.version += 1;
+        self.epoch += 1;
+        cx.notify();
+    }
+
+    /// Which lines show their markers (`set_markers`).
+    pub fn markers(&self) -> Markers {
+        self.markers
+    }
+
+    /// The line starting at `offset` shows its markers.
+    fn shows_markers(&self, offset: usize) -> bool {
+        match self.markers {
+            Markers::None => false,
+            Markers::Clicked => self.revealed == Some(offset),
+            Markers::All => true,
+        }
     }
 
     /// Replaces the whole content (note change); cursor at byte `cursor`. The text is editable after
@@ -739,7 +781,7 @@ impl Editor {
     }
 
     /// Center of the first "Copy" button shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn copy_button(&self) -> Option<Point<Pixels>> {
         Some(
             self.copy_bounds(self.rows.iter().find(|r| r.opens)?)
@@ -748,7 +790,7 @@ impl Editor {
     }
 
     /// Number of characters and size of the image shown on the line starting with `prefix`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn decorations(&self, prefix: &str) -> (usize, Option<(f32, f32)>) {
         let row = self
             .rows
@@ -766,7 +808,7 @@ impl Editor {
     }
 
     /// Center of the "full size" button of the Mermaid block starting with `prefix`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn view_button(&self, prefix: &str) -> Option<Point<Pixels>> {
         let row = self
             .rows
@@ -777,7 +819,7 @@ impl Editor {
 
     /// Every picture, formula or figure that can be enlarged: its line's start, its bounds in the
     /// window, its button's, and whether the button is shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn enlargeable(&self) -> Vec<(usize, Bounds<Pixels>, Bounds<Pixels>, bool)> {
         let rows = self.rows.iter();
         rows.filter_map(|r| {
@@ -792,25 +834,25 @@ impl Editor {
     }
 
     /// Kept figures, and figures being drawn.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn figure_count(&self) -> (usize, usize) {
         (self.figures.len(), self.waiting.len())
     }
 
     /// Type of the line holding byte `i`, in the last layout.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn kind_at(&self, i: usize) -> Option<Kind> {
         Some(self.rows[self.row_at(i)?].kind)
     }
 
     /// What the lines say about a figure or a picture they cannot read, in the last layout.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn unreadable(&self) -> Vec<&'static str> {
         self.rows.iter().filter_map(|r| r.broken).collect()
     }
 
     /// Top of the text in its pane, in the last layout.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn top_margin(&self) -> Pixels {
         self.top
     }
@@ -835,7 +877,7 @@ impl Editor {
     }
 
     /// The lines of code blocks, callouts and quotes: `(start, head, foot, room above, room under)`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn block_lines(&self) -> Vec<(usize, bool, bool, f32, f32)> {
         let lines = self
             .rows
@@ -847,7 +889,7 @@ impl Editor {
     }
 
     /// The headings: `(start, level, room above, line height)`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn heading_rows(&self) -> Vec<(usize, u8, f32, f32)> {
         let found = self.rows.iter().filter_map(|r| {
             if let Kind::Heading(n) = r.kind {
@@ -860,7 +902,7 @@ impl Editor {
     }
 
     /// Table dash lines that are not shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn hidden_rows(&self) -> usize {
         self.rows.iter().filter(|r| r.hidden()).count()
     }
@@ -870,7 +912,7 @@ impl Editor {
         self.sel.clone()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn selected(&self) -> &str {
         &self.content[self.sel.clone()]
     }

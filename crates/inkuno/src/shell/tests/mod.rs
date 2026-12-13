@@ -41,8 +41,9 @@ mod versions;
 mod window;
 
 use super::*;
-use crate::{logic::block, ui::theme::contrast, views::editor::grid};
+use crate::{ui::theme::contrast, views::editor::grid};
 use gpui::{Hsla, TestAppContext};
+use inkuno_logic::block;
 
 static CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -136,6 +137,12 @@ fn layers_only_depend_downwards() {
             ],
         ),
         ("src/views", &["crate::shell", "impl Shell", cli]),
+        // The extracted Markdown viewer crate holds the editor and the views it needs: like the
+        // views, it never sees the shell.
+        (
+            "../inkuno-markdown/src",
+            &["crate::shell", "impl Shell", "inkuno::", cli],
+        ),
         ("src/shell", &[cli]),
         // The command line reads the shortcut table of shell::keymap and the pure parts of ui,
         // and nothing that draws: no window, no view.

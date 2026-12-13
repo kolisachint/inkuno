@@ -122,7 +122,7 @@ Find bar extras (context `Find`): `Enter` first match, `Tab` switch field,
 ### Pending changes (context `Editor && Change`, rebindable)
 
 The editor's key context is `Editor Change` while the caret or the selection is in a pending change
-(`views/editor/render.rs`, `change_at_caret`); elsewhere it stays `Editor`. Two bindings use that
+(`inkuno-markdown/src/editor/render.rs`, `change_at_caret`); elsewhere it stays `Editor`. Two bindings use that
 context and are listed after the `Editor` ones, so they win inside a change (GPUI: the deepest
 matching context first, then the later binding):
 

@@ -204,7 +204,7 @@ pub struct Cell {
 
 impl Cell {
     /// The text shown in the cell: its markers are gone off the caret's row.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shown(&self) -> String {
         self.shape
             .line
@@ -328,14 +328,14 @@ impl TableRow {
     }
 
     /// Right edge of the text of the last column, from the table's left edge.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn last_text_right(&self) -> Pixels {
         let c = self.cells.len() - 1;
         self.left(c) + self.cells[c].width
     }
 
     /// Room kept under the line for the scrollbar.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn scroll(&self) -> Pixels {
         self.scroll
     }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui::{
     Animation, AnimationExt, App, Bounds, Context, ElementInputHandler, EntityInputHandler,
     EventEmitter, FocusHandle, Focusable, MouseButton, Pixels, Point, UTF16Selection, Window,
-    actions, canvas, div, ease_out_quint, prelude::*, px, svg,
+    canvas, div, ease_out_quint, prelude::*, px, svg,
 };
 
 use crate::{
@@ -110,7 +110,8 @@ impl Setting {
     }
 }
 
-actions!(palette, [Prev, Next, Confirm, ConfirmAside, Dismiss]);
+// The action names are shared with the editor's bars and the one-line field (crate inkuno-markdown).
+pub use inkuno_markdown::palette::{Confirm, ConfirmAside, Dismiss, Next, Prev};
 
 #[derive(Default)]
 pub struct Entry {

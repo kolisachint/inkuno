@@ -72,7 +72,7 @@ A **Typora-inspired, document-first writing app**:
 
 | Role      | Size | Line-height | Current state |
 |-----------|------|-------------|---------------|
-| Body      | 15   | 22/15 (≈1.47) | Default body size is 15, `Prefs::SIZE` (`crates/inkuno-logic/src/prefs.rs`); the sizes below hold for it (`crates/inkuno/src/views/editor/layout.rs`) |
+| Body      | 15   | 22/15 (≈1.47) | Default body size is 15, `Prefs::SIZE` (`crates/inkuno-logic/src/prefs.rs`); the sizes below hold for it (`crates/inkuno-markdown/src/editor/layout.rs`) |
 | H1        | 28   | 1.3         | Bold (`layout.rs`, heading table) |
 | H2        | 21   | 1.3         | Bold |
 | H3        | 18   | 1.33        | Semibold |
@@ -80,8 +80,8 @@ A **Typora-inspired, document-first writing app**:
 | H5–H6     | 15   | 1.47        | Semibold; H6 is `soft` |
 | UI chrome | 13–14| —           | UI scale follows body size: `ui = size/15` clamped 0.85–1.5 (`crates/inkuno-ui/src/theme.rs`) |
 | Code      | 13   | 20/13 (≈1.54) | Code blocks and inline code (`layout.rs`) |
-| Table cells | 14 | 20/14       | `crates/inkuno/src/views/editor/grid.rs` |
-| Block gap | 9    | —           | Above each body block's line: paragraph, list item, quote or callout line; scales with size (`BLOCK_GAP`, `crates/inkuno/src/views/editor/mod.rs`) |
+| Table cells | 14 | 20/14       | `crates/inkuno-markdown/src/editor/grid.rs` |
+| Block gap | 9    | —           | Above each body block's line: paragraph, list item, quote or callout line; scales with size (`BLOCK_GAP`, `crates/inkuno-markdown/src/editor/mod.rs`) |
 | Metadata (counts, hints) | 12 | — | Secondary text uses `soft` color token, WCAG AA 4.5:1 (`crates/inkuno-ui/src/theme.rs`) |
 
 ### Measure + spacing (target)
@@ -170,9 +170,9 @@ Verdict per component: **KEEP** (as-is) · **RESKIN** (same behavior, new look) 
 | Outline nav | Right-dock list of headings (`crates/inkuno/src/views/nav.rs`); action `ToggleOutline` (`crates/inkuno/src/actions.rs`), chord `Ctrl+Shift+O` and palette `Outline of the note` (2026-11-15) | KEEP | Jump-to-heading is vision (§4 right region); the right-dock view is built (§12.4) |
 | Graph view | Force-directed, off-UI-thread (`crates/inkuno/src/views/graph.rs:261-263`); a `Mode` in nav | HIDE (tool, not default) | Useful but anti-chrome-quiet; open on demand only |
 | Calendar / Tags / Recent / Links | Nav modes (`crates/inkuno/src/views/nav.rs`; toggles `ShowRecent/ShowTags/ShowCalendar/ShowLinks`, `crates/inkuno/src/shell/render.rs:150-170` approx) | HIDE (tools, not default) | Same as graph: available, never forced |
-| Format bar | Bottom-of-note bar (`crates/inkuno/src/views/editor/format_bar.rs`, `docs/design/architecture.md:90`); pref `bar`, `off` hides it (`crates/inkuno-logic/src/prefs.rs:17-18`; `Theme::bar`, `crates/inkuno-ui/src/theme.rs:122`) | HIDE by default | Vision: no permanent toolbar; keep pref, default `off` (**TBD** user confirms default) |
+| Format bar | Bottom-of-note bar (`crates/inkuno-markdown/src/editor/format_bar.rs`, `docs/design/architecture.md:90`); pref `bar`, `off` hides it (`crates/inkuno-logic/src/prefs.rs:17-18`; `Theme::bar`, `crates/inkuno-ui/src/theme.rs:122`) | HIDE by default | Vision: no permanent toolbar; keep pref, default `off` (**TBD** user confirms default) |
 | Focus / typewriter modes | **Not in codebase** (no matches for typewriter/focus-mode) | Vision-only, TBD | Typora parity wants them; needs full §1 proposal |
-| Word / char counts | A counter at the bottom right of the note: words and characters of the note, or of the selection (`crates/inkuno/src/views/editor/mod.rs:653`, "Footer counter") | REMOVED 2026-11-14 | Owner decision: removed completely; the round Assistant button takes its corner (§16) |
+| Word / char counts | A counter at the bottom right of the note: words and characters of the note, or of the selection (`crates/inkuno-markdown/src/editor/mod.rs:653`, "Footer counter") | REMOVED 2026-11-14 | Owner decision: removed completely; the round Assistant button takes its corner (§16) |
 | Auto-save | `EditorEvent::Changed` → `dirty=true` → 400 ms debounce → `flush` (the handler in `crates/inkuno/src/shell/notes.rs`); the debounced save runs off the UI thread for an existing note (`Shell::flush_debounced`); close and switch save synchronously; atomic writes through `vault::write` (`crates/inkuno-platform/src/vault.rs`), crash never truncates | KEEP | Already local-first; surface a subtle saved indicator (proposal) |
 | Session restore | Layout persisted on change (`panes_state`, `crates/inkuno/src/shell/render.rs:137-140`); vault backup/restore archives (`crates/inkuno-platform/src/vault.rs:590`, `:703`) | KEEP + TBD | Layout restore exists; unsaved-text-after-crash recovery: **TBD** — verify `dirty` tabs reload path |
 | Zoom (text) | `ZoomIn/Out/Reset` (`crates/inkuno/src/actions.rs:6`); `resize_text` (`crates/inkuno/src/shell/settings.rs:96`); page width follows size (`crates/inkuno-ui/src/theme.rs:44-54`) | KEEP | Accessibility + vision zoom |
@@ -223,7 +223,7 @@ From the vision (§2); each must hold before calling the UI work done:
 7. [ ] **Three themes.** Light, dark, sepia; all text ≥ 4.5:1 (extend the
       `every_theme_reads` test family, `crates/inkuno-ui/src/theme.rs:290+`).
 8. [ ] **Large-doc responsive.** Typing cost stays per-damaged-line
-      (`views/editor/layout.rs` + `paint.rs`, `docs/design/architecture.md:91`); tables >
+      (`inkuno-markdown/src/editor/layout.rs` + `paint.rs`, `docs/design/architecture.md:91`); tables >
       1500 rows use light layout (`docs/design/architecture.md:105-107` approx).
 9. [ ] **Auto-save + recovery.** 400 ms debounce flush (`EditorEvent::Changed` in `crates/inkuno/src/shell/notes.rs`)
       plus verified post-crash restore (see §5 TBD).
@@ -274,8 +274,8 @@ Every Phase 1 proposal must name which mockup element it implements.
 ## 10. Locked decisions (user, 2026-11-08)
 
 1. **Phase 1 = document canvas + typography first** (not full shell).
-   Touch `crates/inkuno-ui/src/theme.rs`, `crates/inkuno-ui/src/assets.rs`, `views/editor/style.rs`,
-   `views/editor/render.rs`. Shell keeps working as-is until Phase 2.
+   Touch `crates/inkuno-ui/src/theme.rs`, `crates/inkuno-ui/src/assets.rs`, `inkuno-markdown/src/editor/style.rs`,
+   `inkuno-markdown/src/editor/render.rs`. Shell keeps working as-is until Phase 2.
 2. **Inkuno power features are KEEP + reskin, none hidden:** tabs, panes,
    palette, tree, graph, docks, calendar/tags all stay, dressed in §3 tokens.
    > **SUPERSEDED by §13 (user-approved 2026-11-08).** The KEEP-all stance
@@ -303,8 +303,8 @@ Every Phase 1 proposal must name which mockup element it implements.
    `md_tables.rs:176` on a green tree.
 5. **Phase 2 plan: Normal 800px (LANDED 2026-11-08, option (a)):**
    - `crates/inkuno-ui/src/theme.rs:50` Normal base 720→800; theme.rs width test to px(800)/px(1600). ✅
-   - `crates/inkuno/src/views/editor/mod.rs:180` PILL_CLEAR px(48)→px(56) (pill bottom is 53px in 860 windows; check render.rs:434-444 at ui>1). ✅
-   - `crates/inkuno/src/views/editor/mod.rs:181,489-490` MAX_WIDTH px(720)→px(800). ✅ (`mod.rs:795-805` table test: 952 stays, lead 116→76. ✅)
+   - `crates/inkuno-markdown/src/editor/mod.rs:180` PILL_CLEAR px(48)→px(56) (pill bottom is 53px in 860 windows; check render.rs:434-444 at ui>1). ✅
+   - `crates/inkuno-markdown/src/editor/mod.rs:181,489-490` MAX_WIDTH px(720)→px(800). ✅ (`mod.rs:795-805` table test: 952 stays, lead 116→76. ✅)
    - `crates/inkuno/src/shell/tests/window.rs:480` narrow gate re-derives (threshold 848); asserts keep logic. (verify on green tree)
    - `crates/inkuno/src/shell/tests/end_to_end/md_tables.rs:176` wrap threshold recalibrate (~15-25 or longer filler) + dependent offsets :178-185. (verify on green tree)
    - Leave shell-chrome click tests (boards, cursors_comments) untouched, re-verify only.
@@ -476,7 +476,7 @@ dock-panel; tree marks the active file; arrows preview in an italic tab.
 - Spec: pill bar, icon buttons, hairline border + soft shadow, active button
   filled (brand 20 %); overflow: collapse to the single opener button.
 - The word counter that sat at the bottom right of the note
-  (`crates/inkuno/src/views/editor/mod.rs:653`) is REMOVED, decided 2026-11-14 (§16).
+  (`crates/inkuno-markdown/src/editor/mod.rs:653`) is REMOVED, decided 2026-11-14 (§16).
   The round Assistant button takes that corner.
 - TBD: any other always-visible footer/status bar (word count etc.) is MOCKUP-ONLY
   (§5; §7 acceptance keeps cursor context). Do not present mockup status text as shipped.
@@ -534,7 +534,7 @@ dock-panel; tree marks the active file; arrows preview in an italic tab.
   intent, splits-on-demand the verified behavior.
 - **Format bar: hide-visually-first, default stays on.** The `bar` pref default
   does NOT flip (§10 lock); the bar hides visually only (sibling WIP:
-  `opacity(0)` in `crates/inkuno/src/views/editor/format_bar.rs`, toggle still clickable,
+  `opacity(0)` in `crates/inkuno-markdown/src/editor/format_bar.rs`, toggle still clickable,
   geometry and tests hold). Palette `› formatting bar` toggles. A toggle
   chord waits for the Phase-2 reskin (§11.3-Q4).
 - **Comments collapse to a dot.** The comments column starts shut
@@ -726,7 +726,7 @@ Normal 800 is the default (§10.4 lock released for this change).
 ### 16.1 The counter is removed
 
 - The word and character counter at the bottom right of the note is removed completely
-  (`crates/inkuno/src/views/editor/mod.rs:653`). It is not moved and not hidden.
+  (`crates/inkuno-markdown/src/editor/mod.rs:653`). It is not moved and not hidden.
 - It is replaced by the Assistant button (§16.2). Nothing else takes its place.
 
 ### 16.2 The Assistant button
@@ -848,8 +848,8 @@ Normal 800 is the default (§10.4 lock released for this change).
 > composed from the file and the list, and split again on save. This section is what the editor does with them. Chords: §17.5.
 
 - [x] **Propose**, **User approves**: the flow of `revisions.md` (Decisions, 2026-11-14 and 2026-11-15).
-- [x] **Implement**: `views/editor/layout.rs` (`Pend`, `pend_of`), `paint.rs` (the wash), `text_runs` (dim and
-      strike), `ui/theme.rs` (`added`, `removed`), `views/editor/edit.rs` (the guard), `views/editor/changes.rs`
+- [x] **Implement**: `inkuno-markdown/src/editor/layout.rs` (`Pend`, `pend_of`), `paint.rs` (the wash), `text_runs` (dim and
+      strike), `ui/theme.rs` (`added`, `removed`), `inkuno-markdown/src/editor/edit.rs` (the guard), `inkuno-markdown/src/editor/changes.rs`
       (accept, reject, comment), `shell/changes.rs` (the comment prompt and the hint), `shell/menu.rs`.
 - [x] **Test**: `shell/tests/pending.rs` (typing, paste, replace all, accept, reject, comment, an outside change,
       the hint), `inkuno-logic` `pending.rs`
@@ -924,13 +924,13 @@ Normal 800 is the default (§10.4 lock released for this change).
 
 ### 17.5 Where the actions are
 
-- Declared in `views/editor/mod.rs` (`AcceptChange`, `RejectChange`, `AcceptAllChanges`, `RejectAllChanges`,
-  `CommentChange`), handled in `views/editor/render.rs`.
+- Declared in `inkuno-markdown/src/editor/mod.rs` (`AcceptChange`, `RejectChange`, `AcceptAllChanges`, `RejectAllChanges`,
+  `CommentChange`), handled in `inkuno-markdown/src/editor/render.rs`.
 - Palette: five entries in `inkuno-logic/src/commands.rs` (group Note; icons `check.svg`, `close.svg`,
   `c-comment.svg`).
 - Chords (owner decision, 2026-11-15): **Accept the change** is `Ctrl+Enter` and **Reject the change** is
   `Ctrl+Backspace`, both only while the caret or the selection is in a change. The editor's key context is then
-  `Editor Change` (`views/editor/render.rs`), and two bindings with the context `Editor && Change` come after the
+  `Editor Change` (`inkuno-markdown/src/editor/render.rs`), and two bindings with the context `Editor && Change` come after the
   `Editor` ones in `shell/keymap.rs`, so they win there (GPUI takes the deepest matching context, then the later
   binding). Outside a change `Ctrl+Enter` is still `ToggleTask` and `Ctrl+Backspace` still deletes a word.
   **Accept all changes**, **Reject all changes** and **Comment on the change** have no chord. The palette shows the
@@ -1065,7 +1065,7 @@ Normal 800 is the default (§10.4 lock released for this change).
       `Do::CompareVersion`, `Do::CopyVersion`), `shell/sidebar.rs` (the rows, the empty states, the drawing), `shell/menu.rs` (the
       entries, `version_do`), `shell/tabs.rs` and `shell/render.rs` (the tab's and the window's name, the palette action, the
       hint), `shell/pane.rs` (`Pane::compare`), `shell/revisions.rs` (the save refused in a comparison), `shell/assistant.rs` (the list
-      read again after a proposal), `views/editor/` (the `readonly` flag: `edit.rs`, `changes.rs`, `clipboard.rs`, `input.rs`,
+      read again after a proposal), `inkuno-markdown/src/editor/` (the `readonly` flag: `edit.rs`, `changes.rs`, `clipboard.rs`, `input.rs`,
       `layout.rs`, `mod.rs`), `inkuno-logic/src/revision.rs` (`row_name`, `short_date`, `compare`), `commands.rs` (the entry and its
       alias `history`), `views/palette.rs` (`offered`), `shell/keymap.rs` (the help line).
 - [x] **Test**: `shell/tests/versions.rs` (the palette, newest first and the auto mark, the three empty states, the tab switch and the
@@ -1314,7 +1314,7 @@ Already at or above target, unchanged: body and secondary text, the five syntax 
 
 > Status: built (PRs #25 and #26, audited against this section 2026-11-28). It replaces the Comments view and the
 > pending-change cards of §22.1. Code: `shell/review.rs` (the view), `inkuno-logic/src/review.rs` (order, runs,
-> locations), `markdown/comments.rs` (markup), `views/editor/file_lines.rs` (§23.7). Tests: `shell/tests/review.rs`
+> locations), `markdown/comments.rs` (markup), `inkuno-markdown/src/editor/file_lines.rs` (§23.7). Tests: `shell/tests/review.rs`
 > (feed order, one open card, reply, Resolve, Accept/Reject, runs, and the keys-only journey), `line_numbers.rs`.
 > Decision log: `revisions.md`, 2026-11-24.
 
