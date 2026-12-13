@@ -1190,10 +1190,16 @@ impl Shell {
                             // A single click on a note previews it in the italic tab, which the next single click
                             // replaces (v2 #3, as the arrows do); a second click, or Enter, opens it for good. An HTML
                             // page has no preview, so a single click opens it (the arrows still only select it).
+                            // The second click of a double click on a page does nothing: the first opened it.
                             let single = matches!(e, ClickEvent::Mouse(_)) && e.click_count() == 1;
-                            let note = this.nav.rows.get(ix).is_some_and(|r| {
-                                r.dir.is_none() && !crate::platform::viewer::is_html(&r.path)
+                            let page = this.nav.rows.get(ix).is_some_and(|r| {
+                                r.dir.is_none() && crate::platform::viewer::is_html(&r.path)
                             });
+                            if page && matches!(e, ClickEvent::Mouse(_)) && e.click_count() > 1 {
+                                return;
+                            }
+                            let note =
+                                this.nav.rows.get(ix).is_some_and(|r| r.dir.is_none()) && !page;
                             if single
                                 && note
                                 && this.nav.panel == Panel::Split

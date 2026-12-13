@@ -1009,7 +1009,13 @@ impl Shell {
         if groups[0].0.is_empty() && !current {
             groups[0]
                 .0
-                .extend(self.recent.iter().find(|p| !seen.contains(*p)).cloned());
+                // The same rule as a tab: a recent HTML page must not start the viewer at launch.
+                .extend(
+                    self.recent
+                        .iter()
+                        .find(|p| !seen.contains(*p) && restorable(p, root, html_tabs))
+                        .cloned(),
+                );
         }
         // A tree that does not match the panes (edited by hand) gives way to a row of them.
         let mut tree = tree
