@@ -153,12 +153,17 @@ impl Shell {
                         // A conflict copy a sync tool left (Dropbox, Syncthing, another Inkuno) is
                         // settled first, while no note is being edited: the next round rereads
                         // what it wrote.
-                        if this.settle_copies(&root, &notes, cx) {
+                        let (settled, waiting) = this.settle_copies(&root, &notes, true, cx);
+                        if settled {
                             return;
                         }
                         this.unreadable = unreadable;
                         this.sync(notes, dirs, images, cx);
-                        last = Some((root, print));
+                        // A copy still being written is settled on a later round: the vault is
+                        // read again then, even if nothing else changed.
+                        if !waiting {
+                            last = Some((root, print));
+                        }
                         applied = true;
                     }
                 })
@@ -173,14 +178,17 @@ impl Shell {
     }
 
     /// Settles the conflict copies among `notes` (`platform::sync`), and tells what was done. A shown
-    /// note that took changes to review is reread, so its marks show. Returns whether a file changed.
+    /// note that took changes to review is reread, so its marks show. With `wait_fresh`, a copy
+    /// written in the last seconds is left for a later round (`platform::sync::SETTLE_AFTER`).
+    /// Returns whether a file changed, and whether a copy was left for later.
     pub(super) fn settle_copies(
         &mut self,
         root: &Path,
         notes: &[Note],
+        wait_fresh: bool,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let paths: Vec<PathBuf> = notes
+    ) -> (bool, bool) {
+        let copies: Vec<PathBuf> = notes
             .iter()
             .filter(|n| {
                 logic::sync::target_of(&n.path.file_name().unwrap_or_default().to_string_lossy())
@@ -188,15 +196,19 @@ impl Shell {
             })
             .map(|n| n.path.clone())
             .collect();
+        let (paths, fresh): (Vec<PathBuf>, Vec<PathBuf>) = copies
+            .into_iter()
+            .partition(|path| !wait_fresh || !platform::sync::is_fresh(path));
+        let waiting = !fresh.is_empty();
         if paths.is_empty() {
-            return false;
+            return (false, waiting);
         }
         let settled: Vec<_> = platform::sync::settle_all(root, &paths, |_| false)
             .into_iter()
             .filter(|s| s.outcome != platform::sync::Outcome::Kept)
             .collect();
         if settled.is_empty() {
-            return false;
+            return (false, waiting);
         }
         self.each_pane(|this| {
             if settled
@@ -245,7 +257,7 @@ impl Shell {
         };
         self.say(Tone::Info, text, cx);
         cx.notify();
-        true
+        (true, waiting)
     }
 
     /// Aligns the app with the vault as just reread.

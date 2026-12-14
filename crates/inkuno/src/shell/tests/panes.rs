@@ -563,7 +563,11 @@ fn a_sync_conflict_copy_is_settled(cx: &mut TestAppContext) {
     shell.update_in(cx, |s, window, cx| s.open_from_nav(&path, window, cx));
     cx.run_until_parked();
     let notes = shell.read_with(cx, |s, _| s.notes.clone());
-    assert!(shell.update(cx, |s, cx| s.settle_copies(&root, &notes, cx)));
+    assert!(
+        shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n\none\ntwo\n");
     assert!(!copy.exists());
@@ -579,7 +583,11 @@ fn a_sync_conflict_copy_is_settled(cx: &mut TestAppContext) {
     shell.update(cx, |s, cx| s.rescan(&root, cx));
     cx.run_until_parked();
     let notes = shell.read_with(cx, |s, _| s.notes.clone());
-    assert!(shell.update(cx, |s, cx| s.settle_copies(&root, &notes, cx)));
+    assert!(
+        shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
     cx.run_until_parked();
     assert!(!copy.exists());
     assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n\none\ntwo\n");
@@ -592,7 +600,11 @@ fn a_sync_conflict_copy_is_settled(cx: &mut TestAppContext) {
     shell.update(cx, |s, cx| s.rescan(&root, cx));
     cx.run_until_parked();
     let notes = shell.read_with(cx, |s, _| s.notes.clone());
-    assert!(!shell.update(cx, |s, cx| s.settle_copies(&root, &notes, cx)));
+    assert!(
+        !shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
 }
 
 /// An agent asks the window to show a file (`inkuno show`): it opens in a tab of its own;

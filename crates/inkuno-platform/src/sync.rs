@@ -103,6 +103,23 @@ pub fn settle_copy(root: &Path, copy: &Path) -> io::Result<Option<Settle>> {
     }))
 }
 
+/// How old a copy must be before the watcher settles it: a sync tool writing it, or still
+/// downloading it, has finished by then, and the next round settles it.
+pub const SETTLE_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether the file at `path` changed less than [`SETTLE_AFTER`] ago (a date in the future counts
+/// as fresh: the clocks of two devices differ).
+pub fn is_fresh(path: &Path) -> bool {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map(|at| {
+            std::time::SystemTime::now()
+                .duration_since(at)
+                .map_or(true, |age| age < SETTLE_AFTER)
+        })
+        .unwrap_or(false)
+}
+
 /// Settles every conflict copy among `paths` (a vault's notes), skipping those whose note `skip`
 /// refuses (a note being edited). A copy that fails to settle is left as it is.
 pub fn settle_all(root: &Path, paths: &[PathBuf], skip: impl Fn(&Path) -> bool) -> Vec<Settle> {
@@ -127,6 +144,23 @@ mod tests {
 
     fn put(path: &Path, text: &str) {
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_copy_just_written_is_fresh() {
+        let root = temp("fresh");
+        let copy = root.join("Plan (Ana's conflicted copy).md");
+        put(&copy, "a\n");
+        assert!(is_fresh(&copy));
+        let old = std::time::SystemTime::now() - SETTLE_AFTER * 2;
+        fs::File::options()
+            .write(true)
+            .open(&copy)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!is_fresh(&copy));
+        assert!(!is_fresh(&root.join("gone.md")));
     }
 
     #[test]
