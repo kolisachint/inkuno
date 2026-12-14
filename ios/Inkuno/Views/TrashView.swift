@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The vault's Trash: trashed notes with Restore buttons. Restoring brings a note back to the folder it
 /// came from, numbered when taken (`platform/vault.rs` `restore`), then shows a "Restored" notice. Empty Trash

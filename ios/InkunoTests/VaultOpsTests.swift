@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Rename, move, duplicate and copy-link, plus the nameTaken refusals.
 @MainActor

@@ -6,11 +6,11 @@ import InkunoCore
 /// The simulator has no readable system fonts, so without these the diagrams render blank labels.
 /// Registered once at startup (`InkunoApp`), before any render: the core builds its font database
 /// on the first render only.
-enum FigureFonts {
+public enum FigureFonts {
     private static var registered = false
 
     /// The bundled faces and the family each draws as.
-    static let faces: [(file: String, family: String)] = [
+    public static let faces: [(file: String, family: String)] = [
         ("Inter-Regular", "Inter"),
         ("Inter-Bold", "Inter"),
         ("JetBrainsMono[wght]", "JetBrains Mono"),
@@ -18,13 +18,13 @@ enum FigureFonts {
     ]
 
     /// The text face the figures draw with.
-    static let sans = "Inter"
+    public static let sans = "Inter"
     /// The code face the figures draw with.
-    static let mono = "JetBrains Mono"
+    public static let mono = "JetBrains Mono"
 
     /// Passes the bundled font bytes to the core and draws every figure's text with them.
     /// Later calls do nothing: the core keeps the first registration.
-    static func registerOnce(bundle: Bundle = .main) {
+    public static func registerOnce(bundle: Bundle = .main) {
         guard !registered else { return }
         registered = true
         let fonts = faces.compactMap { face in

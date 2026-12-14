@@ -2,13 +2,17 @@
 # Usage: scripts/build-ios-core.sh [debug|release] [--device-only|--sim-only]   (default: debug, both)
 #
 # Builds the editor core (crates/inkuno-ffi) for the iPhone and the iPhone simulator, generates the
-# Swift bindings and packs the libraries into ios/Frameworks/InkunoCore.xcframework. A single-slice
+# Swift bindings into the package ios/Packages/InkunoMarkdown and packs the libraries into
+# ios/Frameworks/InkunoCore.xcframework. A single-slice
 # build (--sim-only in CI, --device-only in the signed release) skips the other target: each job links
 # only the slice it runs. Outputs:
-#   ios/Generated/InkunoCore.swift     the Swift API (module InkunoCore)
-#   ios/Frameworks/InkunoCore.xcframework
-# The C header and the modulemap (module InkunoCoreFFI) are in target/ios-core/headers. Run it on macOS
-# with Xcode installed. The ios/ outputs are generated: never edit them by hand.
+#   ios/Packages/InkunoMarkdown/Sources/InkunoCore/InkunoCore.swift   the Swift API (module InkunoCore)
+#   ios/Packages/InkunoMarkdown/Sources/InkunoCoreFFI/include/        its C layer (module InkunoCoreFFI)
+#   ios/Frameworks/InkunoCore.xcframework                             the code, with no headers: the
+#     package defines the C module, and a second definition would clash
+# The bindings are checked in (other apps take the package by tag) and CI checks that they match the
+# core (scripts/ios-bindings.sh check). Run it on macOS with Xcode installed. These outputs are
+# generated: never edit them by hand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -60,18 +64,9 @@ if [ "$slices" = device ]; then
 fi
 work=target/ios-core
 bindings="$work/bindings"
-headers="$work/headers"
-rm -rf "$bindings" "$headers"
-mkdir -p "$bindings" "$headers" ios/Generated
-cargo run -p inkuno-ffi --features bindgen --bin uniffi-bindgen --locked -- \
-    generate --language swift --out-dir "$bindings" \
-    --config crates/inkuno-ffi/uniffi.toml \
-    "target/$bindings_target/$profile_dir/libinkuno_ffi.a"
-
-install -m644 "$bindings/InkunoCore.swift" ios/Generated/InkunoCore.swift
-install -m644 "$bindings/InkunoCoreFFI.h" "$headers/InkunoCoreFFI.h"
-# The modulemap is named module.modulemap so that xcodebuild and Clang find it in the headers folder.
-install -m644 "$bindings/InkunoCoreFFI.modulemap" "$headers/module.modulemap"
+rm -rf "$bindings"
+scripts/ios-bindings.sh generate "target/$bindings_target/$profile_dir/libinkuno_ffi.a" "$bindings"
+scripts/ios-bindings.sh install "$bindings"
 
 # Only this path is replaced; the framework is rebuilt from scratch.
 xcframework=ios/Frameworks/InkunoCore.xcframework
@@ -79,8 +74,8 @@ rm -rf "$xcframework"
 mkdir -p ios/Frameworks
 xcframework_args=()
 for target in "${targets[@]}"; do
-    xcframework_args+=(-library "target/$target/$profile_dir/libinkuno_ffi.a" -headers "$headers")
+    xcframework_args+=(-library "target/$target/$profile_dir/libinkuno_ffi.a")
 done
 xcodebuild -create-xcframework "${xcframework_args[@]}" -output "$xcframework"
 
-echo "built $xcframework ($slices) and ios/Generated/InkunoCore.swift ($profile)"
+echo "built $xcframework ($slices) and the Swift bindings in ios/Packages/InkunoMarkdown ($profile)"

@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The backlink picker's choices: their names, folders, order and search, and the Markdown each writes (core
 /// `backlinkMarkdown`, the desktop picker's `wiki::file_link`).

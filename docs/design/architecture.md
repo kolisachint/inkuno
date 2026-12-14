@@ -37,7 +37,7 @@ shell ──► views ──► ui ──► logic
 cli ────────────► ui, logic, platform (and the shortcut table of shell/keymap)
 markdown ──► ui, logic, platform (`crates/inkuno-markdown`: the editor and `Reader`; re-exports gpui; never the shell)
 ffi ──► logic only (UniFFI wrapper `crates/inkuno-ffi`; no ui, no platform, no gpui)
-ios/ (SwiftUI) ──► ffi ──► logic (through the generated `InkunoCore` bindings; no direct Rust use)
+ios/ (SwiftUI) ──► ios/Packages/InkunoMarkdown ──► ffi ──► logic (through the generated `InkunoCore` bindings, which the package carries; no direct Rust use)
 ```
 
 ![The layers of Inkuno and which ones each uses](../user/src/img/architecture-layers.svg)

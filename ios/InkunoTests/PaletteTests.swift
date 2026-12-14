@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Palette ranking, commands and search, through the core (`rank.rs` `fuzzy`, `palette_list.rs`, `search`,
 /// `snippet_line`).

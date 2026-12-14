@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// A comment of the note, as the Comments panel lists it.
 struct NoteComment: Identifiable {

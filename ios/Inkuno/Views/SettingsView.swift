@@ -2,6 +2,7 @@ import InkunoCore
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import InkunoMarkdown
 
 /// Settings, as a Form: notes folder, appearance, fonts, editor, about.
 /// Files: the trash, and Purge saved versions (confirmed, naming how many go).

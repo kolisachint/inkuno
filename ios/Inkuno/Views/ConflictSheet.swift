@@ -1,5 +1,6 @@
 import SwiftUI
 import InkunoCore
+import InkunoMarkdown
 
 /// The sync-conflict sheet (v4-ios row 8): two versions of one note.
 ///

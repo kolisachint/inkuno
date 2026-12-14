@@ -2,11 +2,11 @@ import Foundation
 import InkunoCore
 
 // The provider's report of one `![alt](src)` run of a line, from the core (`lineImages`).
-struct ImageRun: Equatable {
-    var startUTF16: Int
-    var lenUTF16: Int
-    var alt: String
-    var src: String
+public struct ImageRun: Equatable {
+    public var startUTF16: Int
+    public var lenUTF16: Int
+    public var alt: String
+    public var src: String
 }
 
 /// An embedded picture of the note (`![alt](src)`, `![[src]]`, `<img src>`), found by the core
@@ -14,27 +14,27 @@ struct ImageRun: Equatable {
 /// size below half the text width, the full width from half on), centred, with its caption dimmed and centred below; on the live
 /// line the source shows. Relative paths resolve against the note's folder, a leading `/` against the
 /// vault root; remote URLs are never fetched, and show the caption only.
-struct EmbeddedImage: Hashable {
+public struct EmbeddedImage: Hashable {
     /// The 0-based line holding the markup.
-    let line: Int
+    public let line: Int
     /// The whole markup run in the text.
-    let range: NSRange
+    public let range: NSRange
     /// The alternative text, as written.
-    let alt: String
+    public let alt: String
     /// The source: a path (percent-decoded) or a URL.
-    let src: String
+    public let src: String
     /// Whether `src` names a remote file (any scheme: `https:`, `data:`), never fetched.
-    let isRemote: Bool
+    public let isRemote: Bool
     /// The caption under the picture: the alt text, or the file name when it is blank.
-    let caption: String
+    public let caption: String
     /// The vault-relative path of the file, resolved for the note at `notePath`; nil when remote or
     /// above the vault root.
-    let vaultPath: String?
+    public let vaultPath: String?
     /// The vault-relative path of the note `vaultPath` was resolved for.
-    let notePath: String
+    public let notePath: String
 
     /// The note's pictures, in text order. `notePath` is the note's vault-relative path.
-    static func detect(text: String, notePath: String) -> [EmbeddedImage] {
+    public static func detect(text: String, notePath: String) -> [EmbeddedImage] {
         InkunoCore.notePictures(text: text, notePath: notePath).map { picture in
             EmbeddedImage(
                 line: Int(picture.line),
@@ -48,14 +48,14 @@ struct EmbeddedImage: Hashable {
     /// `detect(text:notePath:)` for a caller that does not know the note's path: the paths resolve as for a
     /// note at the vault root, and `resolvedURL` resolves them again for the real note. `layouts`, `figures`
     /// and `lineImages` are not read (the core reads the lines itself).
-    static func detect(layouts: [LineLayout], text: String, figures: [FigureBlock],
+    public static func detect(layouts: [LineLayout], text: String, figures: [FigureBlock],
                        lineImages: (String) -> [ImageRun]) -> [EmbeddedImage] {
         detect(text: text, notePath: "")
     }
 
     /// The file the picture loads from, in `vaultRoot`, for the note at `notePath`. Nil for a remote URL or
     /// a path above the vault root.
-    func resolvedURL(notePath: String, vaultRoot: URL) -> URL? {
+    public func resolvedURL(notePath: String, vaultRoot: URL) -> URL? {
         let path = notePath == self.notePath
             ? vaultPath
             : InkunoCore.pictureVaultPath(src: src, notePath: notePath)
@@ -64,14 +64,14 @@ struct EmbeddedImage: Hashable {
 
     /// The file the picture loads from, for a note in `noteDirectory`. Outside a vault, the note's folder
     /// stands for the vault root.
-    func resolvedURL(noteDirectory: URL, vaultRoot: URL?) -> URL? {
+    public func resolvedURL(noteDirectory: URL, vaultRoot: URL?) -> URL? {
         let located = Self.notePath(noteDirectory: noteDirectory, vaultRoot: vaultRoot)
         return resolvedURL(notePath: located.notePath, vaultRoot: located.root)
     }
 
     /// The vault-relative path of a note in `noteDirectory` (its file name does not matter), and the root it
     /// is relative to: `vaultRoot` when the folder is in it, else the folder itself.
-    static func notePath(noteDirectory: URL, vaultRoot: URL?) -> (notePath: String, root: URL) {
+    public static func notePath(noteDirectory: URL, vaultRoot: URL?) -> (notePath: String, root: URL) {
         let folder = noteDirectory.resolvingSymlinksInPath().standardizedFileURL.path
         if let vaultRoot {
             let root = vaultRoot.resolvingSymlinksInPath().standardizedFileURL.path
@@ -88,51 +88,51 @@ struct EmbeddedImage: Hashable {
 
 /// Where the editor draws one picture: its fitted display size and its caption, or the caption alone
 /// while the picture loads, fails or is remote.
-struct PlacedImage: Equatable {
-    let image: EmbeddedImage
+public struct PlacedImage: Equatable {
+    public let image: EmbeddedImage
     /// The note's folder the path resolves against, and the vault root for a leading `/`.
-    let noteDirectory: URL
-    let vaultRoot: URL?
+    public let noteDirectory: URL
+    public let vaultRoot: URL?
     /// The picture's display size in points, zero when only the caption draws.
-    let displaySize: CGSize
+    public let displaySize: CGSize
     /// The room the line reserves below itself: the picture, the caption and the gaps around them.
-    let room: CGFloat
+    public let room: CGFloat
     /// The render this size draws: ready, loading, or broken (missing file, remote, undecodable).
-    let entry: ImageCache.Entry
+    public let entry: ImageCache.Entry
     /// The caret is on the picture's line: the source shows, and nothing else draws.
-    let live: Bool
+    public let live: Bool
 
     /// The caption under the picture: the alt text, or the file name when it is blank.
-    var caption: String {
+    public var caption: String {
         image.caption
     }
 
     /// Whether the picture draws: ready with a size, and off the live line.
-    var drawsImage: Bool {
+    public var drawsImage: Bool {
         !live && displaySize.width > 0 && displaySize.height > 0
     }
 }
 
 /// The layout of a note's embedded pictures: what the styler hides and reserves, and what the views
 /// draw. Built on every styling pass from the cache's synchronous lookups; a load that lands rebuilds it.
-struct ImageLayout: Equatable {
+public struct ImageLayout: Equatable {
     /// The pictures to draw, in text order.
-    let placed: [PlacedImage]
+    public let placed: [PlacedImage]
     /// The room reserved below each picture's line, keyed by the line.
-    let spacing: [Int: CGFloat]
+    public let spacing: [Int: CGFloat]
 
     /// The gap above a picture and below its caption, in points.
-    static let gap: CGFloat = 8
+    public static let gap: CGFloat = 8
     /// The gap between a picture and its caption.
-    static let captionGap: CGFloat = 4
+    public static let captionGap: CGFloat = 4
     /// The height of the caption line.
-    static let captionHeight: CGFloat = 18
+    public static let captionHeight: CGFloat = 18
     /// The estimated height of a picture while its file loads.
-    static let estimatedHeight: CGFloat = 140
+    public static let estimatedHeight: CGFloat = 140
 
     /// Builds the layout: `lookup` is the cache's synchronous entry (it kicks off missing loads).
     /// `columnWidth` is the text width in points. `liveLine` is the caret's line, if markers show.
-    static func build(images: [EmbeddedImage], liveLine: Int?, columnWidth: CGFloat,
+    public static func build(images: [EmbeddedImage], liveLine: Int?, columnWidth: CGFloat,
                       noteDirectory: URL, vaultRoot: URL?,
                       lookup: (ImageCache.Request) -> ImageCache.Entry) -> ImageLayout {
         var placed: [PlacedImage] = []
@@ -170,10 +170,16 @@ struct ImageLayout: Equatable {
 
     /// The size a picture draws at in a column, as desktop draws it (core `image_display_size`): a picture
     /// narrower than half the column keeps its natural size, and one at or above half fills the column.
-    static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
+    public static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
         let size = InkunoCore.imageDisplaySize(
             naturalW: Double(natural.width), naturalH: Double(natural.height), textWidth: Double(columnWidth)
         )
         return CGSize(width: size.w, height: size.h)
+    }
+
+    /// Public, since the memberwise init of a package type is internal.
+    public init(placed: [PlacedImage], spacing: [Int: CGFloat]) {
+        self.placed = placed
+        self.spacing = spacing
     }
 }

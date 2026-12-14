@@ -1,5 +1,6 @@
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The pure helpers of the Home and Tasks screens: day arithmetic, due labels, excerpts and saved filters.
 final class TaskSupportTests: XCTestCase {

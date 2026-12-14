@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// The changed part of an edit, found by comparing the old and the new text: everything before
 /// `prefix` and after the changed part is the same in both. The editor uses it to restyle only the

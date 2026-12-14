@@ -12,46 +12,46 @@ import UIKit
 /// A table block off the caret is drawn as a grid (`styleTable`). A callout's quote lines get a box and a bar
 /// (`styleCallout`), and its `[!TYPE]` marker shows as a label off the caret line. A fenced code block is drawn as a
 /// box over the text width; its fences show while the caret is anywhere in the block.
-struct MarkdownStyler {
+public struct MarkdownStyler {
     /// Font size of a hidden marker. Zero would collapse the glyph and confuse the caret.
-    static let hiddenFontSize: CGFloat = 0.01
+    public static let hiddenFontSize: CGFloat = 0.01
     /// Line height of a line hidden off the caret whole (a setext underline): a point, so the line keeps a row.
-    static let hiddenLineHeight: CGFloat = 1
+    public static let hiddenLineHeight: CGFloat = 1
     /// The body line height for a body of `size` points: 27 on the reference 16 (`InkType.bodyLine`), scaled. Absolute,
     /// not a multiple of the font, so a line is as tall here as on the desktop (the v2.3 type scale).
-    static func bodyLineHeight(size: CGFloat) -> CGFloat {
+    public static func bodyLineHeight(size: CGFloat) -> CGFloat {
         size * InkType.bodyLine / InkType.bodyPoints
     }
     /// The space between a table's border and its text, on each side: the prototype's cell padding.
-    static let tablePadding: CGFloat = 10
+    public static let tablePadding: CGFloat = 10
     /// The space above and below a table row's text, added to its line height: a row is a padded band, not a bare line.
-    static let tableRowPadding: CGFloat = 6
+    public static let tableRowPadding: CGFloat = 6
     /// The height of a collapsed table line (the delimiter row `| --- |`): a sliver, so the grid has no blank row.
-    static let collapsedLineHeight: CGFloat = 0.01
+    public static let collapsedLineHeight: CGFloat = 0.01
 
-    let provider: MarkdownLayoutProvider
+    public let provider: MarkdownLayoutProvider
     /// Note text size in points: the Settings size (14 to 18, 17 by default) scaled for Dynamic Type by the editor
     /// (`InkType.scaledSize`). Headings, code, tables, line spacing and the callout label all derive from it.
-    let textSize: CGFloat
+    public let textSize: CGFloat
     /// The Settings toggle "Show Markdown on the live line".
-    let showMarkersOnCaretLine: Bool
+    public let showMarkersOnCaretLine: Bool
     /// Resolves the dynamic colours for the current appearance.
-    let traits: UITraitCollection
+    public let traits: UITraitCollection
     /// The passages of the note's comments, washed in `InkColor.commentWash` on every line they cover.
-    var washes: [NSRange] = []
+    public var washes: [NSRange] = []
     /// The horizontal offset of each table block that is scrolled, keyed by the block's first line (`MarkdownEditorController`).
-    var tableOffsets: [Int: CGFloat] = [:]
+    public var tableOffsets: [Int: CGFloat] = [:]
     /// The figures the editor draws instead of their source: hidden off the caret, shown as Preview on it.
     /// `MarkdownEditorController` rebuilds it on every styling pass from the render cache.
-    var figureLayout: FigureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
+    public var figureLayout: FigureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:])
     /// The embedded pictures the editor draws instead of their source: the source hides off the caret
     /// line, and the line reserves the picture's room. Rebuilt on every styling pass like the figures.
-    var imageLayout: ImageLayout = ImageLayout(placed: [], spacing: [:])
+    public var imageLayout: ImageLayout = ImageLayout(placed: [], spacing: [:])
 
     /// Restyles `lines` (indices into `layouts`) of `storage`, whose string must be the text `layouts` describe.
     /// `caretLine` is the line that holds the caret, if any. `revealedLines` show their markers whatever the
     /// setting (the block menu's Show Markdown).
-    func style(_ storage: NSMutableAttributedString, layouts: [LineLayout], lines: [Int], caretLine: Int?,
+    public func style(_ storage: NSMutableAttributedString, layouts: [LineLayout], lines: [Int], caretLine: Int?,
                revealedLines: Set<Int> = []) {
         let text = NSString(string: storage.string)
         storage.beginEditing()
@@ -130,7 +130,7 @@ struct MarkdownStyler {
 
     /// The line of `block` that holds its copy button: the opening fence while it shows, or when the block holds no
     /// code line; otherwise the first code line, so the hidden fence stays a thin band and adds no blank line.
-    func copyButtonLine(of block: ClosedRange<Int>, layouts: [LineLayout], caretLine: Int?, revealedLines: Set<Int>) -> Int {
+    public func copyButtonLine(of block: ClosedRange<Int>, layouts: [LineLayout], caretLine: Int?, revealedLines: Set<Int>) -> Int {
         let first = block.lowerBound
         guard block.upperBound > first + 1,
               !fenceShows(first, block: block, caretLine: caretLine, revealedLines: revealedLines) else { return first }
@@ -141,11 +141,11 @@ struct MarkdownStyler {
 
     /// A callout's line as the styler draws it: its mark, and on the opening line its marker and label.
     private struct CalloutLine {
-        let mark: CalloutMark
+        public let mark: CalloutMark
         /// The `[!TYPE]` marker, relative to the line start. Nil on the quote lines after the opener.
-        let marker: Range<Int>?
+        public let marker: Range<Int>?
         /// The label that replaces the marker off the caret line (`MarkdownLayoutFragment` draws it).
-        let label: NSAttributedString?
+        public let label: NSAttributedString?
     }
 
     /// The callout `line` belongs to, as the layout gives it: its mark, and on the opening line its marker and label.
@@ -307,14 +307,14 @@ struct MarkdownStyler {
 
     /// The inset of a quoted line's content past the quote's left edge: the callout's padding on an alert's line, the
     /// quote's padding on a plain quote line, 0 off a quote. A code block or table the quote holds is drawn from it.
-    static func quoteInset(of line: LineLayout) -> CGFloat {
+    public static func quoteInset(of line: LineLayout) -> CGFloat {
         guard line.quotePrefixUTF16 > 0 else { return 0 }
         return line.callout != nil ? CalloutMark.padding : MarkdownLayoutFragment.quotePadding
     }
 
     /// The left inset of a line's text: its quote's inset (`quoteInset`), then the block's own padding (`codePadding` of a
     /// code line, `tablePadding` of a table row). The same on a top-level block as in a quote.
-    static func contentInset(of line: LineLayout) -> CGFloat {
+    public static func contentInset(of line: LineLayout) -> CGFloat {
         switch line.content {
         case .fence, .code: return quoteInset(of: line) + MarkdownLayoutFragment.codePadding
         case .table: return quoteInset(of: line) + tablePadding
@@ -333,16 +333,16 @@ struct MarkdownStyler {
 
     /// What the vertical rhythm of a pass reads: the lines, their text, the caret and the figures' and pictures' lines.
     private struct RhythmContext {
-        let layouts: [LineLayout]
-        let text: NSString
-        let caretLine: Int?
-        let revealedLines: Set<Int>
+        public let layouts: [LineLayout]
+        public let text: NSString
+        public let caretLine: Int?
+        public let revealedLines: Set<Int>
         /// The note's text size over the desktop's body size (`InkType.bodyPoints`).
-        let scale: CGFloat
+        public let scale: CGFloat
         /// The lines of display figures. A block formula takes no gap, as on the desktop.
-        let figureLines: Set<Int>
+        public let figureLines: Set<Int>
         /// The lines of embedded pictures, which take no gap either.
-        let imageLines: Set<Int>
+        public let imageLines: Set<Int>
     }
 
     /// Sets a line's space above, and for a collapsed blank line its height, from the lines around it, as the desktop
@@ -421,14 +421,14 @@ struct MarkdownStyler {
     // MARK: Attributes
 
     private struct FontSpec {
-        var size: CGFloat
-        var weight: UIFont.Weight = .regular
-        var mono = false
-        var italic = false
+        public var size: CGFloat
+        public var weight: UIFont.Weight = .regular
+        public var mono = false
+        public var italic = false
         /// H1 and H2: the bundled serif (SemiBold). Inline code in a heading stays mono; a bold run keeps the serif.
-        var serif = false
+        public var serif = false
 
-        func font() -> UIFont {
+        public func font() -> UIFont {
             if serif && !mono {
                 let font = InkFont.serif(size: size)
                 return italic ? InkFont.italicized(font) : font
@@ -641,7 +641,7 @@ struct MarkdownStyler {
     /// Whether the table block `block` shows its raw Markdown: a line of it is revealed, or the caret is in it with the
     /// setting on. The one rule for the styler and `FigureLayout.build`, so a formula in a table is live exactly when its
     /// table is. Pure.
-    static func tableIsLive(_ block: ClosedRange<Int>, caretLine: Int?, revealedLines: Set<Int>,
+    public static func tableIsLive(_ block: ClosedRange<Int>, caretLine: Int?, revealedLines: Set<Int>,
                             showMarkersOnCaretLine: Bool) -> Bool {
         revealedLines.contains { block.contains($0) }
             || (showMarkersOnCaretLine && caretLine.map { block.contains($0) } == true)
@@ -921,5 +921,17 @@ struct MarkdownStyler {
         if let room = imageLayout.spacing[index] {
             reserveFigureRoom(room, line: line, text: text, storage: storage)
         }
+    }
+
+    /// Public, since the memberwise init of a package type is internal.
+    public init(provider: MarkdownLayoutProvider, textSize: CGFloat, showMarkersOnCaretLine: Bool, traits: UITraitCollection, washes: [NSRange] = [], tableOffsets: [Int: CGFloat] = [:], figureLayout: FigureLayout = FigureLayout(placed: [], spacing: [:], inlineWidths: [:], entries: [:]), imageLayout: ImageLayout = ImageLayout(placed: [], spacing: [:])) {
+        self.provider = provider
+        self.textSize = textSize
+        self.showMarkersOnCaretLine = showMarkersOnCaretLine
+        self.traits = traits
+        self.washes = washes
+        self.tableOffsets = tableOffsets
+        self.figureLayout = figureLayout
+        self.imageLayout = imageLayout
     }
 }

@@ -39,97 +39,97 @@ private func token(_ hex: KeyPath<Palette, UInt32>, alpha: KeyPath<Palette, Doub
     )
 }
 
-enum InkColor {
+public enum InkColor {
     // Surfaces
-    static let page = token(\.page)
-    static let ground = token(\.ground)
-    static let sheet = token(\.sheet)
+    public static let page = token(\.page)
+    public static let ground = token(\.ground)
+    public static let sheet = token(\.sheet)
 
     // Ink
-    static let ink = token(\.ink)
-    static let sideInk = token(\.ink, alpha: \.sideInkAlpha)
-    static let soft = token(\.soft)
-    static let faint = token(\.faint)
-    static let icon = token(\.icon)
+    public static let ink = token(\.ink)
+    public static let sideInk = token(\.ink, alpha: \.sideInkAlpha)
+    public static let soft = token(\.soft)
+    public static let faint = token(\.faint)
+    public static let icon = token(\.icon)
 
     // Interaction washes: hover, selected (the pill) and pressed are the ink at their alpha
-    static let line = token(\.line)
+    public static let line = token(\.line)
     /// The faint hairline of a card, a list, a chip or a divider between rows on Home and Tasks: the v2.3 prototype's
     /// `--line`, the ink at 9 % in both appearances (`rgba(28,31,29,.09)`, `rgba(232,240,234,.09)`). `line` stays the
     /// stronger grey of the quote bar and the editor's rules.
-    static let hairline = dyn(rgb(lightPalette.ink, 0.09), rgb(darkPalette.ink, 0.09))
+    public static let hairline = dyn(rgb(lightPalette.ink, 0.09), rgb(darkPalette.ink, 0.09))
     /// The border of an open task box in a list: the prototype's `--box`, the ink at 30 % in light and 35 % in dark.
-    static let taskBox = dyn(rgb(lightPalette.ink, 0.30), rgb(darkPalette.ink, 0.35))
-    static let hover = token(\.ink, alpha: \.hoverAlpha)
-    static let selected = token(\.ink, alpha: \.pillAlpha)
-    static let pressed = token(\.ink, alpha: \.pressedAlpha)
+    public static let taskBox = dyn(rgb(lightPalette.ink, 0.30), rgb(darkPalette.ink, 0.35))
+    public static let hover = token(\.ink, alpha: \.hoverAlpha)
+    public static let selected = token(\.ink, alpha: \.pillAlpha)
+    public static let pressed = token(\.ink, alpha: \.pressedAlpha)
 
     // Accent and links
-    static let accent = token(\.accent)
+    public static let accent = token(\.accent)
     /// Text and icons on a filled accent: white in light, deep green on the dark theme's mint.
-    static let onAccent = token(\.onAccent)
-    static let selection = token(\.selection, alpha: \.selectionAlpha)
-    static let link = token(\.link)
-    static let tint = token(\.tint)
-    static let highlight = token(\.highlight, alpha: \.highlightAlpha)
+    public static let onAccent = token(\.onAccent)
+    public static let selection = token(\.selection, alpha: \.selectionAlpha)
+    public static let link = token(\.link)
+    public static let tint = token(\.tint)
+    public static let highlight = token(\.highlight, alpha: \.highlightAlpha)
 
     // Code, tables, quotes
-    static let codeBackground = token(\.codeBackground)
-    static let codeLine = token(\.codeLine)
-    static let gutter = token(\.gutter)
-    static let gutterNumber = token(\.gutterNumber)
-    static let tableHeader = token(\.tableHeader)
-    static let tableLine = token(\.tableLine, alpha: \.tableLineAlpha)
-    static let chip = token(\.chip)
-    static let chipLine = token(\.chipLine)
-    static let popover = token(\.popover)
-    static let quote = token(\.quote)
+    public static let codeBackground = token(\.codeBackground)
+    public static let codeLine = token(\.codeLine)
+    public static let gutter = token(\.gutter)
+    public static let gutterNumber = token(\.gutterNumber)
+    public static let tableHeader = token(\.tableHeader)
+    public static let tableLine = token(\.tableLine, alpha: \.tableLineAlpha)
+    public static let chip = token(\.chip)
+    public static let chipLine = token(\.chipLine)
+    public static let popover = token(\.popover)
+    public static let quote = token(\.quote)
 
     // Controls
-    static let segment = token(\.segment)
-    static let segmentOn = token(\.segmentOn)
-    static let field = token(\.field)
+    public static let segment = token(\.segment)
+    public static let segmentOn = token(\.segmentOn)
+    public static let field = token(\.field)
 
     // Syntax highlighting
-    static let syntaxComment = token(\.syntaxComment)
-    static let syntaxKeyword = token(\.syntaxKeyword)
-    static let syntaxString = token(\.syntaxString)
-    static let syntaxNumber = token(\.syntaxNumber)
-    static let syntaxType = token(\.syntaxType)
-    static let syntaxFunction = token(\.syntaxFunction)
+    public static let syntaxComment = token(\.syntaxComment)
+    public static let syntaxKeyword = token(\.syntaxKeyword)
+    public static let syntaxString = token(\.syntaxString)
+    public static let syntaxNumber = token(\.syntaxNumber)
+    public static let syntaxType = token(\.syntaxType)
+    public static let syntaxFunction = token(\.syntaxFunction)
 
     // Callout alerts
-    static let alertNote = token(\.alertNote)
-    static let alertTip = token(\.alertTip)
-    static let alertImportant = token(\.alertImportant)
-    static let alertWarning = token(\.alertWarning)
-    static let alertCaution = token(\.alertCaution)
+    public static let alertNote = token(\.alertNote)
+    public static let alertTip = token(\.alertTip)
+    public static let alertImportant = token(\.alertImportant)
+    public static let alertWarning = token(\.alertWarning)
+    public static let alertCaution = token(\.alertCaution)
 
     // Toast
-    static let toast = token(\.toast)
-    static let toastInk = token(\.toastInk)
+    public static let toast = token(\.toast)
+    public static let toastInk = token(\.toastInk)
 
     // Diff and pending changes
-    static let addWash = token(\.addWash)
-    static let addInk = token(\.addInk)
-    static let deleteWash = token(\.deleteWash)
-    static let deleteInk = token(\.deleteInk)
+    public static let addWash = token(\.addWash)
+    public static let addInk = token(\.addInk)
+    public static let deleteWash = token(\.deleteWash)
+    public static let deleteInk = token(\.deleteInk)
 
     // Comments
-    static let commentWash = token(\.commentWash, alpha: \.commentWashAlpha)
-    static let commentDot = token(\.commentDot)
+    public static let commentWash = token(\.commentWash, alpha: \.commentWashAlpha)
+    public static let commentDot = token(\.commentDot)
 
     // Highlight, scrim, destructive
-    static let scrim = token(\.scrim, alpha: \.scrimAlpha)
-    static let red = token(\.red)
+    public static let scrim = token(\.scrim, alpha: \.scrimAlpha)
+    public static let red = token(\.red)
 }
 
 /// The two faces the app draws with: prose and code.
-enum InkFontRole: Hashable {
+public enum InkFontRole: Hashable {
     case text, code
 
     /// The AppearanceKey the Settings picker for this role stores its choice under.
-    var storageKey: String {
+    public var storageKey: String {
         switch self {
         case .text: return AppearanceKey.textFont
         case .code: return AppearanceKey.codeFont
@@ -137,7 +137,7 @@ enum InkFontRole: Hashable {
     }
 
     /// The bundled family this role draws with by default.
-    var bundledFamily: String {
+    public var bundledFamily: String {
         switch self {
         case .text: return "Inter"
         case .code: return "JetBrains Mono"
@@ -150,14 +150,14 @@ enum InkFontRole: Hashable {
 /// Code: the user's choice, then the bundled JetBrains Mono, then the system monospaced face.
 /// A nil family means the system face. The choice is stored under `InkFontRole.storageKey`: empty is the
 /// default, `FontSettings.systemValue` is the system face, anything else is a family name.
-final class InkFontResolver {
+public final class InkFontResolver {
     /// The process-wide resolver, checking the families UIKit knows (system and bundled, the latter
     /// registered through `UIAppFonts`), and reading the choices from the standard defaults.
-    static let shared = InkFontResolver(isAvailable: { UIFont.familyNames.contains($0) })
+    public static let shared = InkFontResolver(isAvailable: { UIFont.familyNames.contains($0) })
 
     /// The families tried for `role`, in order. The user's `preferred` choice comes first when set; the
     /// system choice has no families, so it resolves to the system face.
-    static func candidates(for role: InkFontRole, preferred: String = "") -> [String] {
+    public static func candidates(for role: InkFontRole, preferred: String = "") -> [String] {
         if preferred == FontSettings.systemValue { return [] }
         let bundled = role.bundledFamily
         if preferred.isEmpty || preferred == bundled { return [bundled] }
@@ -165,7 +165,7 @@ final class InkFontResolver {
     }
 
     /// The first candidate `isAvailable` accepts, or nil when none is.
-    static func choose(_ candidates: [String], isAvailable: (String) -> Bool) -> String? {
+    public static func choose(_ candidates: [String], isAvailable: (String) -> Bool) -> String? {
         candidates.first(where: isAvailable)
     }
 
@@ -173,7 +173,7 @@ final class InkFontResolver {
     /// family this maps no faces for. Hiragino Sans ships W3 and W6 regularly: semibold and heavier take W6.
     /// Inter is bundled for every weight in roman and italic (Regular, Medium, SemiBold and Bold); JetBrains
     /// Mono for Regular and Bold in both styles. A weight with no bundled face of its own takes the nearest.
-    static func postScriptName(family: String, weight: UIFont.Weight, italic: Bool) -> String? {
+    public static func postScriptName(family: String, weight: UIFont.Weight, italic: Bool) -> String? {
         let isBold = weight.rawValue >= UIFont.Weight.semibold.rawValue
         switch family {
         case "Hiragino Sans":
@@ -209,7 +209,7 @@ final class InkFontResolver {
     /// `invalidate` drops them all. The inner optional is the system face (a nil family), cached like a family.
     private var chosen: [InkFontRole: (preferred: String, family: String?)] = [:]
 
-    init(isAvailable: @escaping (String) -> Bool,
+    public init(isAvailable: @escaping (String) -> Bool,
          preference: @escaping (InkFontRole) -> String = { UserDefaults.standard.string(forKey: $0.storageKey) ?? "" }) {
         self.isAvailable = isAvailable
         self.preference = preference
@@ -217,7 +217,7 @@ final class InkFontResolver {
 
     /// The family `role` draws with, or nil for the system face. The availability check runs once per role
     /// and choice.
-    func family(for role: InkFontRole) -> String? {
+    public func family(for role: InkFontRole) -> String? {
         let preferred = preference(role)
         if let cached = chosen[role], cached.preferred == preferred { return cached.family }
         let pick = Self.choose(Self.candidates(for: role, preferred: preferred), isAvailable: isAvailable)
@@ -226,21 +226,21 @@ final class InkFontResolver {
     }
 
     /// Forgets the cached choices, so the next lookup reads the Settings again. Called when a face changes.
-    func invalidate() {
+    public func invalidate() {
         chosen.removeAll()
     }
 }
 
 /// UIFonts for the two roles. Sizes are passed as given: callers scale them for Dynamic Type
 /// (`InkType.scaledSize` for the editor, `InkType.scaled` for SwiftUI).
-enum InkFont {
+public enum InkFont {
     /// The PostScript name of the bundled Source Serif 4 SemiBold (`crates/inkuno-ui/assets/fonts`, listed in
     /// `ios/project.yml` and `UIAppFonts`). The serif face is only ever drawn semibold, for the H1 and H2 titles.
-    static let serifFace = "SourceSerif4-Semibold"
+    public static let serifFace = "SourceSerif4-Semibold"
 
     /// The serif face at `size` points: the bundled Source Serif 4 SemiBold, else the system serif design, else the
     /// system semibold. Sizes are passed as given, as for `ui`.
-    static func serif(size: CGFloat) -> UIFont {
+    public static func serif(size: CGFloat) -> UIFont {
         if let font = UIFont(name: serifFace, size: size) {
             return font
         }
@@ -249,7 +249,7 @@ enum InkFont {
         return UIFont(descriptor: descriptor, size: size)
     }
 
-    static func ui(_ role: InkFontRole, size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont {
+    public static func ui(_ role: InkFontRole, size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false) -> UIFont {
         guard let family = InkFontResolver.shared.family(for: role) else {
             let base = role == .code
                 ? UIFont.monospacedSystemFont(ofSize: size, weight: weight)
@@ -266,27 +266,27 @@ enum InkFont {
         return italic ? italicized(font) : font
     }
 
-    static func italicized(_ font: UIFont) -> UIFont {
+    public static func italicized(_ font: UIFont) -> UIFont {
         let traits = font.fontDescriptor.symbolicTraits.union(.traitItalic)
         guard let descriptor = font.fontDescriptor.withSymbolicTraits(traits) else { return font }
         return UIFont(descriptor: descriptor, size: font.pointSize)
     }
 }
 
-enum InkType {
+public enum InkType {
     // Fonts: the resolved family (see `InkFontResolver`) at each size, relative to a system text style, so
     // Dynamic Type scales them. The system face is the fallback. Computed, not stored: a face chosen in
     // Settings is read again the next time a view builds its font.
-    static var largeTitle: Font { scaled(34, weight: .bold, style: .largeTitle) }
-    static var sectionHeader: Font { scaled(13, weight: .semibold, style: .footnote) }
-    static var body: Font { scaled(16, style: .callout) }
-    static var rowTitle: Font { scaled(17, style: .body) }
-    static var caption: Font { scaled(13, style: .footnote) }
-    static var mono: Font { scaled(16, role: .code, style: .callout) }
+    public static var largeTitle: Font { scaled(34, weight: .bold, style: .largeTitle) }
+    public static var sectionHeader: Font { scaled(13, weight: .semibold, style: .footnote) }
+    public static var body: Font { scaled(16, style: .callout) }
+    public static var rowTitle: Font { scaled(17, style: .body) }
+    public static var caption: Font { scaled(13, style: .footnote) }
+    public static var mono: Font { scaled(16, role: .code, style: .callout) }
 
     /// A font of `size` points for SwiftUI that scales with Dynamic Type. The resolved family's face is
     /// `Font.custom` relative to `style`; with the system face it is the system text style of that size.
-    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, role: InkFontRole = .text,
+    public static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, role: InkFontRole = .text,
                        style: Font.TextStyle? = nil) -> Font {
         let textStyle = style ?? nearestTextStyle(size)
         if InkFontResolver.shared.family(for: role) != nil {
@@ -301,7 +301,7 @@ enum InkType {
 
     /// A base point size scaled for the content size category in `traits`, on the body curve as UIKit text
     /// scales. The note editor scales its text size with it before styling.
-    static func scaledSize(_ points: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> CGFloat {
+    public static func scaledSize(_ points: CGFloat, compatibleWith traits: UITraitCollection? = nil) -> CGFloat {
         UIFontMetrics(forTextStyle: .body).scaledValue(for: points, compatibleWith: traits)
     }
 
@@ -332,58 +332,58 @@ enum InkType {
     }
 
     /// Section headers are 13pt, uppercase, with .04em tracking.
-    static let sectionTracking: CGFloat = 0.52
+    public static let sectionTracking: CGFloat = 0.52
 
     // The note editor's type scale: the owner-approved v2.3 scale, shared with the desktop (`crates/inkuno/src/views/editor/layout.rs`).
     // Sizes and line heights are for a reference body of `bodyPoints` (16); a note at text size `t` scales them by
     // `t / bodyPoints`. The iPhone's default note text is 17 pt (`NoteTextSize.defaultValue`), so its tokens are 17/16 of these.
 
     /// The body size the tokens are drawn for, in points: the reference body of the type scale.
-    static let bodyPoints: CGFloat = 16
+    public static let bodyPoints: CGFloat = 16
     /// The body line height at `bodyPoints`: 1.68 on 16, rounded to 27.
-    static let bodyLine: CGFloat = 27
+    public static let bodyLine: CGFloat = 27
     /// Heading sizes at `bodyPoints`, H1 to H6. H1 and H2 are Source Serif 4 SemiBold; H3 to H6 are Inter SemiBold.
-    static let headingPoints: [CGFloat] = [32, 23, 18, 16, 15, 15]
+    public static let headingPoints: [CGFloat] = [32, 23, 18, 16, 15, 15]
     /// Heading line heights as a multiple of their size, H1 to H6. H1 is 1.2 and H2 1.3 (the scale); H3 to H6 keep the
     /// leading the editor had, as the scale does not set one.
-    static let headingLeading: [CGFloat] = [1.2, 1.3, 1.3, 1.35, 1.35, 1.35]
+    public static let headingLeading: [CGFloat] = [1.2, 1.3, 1.3, 1.35, 1.35, 1.35]
     /// Heading letter-spacing in em, H1 to H6: H1 -0.02em, H2 -0.01em, the rest none. The styler applies it as a kern of
     /// `size * em` on the heading's line.
-    static let headingTracking: [CGFloat] = [-0.02, -0.01, 0, 0, 0, 0]
+    public static let headingTracking: [CGFloat] = [-0.02, -0.01, 0, 0, 0, 0]
     /// The room above a heading at `bodyPoints`, H1 to H6: the desktop's title pads (`layout.rs`, the `pad` of each
     /// `Kind::Heading`, v2's `.b.k-h`, `.n1`, `.n3`).
-    static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
+    public static let headingRoom: [CGFloat] = [6, 22, 16, 16, 16, 16]
     /// Code blocks: size and line at `bodyPoints` (14 on 22).
-    static let codePoints: CGFloat = 14
+    public static let codePoints: CGFloat = 14
     /// Inline code (in body text, a heading or a table cell): JetBrains Mono at this share of its line's size, so it sits
     /// at Inter's size beside it (the prototype's `code.ic`, 0.86 em). The desktop's JetBrains Mono Inline is the same scale.
-    static let inlineCodeScale: CGFloat = 0.86
-    static let codeLine: CGFloat = 22
+    public static let inlineCodeScale: CGFloat = 0.86
+    public static let codeLine: CGFloat = 22
     /// Table cells: size and line at `bodyPoints` (15 on 22), in the text face.
-    static let tablePoints: CGFloat = 15
-    static let tableLine: CGFloat = 22
+    public static let tablePoints: CGFloat = 15
+    public static let tableLine: CGFloat = 22
     /// Front matter: size and line at `bodyPoints` (14 on 22).
-    static let metaPoints: CGFloat = 14
-    static let metaLine: CGFloat = 22
+    public static let metaPoints: CGFloat = 14
+    public static let metaLine: CGFloat = 22
     /// The gap above each body block at `bodyPoints` (the desktop's `BLOCK_GAP`, `editor/mod.rs`).
-    static let blockGap: CGFloat = 9
+    public static let blockGap: CGFloat = 9
     /// The gap above the line after a table at `bodyPoints` (desktop `TABLE_GAP`, `editor/table.rs`, not scaled there).
-    static let tableGap: CGFloat = 18
+    public static let tableGap: CGFloat = 18
 
     /// Markdown heading size for `level` (1 to 6) for a note whose body is `base` points: the type scale's token
     /// (32, 23, 18, 16, 15, 15 at `bodyPoints`) scaled by `base / bodyPoints`.
-    static func headingSize(_ level: Int, base: CGFloat = InkType.bodyPoints) -> CGFloat {
+    public static func headingSize(_ level: Int, base: CGFloat = InkType.bodyPoints) -> CGFloat {
         headingPoints[min(max(level, 1), 6) - 1] * base / bodyPoints
     }
 
     /// Whether a heading of `level` is set in the serif face (H1 and H2). H3 to H6 are Inter.
-    static func isSerifHeading(_ level: Int) -> Bool {
+    public static func isSerifHeading(_ level: Int) -> Bool {
         min(max(level, 1), 6) <= 2
     }
 
     /// Markdown heading in SwiftUI at `base` points (the reference body size by default). H1 and H2 are the bundled
     /// serif, SemiBold; H3 to H6 are Inter SemiBold. The letter-spacing is not applied here (the editor applies it).
-    static func heading(_ level: Int, base: CGFloat = InkType.bodyPoints) -> Font {
+    public static func heading(_ level: Int, base: CGFloat = InkType.bodyPoints) -> Font {
         let size = headingSize(level, base: base)
         if isSerifHeading(level) {
             return serif(size, style: nearestTextStyle(size))
@@ -393,7 +393,7 @@ enum InkType {
 
     /// The serif face at `size` for SwiftUI, scaled with Dynamic Type relative to `style` when the bundled face is
     /// there; else the system serif of that text style.
-    static func serif(_ size: CGFloat, style: Font.TextStyle? = nil) -> Font {
+    public static func serif(_ size: CGFloat, style: Font.TextStyle? = nil) -> Font {
         let textStyle = style ?? nearestTextStyle(size)
         if UIFont(name: InkFont.serifFace, size: size) != nil {
             return Font.custom(InkFont.serifFace, size: size, relativeTo: textStyle)
@@ -402,64 +402,64 @@ enum InkType {
     }
 }
 
-enum InkMetrics {
-    static let rowMinHeight: CGFloat = 44
-    static let rowPaddingH: CGFloat = 14
-    static let rowPaddingV: CGFloat = 8
+public enum InkMetrics {
+    public static let rowMinHeight: CGFloat = 44
+    public static let rowPaddingH: CGFloat = 14
+    public static let rowPaddingV: CGFloat = 8
 
-    static let cardMarginH: CGFloat = 16
+    public static let cardMarginH: CGFloat = 16
     /// The side margin of Home's and Tasks' cards and lists in the v2.3 prototype (`margin: 0 20px`).
-    static let listMarginH: CGFloat = 20
+    public static let listMarginH: CGFloat = 20
     /// The room under a list or a card of Home and Tasks before the next section (`margin-bottom: 28px`).
-    static let listGap: CGFloat = 28
-    static let cardMarginBottom: CGFloat = 12
-    static let cardPaddingH: CGFloat = 16
-    static let cardPaddingV: CGFloat = 14
+    public static let listGap: CGFloat = 28
+    public static let cardMarginBottom: CGFloat = 12
+    public static let cardPaddingH: CGFloat = 16
+    public static let cardPaddingV: CGFloat = 14
 
-    static let gridGap: CGFloat = 12
-    static let tileMinHeight: CGFloat = 92
-    static let recallWidth: CGFloat = 168
-    static let markerIconSize: CGFloat = 17
+    public static let gridGap: CGFloat = 12
+    public static let tileMinHeight: CGFloat = 92
+    public static let recallWidth: CGFloat = 168
+    public static let markerIconSize: CGFloat = 17
 
     /// Document gutter for the page width setting: narrow 30, normal 22, wide 14.
-    static let gutterNarrow: CGFloat = 30
-    static let gutterNormal: CGFloat = 22
-    static let gutterWide: CGFloat = 14
+    public static let gutterNarrow: CGFloat = 30
+    public static let gutterNormal: CGFloat = 22
+    public static let gutterWide: CGFloat = 14
 }
 
-enum InkRadius {
-    static let card: CGFloat = 16
-    static let rowGroup: CGFloat = 12
-    static let segment: CGFloat = 9
-    static let button: CGFloat = 7
-    static let cta: CGFloat = 14
-    static let ctaSmall: CGFloat = 10
-    static let toast: CGFloat = 12
-    static let code: CGFloat = 10
-    static let alert: CGFloat = 10
-    static let table: CGFloat = 8
-    static let field: CGFloat = 10
-    static let taskBox: CGFloat = 6
+public enum InkRadius {
+    public static let card: CGFloat = 16
+    public static let rowGroup: CGFloat = 12
+    public static let segment: CGFloat = 9
+    public static let button: CGFloat = 7
+    public static let cta: CGFloat = 14
+    public static let ctaSmall: CGFloat = 10
+    public static let toast: CGFloat = 12
+    public static let code: CGFloat = 10
+    public static let alert: CGFloat = 10
+    public static let table: CGFloat = 8
+    public static let field: CGFloat = 10
+    public static let taskBox: CGFloat = 6
     /// Home's daily note card (the prototype's `.today`).
-    static let today: CGFloat = 18
+    public static let today: CGFloat = 18
     /// A list of rows on Home and Tasks: the due tasks, the recent notes (`.tlist`, `.nlist`).
-    static let list: CGFloat = 16
+    public static let list: CGFloat = 16
     /// The filter field of Tasks (`.fbox`).
-    static let filter: CGFloat = 13
+    public static let filter: CGFloat = 13
     /// A task's box in a list: a 20 pt rounded square (`.lead.box`).
-    static let listTaskBox: CGFloat = 7
+    public static let listTaskBox: CGFloat = 7
     // pill = 999: use Capsule()
 }
 
-enum InkMotion {
+public enum InkMotion {
     /// Push transition, cubic-bezier(.2,.8,.2,1) over .32s.
-    static let push = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32)
-    static let sheet = Animation.easeOut(duration: 0.275)
-    static let popover = Animation.easeOut(duration: 0.18)
-    static let toast = Animation.easeOut(duration: 0.2)
+    public static let push = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32)
+    public static let sheet = Animation.easeOut(duration: 0.275)
+    public static let popover = Animation.easeOut(duration: 0.18)
+    public static let toast = Animation.easeOut(duration: 0.2)
 
     /// Returns nil when Reduce Motion is on, so callers skip the animation.
-    static func resolved(_ animation: Animation, reduceMotion: Bool) -> Animation? {
+    public static func resolved(_ animation: Animation, reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : animation
     }
 }

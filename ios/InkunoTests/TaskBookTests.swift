@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 @MainActor
 final class TaskBookTests: XCTestCase {

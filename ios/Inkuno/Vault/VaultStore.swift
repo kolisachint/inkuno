@@ -1,6 +1,7 @@
 import Foundation
 import InkunoCore
 import Observation
+import InkunoMarkdown
 
 enum VaultError: LocalizedError {
     case noVault

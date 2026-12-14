@@ -6,7 +6,7 @@ import InkunoCore
 // module is `InkunoCore` (ios/Generated, built by scripts/build-ios-core.sh). Its types are spelled
 // `InkunoCore.X` where the editor has a type of the same name.
 
-struct CoreMarkdownProvider: MarkdownLayoutProvider {
+public struct CoreMarkdownProvider: MarkdownLayoutProvider {
 
     /// The core's bit of each style, read from the core once. Nothing here assumes the core's numbers.
     private static let coreBits = InkunoCore.styleBits()
@@ -38,7 +38,7 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         (coreBits.italic, StyleBit.italic),
     ]
 
-    func documentLayout(_ text: String) -> [LineLayout] {
+    public func documentLayout(_ text: String) -> [LineLayout] {
         let lines = InkunoCore.documentLayout(text: text).lines
         func range(_ span: LineSpan?) -> ClosedRange<Int>? {
             span.map { Int($0.first)...Int($0.last) }
@@ -69,14 +69,14 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         }
     }
 
-    func lineImages(line: String) -> [ImageRun] {
+    public func lineImages(line: String) -> [ImageRun] {
         InkunoCore.lineImages(line: line).map { image in
             ImageRun(startUTF16: Int(image.startUtf16), lenUTF16: Int(image.lenUtf16),
                       alt: image.alt, src: image.src)
         }
     }
 
-    func styleRuns(line: String) -> [StyleRun] {
+    public func styleRuns(line: String) -> [StyleRun] {
         let runs = InkunoCore.lineStyleRuns(line: line).compactMap { run in
             Self.run(run.startUtf16, run.lenUtf16, run.bits, Self.bitMap)
         }
@@ -103,14 +103,14 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         }
     }
 
-    func codeStyleRuns(line: String, lang: String) -> [StyleRun] {
+    public func codeStyleRuns(line: String, lang: String) -> [StyleRun] {
         InkunoCore.codeStyleRuns(line: line, lang: lang).compactMap { run in
             Self.run(run.startUtf16, run.lenUtf16, run.bits, Self.codeBitMap)
         }
     }
 
 
-    func onEnter(line: String, colUTF16: Int, inFence: Bool, quoted: Bool) -> EnterOutcome {
+    public func onEnter(line: String, colUTF16: Int, inFence: Bool, quoted: Bool) -> EnterOutcome {
         switch InkunoCore.onEnterIn(line: line, colUtf16: UInt64(max(0, colUTF16)), inFence: inFence, quoted: quoted) {
         case .clear:
             return .clear
@@ -121,7 +121,7 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
         }
     }
 
-    func indent(_ text: String, rangeUTF16 range: NSRange, outdent: Bool) -> (newText: String, newRange: NSRange) {
+    public func indent(_ text: String, rangeUTF16 range: NSRange, outdent: Bool) -> (newText: String, newRange: NSRange) {
         let edit = InkunoCore.indentLines(
             text: text,
             startUtf16: UInt64(range.location),
@@ -157,7 +157,7 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
 
     /// The day a `@` word names: a whole day name or a written date, the words the styler reads as a date.
     /// Nil otherwise: the core completes prefixes ("mo" for Monday), but only a whole word is a day.
-    static func day(named word: String) -> InkunoCore.DateSuggestion? {
+    public static func day(named word: String) -> InkunoCore.DateSuggestion? {
         InkunoCore.dayNamed(word: word, today: CoreDates.ymd(.now))
     }
 
@@ -169,11 +169,14 @@ struct CoreMarkdownProvider: MarkdownLayoutProvider {
             }
         }
     }
+
+    /// Public, since the memberwise init of a package type is internal.
+    public init() {}
 }
 
 extension LineKind {
     /// The editor's kind of a core line kind. The heading level is carried by `LineLayout.headingLevel`.
-    init(_ core: InkunoCore.LineKind) {
+    public init(_ core: InkunoCore.LineKind) {
         switch core {
         case .para: self = .para
         case .heading: self = .heading

@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// One file the backlink picker offers: a note, an HTML page or a picture of the vault, by its vault-relative path.
 struct BacklinkChoice: Identifiable, Hashable {

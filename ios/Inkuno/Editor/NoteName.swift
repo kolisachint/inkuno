@@ -1,4 +1,5 @@
 import InkunoCore
+import InkunoMarkdown
 
 /// The file name a note's text asks for on save, decided as the desktop decides it (`platform/vault.rs` `save`,
 /// and the shell's `Pane.synced` and `Pane.h1`). The rule is `inkuno_logic::title` (exported as `titles.rs`).

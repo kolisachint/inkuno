@@ -7,29 +7,44 @@ import UIKit
 /// happens during the first draw on the main thread. The editor asks the cache for each picture after styling
 /// and draws what is ready, refreshing when a load lands. A remote picture is never fetched: its entry is
 /// broken at once, and the caption draws alone.
-final class ImageCache {
+public final class ImageCache {
+    /// Public, since the default init of a package type is internal.
+    public init() {}
+
     /// What to load: the resolved file URL of one `![alt](src)` run, and the longest side in pixels it is
     /// decoded to. The default keeps the picture at its natural size.
-    struct Request: Hashable {
-        var url: URL
-        var maxPixel: Int = Int.max
+    public struct Request: Hashable {
+        public var url: URL
+        public var maxPixel: Int = Int.max
+
+        /// Public, since the memberwise init of a package type is internal.
+        public init(url: URL, maxPixel: Int = Int.max) {
+            self.url = url
+            self.maxPixel = maxPixel
+        }
     }
 
     /// A decoded picture: the image to draw, and its natural pixel size (the size the layout fits to the column,
     /// which is the file's size, not the thumbnail's).
-    struct Loaded {
-        let image: UIImage
-        let pixels: CGSize
+    public struct Loaded {
+        public let image: UIImage
+        public let pixels: CGSize
+
+        /// Public, since the memberwise init of a package type is internal.
+        public init(image: UIImage, pixels: CGSize) {
+            self.image = image
+            self.pixels = pixels
+        }
     }
 
     /// The state of one picture: loading, ready with its image and pixel size, or broken (missing
     /// file, undecodable data, or remote).
-    enum Entry: Equatable {
+    public enum Entry: Equatable {
         case loading
         case ready(image: UIImage, pixels: CGSize)
         case broken
 
-        static func == (lhs: Entry, rhs: Entry) -> Bool {
+        public static func == (lhs: Entry, rhs: Entry) -> Bool {
             switch (lhs, rhs) {
             case (.loading, .loading), (.broken, .broken): return true
             case (.ready(_, let a), .ready(_, let b)): return a == b
@@ -39,17 +54,17 @@ final class ImageCache {
     }
 
     /// The most pictures kept.
-    static let capacity = 64
+    public static let capacity = 64
 
     /// Decodes the picture a request names. A test replaces this to avoid the disk. Runs off the main thread.
-    var load: (Request) -> Loaded? = { ImageCache.decode($0) }
+    public var load: (Request) -> Loaded? = { ImageCache.decode($0) }
 
     /// Called on the main thread when a load lands or fails, so the editor redraws its pictures.
     /// Multicast: the editor and its tests observe.
     private var changeHandlers: [UUID: () -> Void] = [:]
 
     /// Observes load completions on the main thread. The token removes the observation.
-    func observeChanges(_ handler: @escaping () -> Void) -> UUID {
+    public func observeChanges(_ handler: @escaping () -> Void) -> UUID {
         lock.lock()
         let id = UUID()
         changeHandlers[id] = handler
@@ -58,7 +73,7 @@ final class ImageCache {
     }
 
     /// Removes an observation added by `observeChanges`.
-    func removeObserver(_ id: UUID) {
+    public func removeObserver(_ id: UUID) {
         lock.lock()
         changeHandlers.removeValue(forKey: id)
         lock.unlock()
@@ -72,7 +87,7 @@ final class ImageCache {
 
     /// The entry for `request`, kicking off its load when it is missing. Always returns at once; a
     /// load that lands calls `onChange` on the main thread.
-    func entry(for request: Request) -> Entry {
+    public func entry(for request: Request) -> Entry {
         lock.lock()
         if let entry = entries[request] {
             lock.unlock()
@@ -90,7 +105,7 @@ final class ImageCache {
     }
 
     /// Forgets every entry, so a vault change reloads the pictures from the disk.
-    func reset() {
+    public func reset() {
         lock.lock()
         entries = [:]
         order = []
@@ -119,7 +134,7 @@ final class ImageCache {
     /// Decodes the file of `request` as a thumbnail no larger than `request.maxPixel` on its longest side, never
     /// upscaled. The EXIF orientation is applied, and the natural size reports the picture as it is turned. Nil
     /// when the file is missing or is not an image. Blocking: call it off the main thread.
-    static func decode(_ request: Request) -> Loaded? {
+    public static func decode(_ request: Request) -> Loaded? {
         let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithURL(request.url as CFURL, sourceOptions as CFDictionary),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOptions as CFDictionary) as? [CFString: Any],

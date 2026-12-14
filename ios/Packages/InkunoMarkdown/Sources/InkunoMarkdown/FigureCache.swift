@@ -4,52 +4,73 @@ import UIKit
 /// Renders Mermaid diagrams and math off the main thread and caches the images by their source hash.
 /// The desktop draws figures from the same engine (`inkuno-figures`); the editor asks the cache for each
 /// figure after styling and draws what is ready, refreshing when a render lands.
-final class FigureCache {
+public final class FigureCache {
+    /// Public, since the default init of a package type is internal.
+    public init() {}
+
     /// What to render: everything the core's `renderMermaid` and `renderMath` take.
-    struct Request: Equatable {
-        var kind: FigureKind
-        var source: String
+    public struct Request: Equatable {
+        public var kind: FigureKind
+        public var source: String
         /// Dark appearance (the theme's colours), for Mermaid.
-        var dark: Bool
+        public var dark: Bool
         /// The column width in pixels (points times screen scale), for Mermaid. Bucketed to whole pixels.
-        var widthPx: Int
+        public var widthPx: Int
         /// Display (`$$`) or inline (`$…$`) math.
-        var display: Bool
+        public var display: Bool
         /// The text ink, for math.
-        var ink: Ink
+        public var ink: Ink
         /// The body size in points, for math.
-        var sizePt: Double
+        public var sizePt: Double
+
+        /// Public, since the memberwise init of a package type is internal.
+        public init(kind: FigureKind, source: String, dark: Bool, widthPx: Int, display: Bool, ink: Ink, sizePt: Double) {
+            self.kind = kind
+            self.source = source
+            self.dark = dark
+            self.widthPx = widthPx
+            self.display = display
+            self.ink = ink
+            self.sizePt = sizePt
+        }
     }
 
     /// The cache key: the source by its hash, so a repeated diagram renders once.
-    struct Key: Hashable {
-        let kind: FigureKind
-        let sourceHash: UInt64
-        let dark: Bool
-        let widthPx: Int
-        let display: Bool
-        let ink: Ink
-        let sizePt: Double
+    public struct Key: Hashable {
+        public let kind: FigureKind
+        public let sourceHash: UInt64
+        public let dark: Bool
+        public let widthPx: Int
+        public let display: Bool
+        public let ink: Ink
+        public let sizePt: Double
     }
 
     /// One RGB colour, hashable for the cache key.
-    struct Ink: Hashable {
-        let red: UInt8
-        let green: UInt8
-        let blue: UInt8
+    public struct Ink: Hashable {
+        public let red: UInt8
+        public let green: UInt8
+        public let blue: UInt8
 
-        var core: FigureInk {
+        public var core: FigureInk {
             FigureInk(red: red, green: green, blue: blue)
+        }
+
+        /// Public, since the memberwise init of a package type is internal.
+        public init(red: UInt8, green: UInt8, blue: UInt8) {
+            self.red = red
+            self.green = green
+            self.blue = blue
         }
     }
 
     /// The state of one figure: loading, ready with its image and pixel size, or failed to render.
-    enum Entry: Equatable {
+    public enum Entry: Equatable {
         case loading
         case ready(image: UIImage, pixels: CGSize)
         case failed
 
-        static func == (lhs: Entry, rhs: Entry) -> Bool {
+        public static func == (lhs: Entry, rhs: Entry) -> Bool {
             switch (lhs, rhs) {
             case (.loading, .loading), (.failed, .failed): return true
             case (.ready(_, let a), .ready(_, let b)): return a == b
@@ -59,9 +80,9 @@ final class FigureCache {
     }
 
     /// The most renders kept: one image per figure, theme and width.
-    static let capacity = 64
+    public static let capacity = 64
     /// FNV-1a 64: the stable hash of a source, the same on every launch.
-    static func hash(_ source: String) -> UInt64 {
+    public static func hash(_ source: String) -> UInt64 {
         var hash: UInt64 = 14_695_981_037_393_186_711
         for byte in source.utf8 {
             hash ^= UInt64(byte)
@@ -71,7 +92,7 @@ final class FigureCache {
     }
 
     /// Renders `request` synchronously, off the main thread. The core's PNG as an image with its pixel size.
-    var render: (Request) -> Result<(image: UIImage, pixels: CGSize), Swift.Error> = { request in
+    public var render: (Request) -> Result<(image: UIImage, pixels: CGSize), Swift.Error> = { request in
         do {
             switch request.kind {
             case .mermaid:
@@ -95,7 +116,7 @@ final class FigureCache {
     private var changeHandlers: [UUID: () -> Void] = [:]
 
     /// Observes render completions on the main thread. The token removes the observation.
-    func observeChanges(_ handler: @escaping () -> Void) -> UUID {
+    public func observeChanges(_ handler: @escaping () -> Void) -> UUID {
         lock.lock()
         let id = UUID()
         changeHandlers[id] = handler
@@ -104,7 +125,7 @@ final class FigureCache {
     }
 
     /// Removes an observation added by `observeChanges`.
-    func removeObserver(_ id: UUID) {
+    public func removeObserver(_ id: UUID) {
         lock.lock()
         changeHandlers.removeValue(forKey: id)
         lock.unlock()
@@ -117,14 +138,14 @@ final class FigureCache {
     private let queue = DispatchQueue(label: "inkuno.figures", qos: .userInitiated)
 
     /// The key `request` caches under.
-    static func key(for request: Request) -> Key {
+    public static func key(for request: Request) -> Key {
         Key(kind: request.kind, sourceHash: hash(request.source), dark: request.dark,
             widthPx: request.widthPx, display: request.display, ink: request.ink, sizePt: request.sizePt)
     }
 
     /// The entry for `request`, kicking off its render when it is missing. Always returns at once; a render
     /// that lands calls `onChange` on the main thread.
-    func entry(for request: Request) -> Entry {
+    public func entry(for request: Request) -> Entry {
         let key = Self.key(for: request)
         lock.lock()
         if let entry = entries[key] {
@@ -143,7 +164,7 @@ final class FigureCache {
     }
 
     /// Forgets every entry, so a theme change renders the figures in the new colours.
-    func reset() {
+    public func reset() {
         lock.lock()
         entries = [:]
         order = []

@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 private let testFolder = URL(fileURLWithPath: "/tmp/inkuno-image-tests", isDirectory: true)
 

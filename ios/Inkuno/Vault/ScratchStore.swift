@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// Scratch notes: raw thoughts kept apart from the notes. Mirrors the desktop (`platform/scratch.rs`): named by
 /// the moment they were made (`scratchName`), listed newest first, titled by their first line (`scratchTitle`), a

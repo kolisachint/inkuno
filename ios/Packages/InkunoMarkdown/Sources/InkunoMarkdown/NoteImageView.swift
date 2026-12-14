@@ -3,16 +3,16 @@ import UIKit
 /// An embedded picture of the note: the picture fitted to the text width and centred, with the alt
 /// text (or the file name) as a dimmed centred caption below. A remote picture, or one whose file
 /// does not decode, shows the caption alone. Taps go to the editor (reveal the source).
-final class NoteImageView: UIView {
+public final class NoteImageView: UIView {
     /// A tap on the view: reveal the picture's source.
-    var onTap: (() -> Void)?
+    public var onTap: (() -> Void)?
 
     private let picture = UIImageView()
     private let captionLabel = UILabel()
     /// The fitted picture's size in points, as `ImageLayout` placed it.
     private var pictureSize: CGSize = .zero
 
-    override init(frame: CGRect) {
+    public override init(frame: CGRect) {
         super.init(frame: frame)
         // The view itself is the accessible image, labelled "Image: <caption>"; the inner
         // picture and caption stay out of the tree so the row reads as one element.
@@ -30,12 +30,12 @@ final class NoteImageView: UIView {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     /// Shows `placed`: the picture centred over the caption, or the caption alone.
-    func configure(placed: PlacedImage) {
+    public func configure(placed: PlacedImage) {
         picture.image = nil
         picture.isHidden = true
         pictureSize = .zero
@@ -51,7 +51,7 @@ final class NoteImageView: UIView {
         setNeedsLayout()
     }
 
-    override func layoutSubviews() {
+    public override func layoutSubviews() {
         super.layoutSubviews()
         var top = ImageLayout.gap
         if !picture.isHidden {

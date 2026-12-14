@@ -3,7 +3,7 @@ import InkunoCore
 
 /// A Mermaid diagram or a math formula the editor draws. The v4 prototype draws them under their
 /// block (or in the line, for inline math) instead of their Markdown source.
-enum FigureKind: Hashable {
+public enum FigureKind: Hashable {
     /// A ```mermaid fenced block.
     case mermaid
     /// A `$$` display block, centred under its block.
@@ -12,7 +12,7 @@ enum FigureKind: Hashable {
     case mathInline
 
     /// The error the figure shows when its source does not render.
-    var unreadable: String {
+    public var unreadable: String {
         switch self {
         case .mermaid: return "Unreadable figure"
         case .mathDisplay: return "Unreadable formula"
@@ -22,18 +22,18 @@ enum FigureKind: Hashable {
 }
 
 /// A figure found in the text: its kind, its source, and where it sits.
-struct FigureBlock: Hashable {
-    let kind: FigureKind
+public struct FigureBlock: Hashable {
+    public let kind: FigureKind
     /// The diagram or formula source, without fences or dollars.
-    let source: String
+    public let source: String
     /// The lines covered, fences included for block figures, the one line for inline math.
-    let lines: ClosedRange<Int>
+    public let lines: ClosedRange<Int>
     /// The UTF-16 range covered: the whole block for block figures, the full `$…$` run for inline math.
-    let range: NSRange
+    public let range: NSRange
 
     /// Finds every figure of `text`, in text order: ```mermaid blocks, `$$` blocks, and inline `$…$` runs,
     /// by the core's rules (`noteFigures`). An invalid inline run is still found: the cache reports the failure.
-    static func detect(text: String) -> [FigureBlock] {
+    public static func detect(text: String) -> [FigureBlock] {
         InkunoCore.noteFigures(text: text).map { figure in
             FigureBlock(
                 kind: FigureKind(figure.kind),
@@ -45,14 +45,22 @@ struct FigureBlock: Hashable {
     }
 
     /// `detect(text:)`; `layouts` is not read (the core reads the lines itself). Kept for the editor's callers.
-    static func detect(layouts: [LineLayout], text: String) -> [FigureBlock] {
+    public static func detect(layouts: [LineLayout], text: String) -> [FigureBlock] {
         detect(text: text)
+    }
+
+    /// Public, since the memberwise init of a package type is internal.
+    public init(kind: FigureKind, source: String, lines: ClosedRange<Int>, range: NSRange) {
+        self.kind = kind
+        self.source = source
+        self.lines = lines
+        self.range = range
     }
 }
 
 extension FigureKind {
     /// The editor's kind of a core figure kind.
-    init(_ core: InkunoCore.FigureInfoKind) {
+    public init(_ core: InkunoCore.FigureInfoKind) {
         switch core {
         case .mermaid: self = .mermaid
         case .mathDisplay: self = .mathDisplay
@@ -62,28 +70,28 @@ extension FigureKind {
 }
 
 /// Where the editor draws one figure: its display size, and whether its source shows (its line is live).
-struct PlacedFigure: Equatable {
-    let figure: FigureBlock
+public struct PlacedFigure: Equatable {
+    public let figure: FigureBlock
     /// The request that renders the figure at its display size.
-    let request: FigureCache.Request
+    public let request: FigureCache.Request
     /// The image size in points. A block wider than the column scrolls sideways at this size.
-    let displaySize: CGSize
+    public let displaySize: CGSize
     /// The render this size draws: ready, loading, or failed.
-    let entry: FigureCache.Entry
+    public let entry: FigureCache.Entry
     /// The figure's source shows (`FigureLayout.isLive`): the caret is in its lines, or they are revealed. The
     /// figure then previews below its lines (block figures and inline math alike), never over the source.
-    let live: Bool
+    public let live: Bool
     /// A live inline formula's place in its line's preview strip: its origin from the column's left edge and the line's
     /// bottom, the gap included (`FigureLayout.build`). A block figure's is zero.
-    var previewOrigin: CGPoint = .zero
+    public var previewOrigin: CGPoint = .zero
     /// The strip's "Preview" caption draws beside this formula: the line's first formula carries it.
-    var previewCaption = false
+    public var previewCaption = false
     /// The inset of the formula's line past its quote's left edge (0 off a quote). The strip's caption starts there, so it
     /// sits beside the quote's text and not over its bar; `previewOrigin` already holds the inset.
-    var previewInset: CGFloat = 0
+    public var previewInset: CGFloat = 0
 
     /// The larger render the fullscreen viewer zooms into: formulas at 30 pt, diagrams twice as wide.
-    var largeRequest: FigureCache.Request {
+    public var largeRequest: FigureCache.Request {
         var large = request
         switch figure.kind {
         case .mermaid:
@@ -98,43 +106,43 @@ struct PlacedFigure: Equatable {
 
 /// The layout of a note's figures: what the styler hides and reserves, and what the views draw.
 /// Built fresh on every styling pass from the cache's synchronous lookups; a render that lands rebuilds it.
-struct FigureLayout: Equatable {
+public struct FigureLayout: Equatable {
     /// The figures to draw, in text order.
-    let placed: [PlacedFigure]
+    public let placed: [PlacedFigure]
     /// The room reserved after a figure's last line, keyed by its first line: a block's, or the preview strip under a
     /// line that holds live inline formulas.
-    let spacing: [Int: CGFloat]
+    public let spacing: [Int: CGFloat]
     /// The width an off-caret inline run reserves with a kern, keyed by the run's location. A live run reserves none:
     /// its source shows as typed.
-    let inlineWidths: [Int: CGFloat]
+    public let inlineWidths: [Int: CGFloat]
     /// The entry each placed figure draws, keyed by the figure.
-    let entries: [FigureBlock: FigureCache.Entry]
+    public let entries: [FigureBlock: FigureCache.Entry]
 
     /// The gap above a figure and below it, in points.
-    static let gap: CGFloat = 8
+    public static let gap: CGFloat = 8
     /// The height of the Preview caption over a live figure, and the least height of a row in a live inline strip.
-    static let captionHeight: CGFloat = 20
+    public static let captionHeight: CGFloat = 20
     /// The width of a live inline strip's "Preview" caption, at the column's left edge. The strip's formulas start after it.
-    static let previewCaptionWidth: CGFloat = 52
+    public static let previewCaptionWidth: CGFloat = 52
     /// The band over a drawn block figure that holds its magnifier at the right (prototype v4, Full screen):
     /// the button never covers the figure. The Preview caption of a live figure sits in the same band.
-    static let magnifierBand: CGFloat = 36
+    public static let magnifierBand: CGFloat = 36
     /// The height of an error box ("Unreadable figure" + Show source).
-    static let errorHeight: CGFloat = 64
+    public static let errorHeight: CGFloat = 64
     /// The estimated height of a block figure while its render lands.
-    static let estimatedBlockHeight: CGFloat = 140
+    public static let estimatedBlockHeight: CGFloat = 140
     /// Inline math never grows past this share of the line height.
-    static let maxInlineShare: CGFloat = 1.6
+    public static let maxInlineShare: CGFloat = 1.6
     /// The pixels a formula's PNG has per point of its natural size. `render_math` draws the SVG at three times
     /// its size, and `inkuno-figures`' `sharpen` doubles the SVG first, so the PNG is six pixels to the point
     /// (measured with the engine: 6.00 for every formula and size; the figure's own point size is what the desktop
     /// draws). Dividing by anything else makes a formula's box and its drawing too large.
-    static let mathPixelsPerPoint: CGFloat = 6
+    public static let mathPixelsPerPoint: CGFloat = 6
     /// The pixels per point of a diagram's probe: `render_mermaid` at width 0 draws it at twice its natural size.
-    static let mermaidProbePixelsPerPoint: CGFloat = 2
+    public static let mermaidProbePixelsPerPoint: CGFloat = 2
 
     /// A rendered image's size in points, from its pixel size and the pixels per point it was drawn at. Pure.
-    static func naturalPoints(pixels: CGSize, pixelsPerPoint: CGFloat) -> CGSize {
+    public static func naturalPoints(pixels: CGSize, pixelsPerPoint: CGFloat) -> CGSize {
         guard pixelsPerPoint > 0 else { return .zero }
         return CGSize(width: pixels.width / pixelsPerPoint, height: pixels.height / pixelsPerPoint)
     }
@@ -143,14 +151,14 @@ struct FigureLayout: Equatable {
     /// Markdown). The one rule for both the layout and the styler, so `PlacedFigure.live` always matches what the
     /// styler hides. The "Show Markdown on the live line" setting does not gate it: a tap on a figure shows its
     /// source for editing whatever the setting. Pure.
-    static func isLive(_ figure: FigureBlock, caretLine: Int?, revealedLines: Set<Int>) -> Bool {
+    public static func isLive(_ figure: FigureBlock, caretLine: Int?, revealedLines: Set<Int>) -> Bool {
         if let caretLine, figure.lines.contains(caretLine) { return true }
         return !revealedLines.isDisjoint(with: figure.lines)
     }
 
     /// Scales `size` down to `columnWidth` when it is wider, keeping its aspect; a size that fits is unchanged.
     /// Inline math never overflows the text column this way. Pure.
-    static func capToColumn(_ size: CGSize, columnWidth: CGFloat) -> CGSize {
+    public static func capToColumn(_ size: CGSize, columnWidth: CGFloat) -> CGSize {
         guard size.width > columnWidth, columnWidth > 0, size.width > 0 else { return size }
         let scale = columnWidth / size.width
         return CGSize(width: columnWidth, height: size.height * scale)
@@ -159,7 +167,7 @@ struct FigureLayout: Equatable {
     /// The size of an off-caret inline formula in its line: its natural height, capped at `maxInlineShare` of the
     /// line, its width by aspect, then capped to the column. A render still loading takes the source's estimated
     /// aspect at the line's height. Pure.
-    static func inlineSize(entry: FigureCache.Entry, source: String, lineHeight: CGFloat, columnWidth: CGFloat) -> CGSize {
+    public static func inlineSize(entry: FigureCache.Entry, source: String, lineHeight: CGFloat, columnWidth: CGFloat) -> CGSize {
         var height = min(lineHeight, maxInlineShare * lineHeight)
         var aspect = max(1, CGFloat(source.count) * 0.55)
         if case .ready(_, let pixels) = entry {
@@ -181,7 +189,7 @@ struct FigureLayout: Equatable {
     /// (`MarkdownStyler.tableIsLive`), and a live one draws no view, since the table shows its raw Markdown.
     /// `columnWidth` is the text width in points, `scale` the screen scale, `ink` the text colour. `quoteInset` is the
     /// quote's inset of a line (`MarkdownStyler.quoteInset`): a live strip in a quote starts past it.
-    static func build(figures: [FigureBlock], caretLine: Int?, revealedLines: Set<Int> = [],
+    public static func build(figures: [FigureBlock], caretLine: Int?, revealedLines: Set<Int> = [],
                       tables: [ClosedRange<Int>] = [], showMarkersOnCaretLine: Bool = true,
                       columnWidth: CGFloat, scale: CGFloat,
                       dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
@@ -281,21 +289,21 @@ struct FigureLayout: Equatable {
     /// A live inline strip while its line's formulas fill it: the x where the next formula starts, the top of its row and
     /// the row's height, all from the strip's top (below its gap).
     private struct PreviewStrip {
-        var x: CGFloat
-        var rowTop: CGFloat
-        var rowHeight: CGFloat
+        public var x: CGFloat
+        public var rowTop: CGFloat
+        public var rowHeight: CGFloat
     }
 
     /// The room over a block figure: the magnifier's band when it is drawn (the caption shares it), else the
     /// Preview caption on the caret, else none.
-    static func headerHeight(entry: FigureCache.Entry, live: Bool) -> CGFloat {
+    public static func headerHeight(entry: FigureCache.Entry, live: Bool) -> CGFloat {
         if case .ready = entry { return magnifierBand }
         return live ? captionHeight : 0
     }
 
     /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0) gives the
     /// natural size, in the pixels per point its kind draws at; the final render targets the display width.
-    static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
+    public static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
                           ink: FigureCache.Ink, bodySize: CGFloat,
                           lookup: (FigureCache.Request) -> FigureCache.Entry)
         -> (size: CGSize, entry: FigureCache.Entry, request: FigureCache.Request) {
@@ -326,7 +334,7 @@ struct FigureLayout: Equatable {
 
     /// The size a natural diagram or formula draws at in a column: its natural size when it fits, the column
     /// width down to a 0.75 scale, else 0.75 in a sideways scroll. Pure, so the tests read it without renders.
-    static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
+    public static func displaySize(natural: CGSize, columnWidth: CGFloat) -> CGSize {
         guard natural.width > 0, natural.height > 0, columnWidth > 0 else {
             return CGSize(width: columnWidth, height: estimatedBlockHeight)
         }
@@ -338,5 +346,13 @@ struct FigureLayout: Equatable {
         }
         let width = natural.width * 0.75
         return CGSize(width: width, height: width * natural.height / natural.width)
+    }
+
+    /// Public, since the memberwise init of a package type is internal.
+    public init(placed: [PlacedFigure], spacing: [Int: CGFloat], inlineWidths: [Int: CGFloat], entries: [FigureBlock: FigureCache.Entry]) {
+        self.placed = placed
+        self.spacing = spacing
+        self.inlineWidths = inlineWidths
+        self.entries = entries
     }
 }

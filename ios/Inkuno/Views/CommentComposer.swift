@@ -1,4 +1,5 @@
 import SwiftUI
+import InkunoMarkdown
 
 /// A comment being written on a block: the block's line (0-based) and its text (quoted as the passage).
 struct CommentDraft: Identifiable {

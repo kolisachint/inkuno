@@ -1,5 +1,6 @@
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The Home helpers (`HomeView`'s statics) and the recall dates, as the prototype shows them (`docs/design/prototypes/v2.3-ios.html`).
 final class HomeTests: XCTestCase {

@@ -1,6 +1,7 @@
 import WebKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The network block for vault pages (see `PageContentRules`): every `http`/`https` subresource is
 /// stopped, while the `file://` page and its same-folder files load, and outside links still reach

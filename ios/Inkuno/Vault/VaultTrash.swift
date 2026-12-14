@@ -1,6 +1,7 @@
 import Foundation
 import InkunoCore
 import Observation
+import InkunoMarkdown
 
 extension Notification.Name {
     /// Posted with no object after a note or folder moves to or from the vault's trash, so open folder lists reload.

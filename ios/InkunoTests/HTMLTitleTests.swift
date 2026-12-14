@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The HTML page title (v4-ios row 9): `<title>` from the head (core `html_title`), else the file name.
 @MainActor

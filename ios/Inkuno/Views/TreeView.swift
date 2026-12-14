@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import InkunoMarkdown
 
 /// One folder of the vault, pushed from Home or from another folder: folders, then notes,
 /// and at the root the Scratch section (new scratch note, then the scratch notes, newest first).

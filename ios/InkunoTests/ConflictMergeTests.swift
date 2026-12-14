@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The conflict-copy naming rule, the missing-note tolerance and the clean merge (v4-ios row 8).
 final class ConflictMergeTests: XCTestCase {

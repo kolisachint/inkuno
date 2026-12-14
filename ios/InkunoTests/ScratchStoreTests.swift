@@ -1,5 +1,6 @@
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Scratch notes: naming by the moment, newest first, blank notes dropped, trash kept under its name.
 /// Runs on a temporary folder, never on the app's Application Support.

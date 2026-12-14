@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// The layout every folder has, a vault or the scratch folder (desktop: `inkuno-logic` `trash.rs`,
 /// `revision.rs`; the paths come from the core):

@@ -6,13 +6,13 @@ import UIKit
 // attachment would not do: TextKit 2 draws an attachment only on the U+FFFC character, not on a dash.
 
 /// The glyph of a bullet or task line. Its raw value is the attribute value of `.inkunoGlyph`.
-enum MarkdownGlyph: Int {
+public enum MarkdownGlyph: Int {
     case bullet = 1
     case openTask = 2
     case checkedTask = 3
 
     /// The glyph of a list line, or nil for the other kinds.
-    init?(_ kind: LineKind) {
+    public init?(_ kind: LineKind) {
         switch kind {
         case .bullet: self = .bullet
         case .task(checked: false): self = .openTask
@@ -24,76 +24,76 @@ enum MarkdownGlyph: Int {
 
 extension NSAttributedString.Key {
     /// On the characters of a table row off the caret: a `TableRowMark`.
-    static let inkTableRow = NSAttributedString.Key("inkuno.tableRow")
+    public static let inkTableRow = NSAttributedString.Key("inkuno.tableRow")
     /// On the character of a bullet or task glyph: the `MarkdownGlyph` raw value (an `NSNumber`).
-    static let inkunoGlyph = NSAttributedString.Key("inkuno.glyph")
+    public static let inkunoGlyph = NSAttributedString.Key("inkuno.glyph")
     /// On every character of a callout line: a `CalloutMark`.
-    static let inkCallout = NSAttributedString.Key("inkuno.callout")
+    public static let inkCallout = NSAttributedString.Key("inkuno.callout")
     /// On the first character of a callout's `[!TYPE]` marker off the caret line: the label to draw there (an `NSAttributedString`).
-    static let inkCalloutLabel = NSAttributedString.Key("inkuno.calloutLabel")
+    public static let inkCalloutLabel = NSAttributedString.Key("inkuno.calloutLabel")
     /// On every character of a line that holds a comment's passage: an `NSNumber` (true). The line gets a dot in the margin.
-    static let inkComment = NSAttributedString.Key("inkuno.comment")
+    public static let inkComment = NSAttributedString.Key("inkuno.comment")
     /// On every character of a fenced code block's lines, fences included: a `CodeBlockMark`.
-    static let inkCodeBlock = NSAttributedString.Key("inkuno.codeBlock")
+    public static let inkCodeBlock = NSAttributedString.Key("inkuno.codeBlock")
     /// On every character of a plain quote line (not a callout's): an `NSNumber` (true). The line gets a bar at its left edge.
-    static let inkQuote = NSAttributedString.Key("inkuno.quote")
+    public static let inkQuote = NSAttributedString.Key("inkuno.quote")
 }
 
 /// A line of a fenced code block, fences included. `MarkdownLayoutFragment` draws the block's fill from it: the first
 /// line (the opening fence) has the top corners, the last one (the closing fence) the bottom corners. One line holds
 /// the copy button at its top right: the opening fence while it shows, else the first code line, so a hidden fence
 /// stays a thin band of fill and adds no blank line.
-final class CodeBlockMark: NSObject {
-    let isFirst: Bool
-    let isLast: Bool
-    let holdsCopyButton: Bool
+public final class CodeBlockMark: NSObject {
+    public let isFirst: Bool
+    public let isLast: Bool
+    public let holdsCopyButton: Bool
     /// The fill starts this far from the column's left edge: the quote's inset for a block in a quote, else 0.
-    let inset: CGFloat
+    public let inset: CGFloat
 
-    init(isFirst: Bool, isLast: Bool, holdsCopyButton: Bool = false, inset: CGFloat = 0) {
+    public init(isFirst: Bool, isLast: Bool, holdsCopyButton: Bool = false, inset: CGFloat = 0) {
         self.isFirst = isFirst
         self.isLast = isLast
         self.holdsCopyButton = holdsCopyButton
         self.inset = inset
     }
 
-    override func isEqual(_ object: Any?) -> Bool {
+    public override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? CodeBlockMark else { return false }
         return other.isFirst == isFirst && other.isLast == isLast && other.holdsCopyButton == holdsCopyButton
             && other.inset == inset
     }
 
-    override var hash: Int {
+    public override var hash: Int {
         (isFirst ? 1 : 0) | (isLast ? 2 : 0) | (holdsCopyButton ? 4 : 0) | Int(inset * 8)
     }
 }
 
 /// A line of a callout: a `> [!TYPE]` quote and the quote lines after it. `MarkdownStyler` sets it; `MarkdownLayoutFragment`
 /// draws the tinted background and the bar in the kind's colour.
-final class CalloutMark: NSObject {
+public final class CalloutMark: NSObject {
     /// The callout's TYPE, lowercased: `note`, `tip`, `important`, `warning` or `caution`.
-    let kind: String
+    public let kind: String
     /// The space between the bar and the text: the prototype's callout padding, in points.
-    static let padding: CGFloat = 14
+    public static let padding: CGFloat = 14
 
     /// A callout line of the given kind.
-    init(kind: String) {
+    public init(kind: String) {
         self.kind = kind
     }
 
     /// Two marks are equal when they have the same kind, so an unchanged line keeps its attribute.
-    override func isEqual(_ object: Any?) -> Bool {
+    public override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? CalloutMark else { return false }
         return other.kind == kind
     }
 
     /// The hash of the kind, consistent with `isEqual`.
-    override var hash: Int {
+    public override var hash: Int {
         kind.hashValue
     }
 
     /// The colour of a kind, from the prototype's alert colours. An unknown kind is a note.
-    static func color(for kind: String) -> Color {
+    public static func color(for kind: String) -> Color {
         switch kind {
         case "tip": return InkColor.alertTip
         case "important": return InkColor.alertImportant
@@ -107,17 +107,17 @@ final class CalloutMark: NSObject {
 /// Where a row sits in its table, and how wide the table is. `MarkdownStyler` sets it on every row that is drawn
 /// (the delimiter row collapses and has none); `MarkdownLayoutFragment` draws the header fill, the rules and the
 /// border from it. The table's first row is its header, its last row is `isLast`.
-final class TableRowMark: NSObject {
-    let isHeader: Bool
-    let isLast: Bool
+public final class TableRowMark: NSObject {
+    public let isHeader: Bool
+    public let isLast: Bool
     /// The table's width in points: the rules and the border span it, and the cells scroll within it.
-    let width: CGFloat
+    public let width: CGFloat
     /// How far the table's text is scrolled to the left, in points: 0 when it fits, and kept within the table's width.
-    let offset: CGFloat
+    public let offset: CGFloat
     /// The table starts this far from the column's left edge: the quote's inset for a table in a quote, else 0.
-    let inset: CGFloat
+    public let inset: CGFloat
 
-    init(isHeader: Bool, isLast: Bool, width: CGFloat, offset: CGFloat, inset: CGFloat = 0) {
+    public init(isHeader: Bool, isLast: Bool, width: CGFloat, offset: CGFloat, inset: CGFloat = 0) {
         self.isHeader = isHeader
         self.isLast = isLast
         self.width = width
@@ -125,13 +125,13 @@ final class TableRowMark: NSObject {
         self.inset = inset
     }
 
-    override func isEqual(_ object: Any?) -> Bool {
+    public override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? TableRowMark else { return false }
         return other.isHeader == isHeader && other.isLast == isLast && other.width == width && other.offset == offset
             && other.inset == inset
     }
 
-    override var hash: Int {
+    public override var hash: Int {
         var hasher = Hasher()
         hasher.combine(isHeader)
         hasher.combine(isLast)
@@ -143,8 +143,8 @@ final class TableRowMark: NSObject {
 }
 
 /// Hands every paragraph to `MarkdownLayoutFragment`, which draws the glyphs.
-final class MarkdownLayoutDelegate: NSObject, NSTextLayoutManagerDelegate {
-    func textLayoutManager(_ textLayoutManager: NSTextLayoutManager,
+public final class MarkdownLayoutDelegate: NSObject, NSTextLayoutManagerDelegate {
+    public func textLayoutManager(_ textLayoutManager: NSTextLayoutManager,
                            textLayoutFragmentFor location: NSTextLocation,
                            in textElement: NSTextElement) -> NSTextLayoutFragment {
         MarkdownLayoutFragment(textElement: textElement, range: textElement.elementRange)
@@ -153,39 +153,39 @@ final class MarkdownLayoutDelegate: NSObject, NSTextLayoutManagerDelegate {
 
 /// A paragraph's layout fragment that draws the bullet disc or the task box over the glyph character.
 /// The glyph's slot is the kern after the character (`MarkdownStyler`), so the text starts after it.
-final class MarkdownLayoutFragment: NSTextLayoutFragment {
+public final class MarkdownLayoutFragment: NSTextLayoutFragment {
     /// The diameter of a comment's dot, as in the prototype.
-    static let commentDotSize: CGFloat = 7
+    public static let commentDotSize: CGFloat = 7
     /// The editor's right text container inset, where a comment's dot is drawn: the dot never overlaps a full-width line.
     /// `MarkdownEditorController` sets the inset to this width.
-    static let commentDotMargin: CGFloat = 14
+    public static let commentDotMargin: CGFloat = 14
     /// The space between a code block's edge and its text, on the left and the right.
-    static let codePadding: CGFloat = 12
+    public static let codePadding: CGFloat = 12
     /// The height of a hidden fence: the band of fill above the first code line and below the last one. It holds
     /// the block's rounded corners in full.
-    static let fencePadding: CGFloat = 10
+    public static let fencePadding: CGFloat = 10
     /// The corner radius of a code block's fill.
-    static let codeCornerRadius: CGFloat = 8
+    public static let codeCornerRadius: CGFloat = 8
     /// The width of a quote's bar at the left edge, and the space between the bar and the quote's text.
-    static let quoteBarWidth: CGFloat = 3
-    static let quotePadding: CGFloat = 16
+    public static let quoteBarWidth: CGFloat = 3
+    public static let quotePadding: CGFloat = 16
     /// The side of a code block's copy button, its inset from the block's fill, and the side of its
     /// tap area: the icon is small, but the tap lands anywhere in the 44 pt square around its centre.
-    static let copyButtonSize: CGFloat = 26
-    static let copyButtonInset: CGFloat = 6
-    static let copyButtonHitSize: CGFloat = 44
+    public static let copyButtonSize: CGFloat = 26
+    public static let copyButtonInset: CGFloat = 6
+    public static let copyButtonHitSize: CGFloat = 44
 
     /// The copy button of a code block: a square inside the block's fill, inset from its right edge and centred on
     /// the first line of the line that holds it (`CodeBlockMark.holdsCopyButton`). `top` is that line's top,
     /// `lineHeight` the height of its first line and `containerRight` the right edge of the text container, in the
     /// same space. The copy button draws on every code block, a single line one included.
-    static func copyButtonFrame(top: CGFloat, lineHeight: CGFloat, containerRight: CGFloat) -> CGRect {
+    public static func copyButtonFrame(top: CGFloat, lineHeight: CGFloat, containerRight: CGFloat) -> CGRect {
         CGRect(x: containerRight - copyButtonInset - copyButtonSize, y: top + (lineHeight - copyButtonSize) / 2,
                width: copyButtonSize, height: copyButtonSize)
     }
 
     /// The tap area of a code block's copy button, centred on the drawn square.
-    static func copyButtonHitFrame(for button: CGRect) -> CGRect {
+    public static func copyButtonHitFrame(for button: CGRect) -> CGRect {
         let grow = (copyButtonHitSize - copyButtonSize) / 2
         return button.insetBy(dx: -grow, dy: -grow)
     }
@@ -198,7 +198,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
     /// A table row's rule and border reach the table's width, and a scrolled table's text is drawn over the container's
     /// width, which may be wider than the table's box: the surface covers both. A callout's box spans the container, and
     /// a comment's dot sits in the right inset: the surface covers those too.
-    override var renderingSurfaceBounds: CGRect {
+    public override var renderingSurfaceBounds: CGRect {
         var bounds = super.renderingSurfaceBounds
         guard let text = (textElement as? NSTextParagraph)?.attributedString, text.length > 0 else { return bounds }
         if let mark = text.attribute(.inkTableRow, at: 0, effectiveRange: nil) as? TableRowMark {
@@ -218,7 +218,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
         return bounds
     }
 
-    override func draw(at renderingOrigin: CGPoint, in context: CGContext) {
+    public override func draw(at renderingOrigin: CGPoint, in context: CGContext) {
         guard let paragraph = textElement as? NSTextParagraph,
               let line = textLineFragments.first
         else {

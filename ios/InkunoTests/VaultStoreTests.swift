@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import InkunoCore
 @testable import Inkuno
+import InkunoMarkdown
 
 @MainActor
 final class VaultStoreTests: XCTestCase {

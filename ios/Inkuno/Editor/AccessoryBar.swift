@@ -1,4 +1,5 @@
 import UIKit
+import InkunoMarkdown
 
 /// The actions of the keyboard accessory bar.
 enum EditorAccessoryAction {

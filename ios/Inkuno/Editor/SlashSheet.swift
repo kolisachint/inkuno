@@ -1,4 +1,5 @@
 import SwiftUI
+import InkunoMarkdown
 
 /// The blocks the slash sheet inserts, and the backlink, which opens the backlink picker (`BacklinkPicker`) instead.
 enum SlashItem: CaseIterable, Identifiable {

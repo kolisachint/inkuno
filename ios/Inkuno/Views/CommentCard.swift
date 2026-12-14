@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// One comment in the Comments panel: the passage it is on, who wrote it and when, the text, its replies,
 /// a reply field, Resolve and Go to line. Resolve and the reply are the core's, through `onResolve` and
