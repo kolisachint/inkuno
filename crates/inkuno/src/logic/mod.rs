@@ -21,6 +21,7 @@ pub use inkuno_logic::review;
 pub use inkuno_logic::revision;
 pub use inkuno_logic::scratch;
 pub use inkuno_logic::session;
+pub use inkuno_logic::sync;
 pub use inkuno_logic::task_view;
 pub use inkuno_logic::tasks;
 pub use inkuno_logic::trash;
