@@ -12,9 +12,8 @@ let package = Package(
     name: "InkunoMarkdown",
     platforms: [.iOS(.v17)],
     products: [
-        // Static, so the Rust symbols resolve when the app links its library: Xcode would otherwise
-        // build a product that two targets use (the app and its tests) as a framework of its own,
-        // which can't link without the Rust code.
+        // Static, so the Rust symbols resolve when the app links its library. Link the products into
+        // the app alone: a test bundle hosted in the app reaches them there.
         .library(name: "InkunoCore", type: .static, targets: ["InkunoCore"]),
         .library(name: "InkunoMarkdown", type: .static, targets: ["InkunoMarkdown"]),
     ],
