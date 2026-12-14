@@ -112,6 +112,54 @@ final class SyncMergeTests: XCTestCase {
         XCTAssertEqual(try read(second), "mac 2\n")
     }
 
+    // MARK: settling conflict copies
+
+    func testADropboxCopyMapsBackToItsNote() {
+        let copy = root.appendingPathComponent("HooMate (sachin koli's conflicted copy).md")
+        XCTAssertEqual(VaultEntry.conflictTarget(ofConflictCopy: copy), root.appendingPathComponent("HooMate.md"))
+    }
+
+    func testACopyWithNothingNewGoesToTheTrash() throws {
+        let note = try write("Plan.md", "Prototype: x\nhoomate\n")
+        let copy = try write("Plan (iPhone's conflicted copy).md", "Prototyhoomate\n")
+        let settled = try store.settleConflictCopy(at: copy)
+        XCTAssertEqual(settled?.outcome, .same)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(try read(note), "Prototype: x\nhoomate\n")
+    }
+
+    func testSeparateEditsMergeIntoTheNote() throws {
+        let note = try write("Plan.md", "top\nmine\nmiddle\nend\n")
+        let copy = try write("Plan (Mac's conflicted copy).md", "top\nmiddle\ntheirs\nend\n")
+        XCTAssertEqual(try store.settleConflictCopy(at: copy)?.outcome, .merged)
+        XCTAssertEqual(try read(note), "top\nmine\nmiddle\ntheirs\nend\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    func testTheSameLinesChangedTwiceWaitAsChangesToReview() throws {
+        let note = try write("Plan.md", "a\nmine\nz\n")
+        let copy = try write("Plan (conflict 2026-12-14).md", "a\ntheirs\nz\n")
+        XCTAssertEqual(try store.settleConflictCopy(at: copy)?.outcome, .review(1))
+        XCTAssertEqual(try read(note), "a\nmine\nz\n", "the note keeps its text until a change is accepted")
+        XCTAssertEqual(store.pendingCount(for: note), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    func testAClashOnSaveEndsAsChangesToReview() throws {
+        let note = try write("Plan.md", "one\ntwo\n")
+        try Data("one\nmac\n".utf8).write(to: note)
+        guard case .keptBoth(let copy) = try store.saveNote("one\niphone\n", to: note, base: "one\ntwo\n")
+        else { return XCTFail("expected keptBoth") }
+        XCTAssertEqual(try store.settleConflictCopy(at: copy)?.outcome, .review(1))
+        XCTAssertEqual(VaultStore.settledNotice([.init(note: note, outcome: .review(1))]),
+                       "“Plan” changed on two devices: 1 change to review")
+    }
+
+    func testAPlainNoteIsNoCopy() throws {
+        let plain = try write("Week (plan).md", "a\n")
+        XCTAssertNil(try store.settleConflictCopy(at: plain))
+    }
+
     // MARK: caret after a merge
 
     func testCaretBeforeTheChangeStays() {

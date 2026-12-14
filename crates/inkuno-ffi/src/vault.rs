@@ -151,13 +151,6 @@ pub fn conflict_copy_name(name: String, date: String) -> String {
     names::conflict_name(&name, &date)
 }
 
-/// The note a conflict copy belongs to: `Name (conflict DATE).md` and `Name (conflict DATE) 2.md` are
-/// `Name.md`. `None` when the name is no conflict copy.
-#[uniffi::export]
-pub fn conflict_target(file_name: String) -> Option<String> {
-    names::conflict_target(&file_name)
-}
-
 /// The scratch notes among the file names of the scratch folder, newest first: its `.md` files that are
 /// not hidden (see `scratch_newest_first`).
 #[uniffi::export]
@@ -176,6 +169,7 @@ fn taken_set(taken: &[String]) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::conflict_target;
 
     fn item(name: &str, is_dir: bool) -> RawDirItem {
         RawDirItem {

@@ -424,7 +424,7 @@ extension VaultStore {
     /// when the latest has this text). Never overwrites: a racing save that takes the number makes this
     /// one prepare again, after it.
     @discardableResult
-    private func saveRevision(of note: URL, text: String, kind: RevisionKind, memo: String?) throws -> UInt32? {
+    func saveRevision(of note: URL, text: String, kind: RevisionKind, memo: String?) throws -> UInt32? {
         guard let dir = revisionDir(for: note) else { throw VaultError.noVault }
         // As the desktop's `SAVE_TRIES`: a number taken this many times in a row is an error.
         for _ in 0..<64 {
@@ -462,7 +462,7 @@ extension VaultStore {
         pendingEntries(for: note).count
     }
 
-    private func writePendingEntries(_ entries: [PendingEntry], for note: URL) throws {
+    func writePendingEntries(_ entries: [PendingEntry], for note: URL) throws {
         guard let file = pendingFile(for: note) else { throw VaultError.noVault }
         if entries.isEmpty {
             if FileManager.default.fileExists(atPath: file.path) {

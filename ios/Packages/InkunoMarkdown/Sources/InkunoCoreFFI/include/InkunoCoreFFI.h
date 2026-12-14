@@ -348,6 +348,26 @@ RustBuffer uniffi_inkuno_ffi_fn_func_note_pictures(RustBuffer text, RustBuffer n
 RustBuffer uniffi_inkuno_ffi_fn_func_picture_vault_path(RustBuffer src, RustBuffer note_path, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DUE_CHIP_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DUE_CHIP_LABEL
+RustBuffer uniffi_inkuno_ffi_fn_func_due_chip_label(RustBuffer due, RustBuffer today, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DUE_CHIP_OVERDUE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DUE_CHIP_OVERDUE
+int8_t uniffi_inkuno_ffi_fn_func_due_chip_overdue(RustBuffer due, RustBuffer today, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_NOTE_EXCERPT
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_NOTE_EXCERPT
+RustBuffer uniffi_inkuno_ffi_fn_func_note_excerpt(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_SAVED_FILTERS_ADDING
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_SAVED_FILTERS_ADDING
+RustBuffer uniffi_inkuno_ffi_fn_func_saved_filters_adding(RustBuffer saved, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_ACCEPT_ALL_CHANGES
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_ACCEPT_ALL_CHANGES
 RustBuffer uniffi_inkuno_ffi_fn_func_accept_all_changes(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1073,6 +1093,21 @@ RustBuffer uniffi_inkuno_ffi_fn_func_fuzzy_score(RustBuffer query, RustBuffer na
 RustBuffer uniffi_inkuno_ffi_fn_func_snippet_line(RustBuffer body, RustBuffer lower, RustBuffer word, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_TARGET
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_TARGET
+RustBuffer uniffi_inkuno_ffi_fn_func_conflict_target(RustBuffer file_name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_RECONCILE_SAVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_RECONCILE_SAVE
+RustBuffer uniffi_inkuno_ffi_fn_func_reconcile_save(RustBuffer base, RustBuffer ours, RustBuffer disk, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_SETTLE_CONFLICT_COPY
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_SETTLE_CONFLICT_COPY
+RustBuffer uniffi_inkuno_ffi_fn_func_settle_conflict_copy(RustBuffer note, RustBuffer copy, int8_t lists, RustBuffer author, uint64_t unix_millis, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_TABLE_GRID
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_TABLE_GRID
 RustBuffer uniffi_inkuno_ffi_fn_func_table_grid(RustBuffer rows, RustCallStatus *_Nonnull out_status
@@ -1168,11 +1203,6 @@ RustBuffer uniffi_inkuno_ffi_fn_func_classify_and_sort_entries(RustBuffer items,
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_COPY_NAME
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_COPY_NAME
 RustBuffer uniffi_inkuno_ffi_fn_func_conflict_copy_name(RustBuffer name, RustBuffer date, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_TARGET
-#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_CONFLICT_TARGET
-RustBuffer uniffi_inkuno_ffi_fn_func_conflict_target(RustBuffer file_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_ENTRY_TITLE
@@ -1583,6 +1613,30 @@ uint16_t uniffi_inkuno_ffi_checksum_func_note_pictures(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_PICTURE_VAULT_PATH
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_PICTURE_VAULT_PATH
 uint16_t uniffi_inkuno_ffi_checksum_func_picture_vault_path(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DUE_CHIP_LABEL
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DUE_CHIP_LABEL
+uint16_t uniffi_inkuno_ffi_checksum_func_due_chip_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DUE_CHIP_OVERDUE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DUE_CHIP_OVERDUE
+uint16_t uniffi_inkuno_ffi_checksum_func_due_chip_overdue(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_NOTE_EXCERPT
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_NOTE_EXCERPT
+uint16_t uniffi_inkuno_ffi_checksum_func_note_excerpt(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_SAVED_FILTERS_ADDING
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_SAVED_FILTERS_ADDING
+uint16_t uniffi_inkuno_ffi_checksum_func_saved_filters_adding(void
     
 );
 #endif
@@ -2438,6 +2492,24 @@ uint16_t uniffi_inkuno_ffi_checksum_func_snippet_line(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_TARGET
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_TARGET
+uint16_t uniffi_inkuno_ffi_checksum_func_conflict_target(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_RECONCILE_SAVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_RECONCILE_SAVE
+uint16_t uniffi_inkuno_ffi_checksum_func_reconcile_save(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_SETTLE_CONFLICT_COPY
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_SETTLE_CONFLICT_COPY
+uint16_t uniffi_inkuno_ffi_checksum_func_settle_conflict_copy(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_TABLE_GRID
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_TABLE_GRID
 uint16_t uniffi_inkuno_ffi_checksum_func_table_grid(void
@@ -2549,12 +2621,6 @@ uint16_t uniffi_inkuno_ffi_checksum_func_classify_and_sort_entries(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_COPY_NAME
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_COPY_NAME
 uint16_t uniffi_inkuno_ffi_checksum_func_conflict_copy_name(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_TARGET
-#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_CONFLICT_TARGET
-uint16_t uniffi_inkuno_ffi_checksum_func_conflict_target(void
     
 );
 #endif

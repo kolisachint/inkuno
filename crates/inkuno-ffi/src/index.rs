@@ -88,13 +88,19 @@ impl VaultIndex {
     /// An index of `notes`. A later path wins over an earlier one of the same path.
     #[uniffi::constructor]
     pub fn new(notes: Vec<NoteInput>) -> Arc<Self> {
-        let index = Self {
-            notes: Mutex::new(Vec::new()),
-        };
-        for note in notes {
-            index.update(note);
+        // Built once and sorted once: inserting one by one moved the whole list each time (4 s for
+        // 10,000 notes, against 0.1 s for 2,000).
+        let mut seen = std::collections::HashSet::new();
+        let mut kept: Vec<Note> = Vec::with_capacity(notes.len());
+        for note in notes.into_iter().rev() {
+            if seen.insert(note.path.clone()) {
+                kept.push(note_of(note));
+            }
         }
-        Arc::new(index)
+        kept.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
+        Arc::new(Self {
+            notes: Mutex::new(kept),
+        })
     }
 
     /// Adds the note, or replaces the one of its path.
@@ -304,6 +310,25 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_800_000_000;
+
+    #[test]
+    fn a_later_note_of_the_same_path_wins_and_the_order_is_newest_first() {
+        let input = |path: &str, body: &str, mtime_unix| NoteInput {
+            path: path.into(),
+            body: body.into(),
+            mtime_unix,
+        };
+        let index = VaultIndex::new(vec![
+            input("a.md", "old", NOW - 10),
+            input("b.md", "b", NOW - 5),
+            input("a.md", "new", NOW),
+            input("c.md", "c", NOW - 5),
+        ]);
+        assert_eq!(index.count(), 3);
+        let order: Vec<PathBuf> = index.lock().iter().map(|n| n.path.clone()).collect();
+        assert_eq!(order, ["a.md", "b.md", "c.md"].map(PathBuf::from));
+        assert_eq!(&*index.lock()[0].body, "new");
+    }
     const DAY: i64 = 86_400;
 
     fn input(path: &str, body: &str, mtime_unix: i64) -> NoteInput {

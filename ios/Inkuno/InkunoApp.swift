@@ -104,6 +104,13 @@ struct RootView: View {
                 case .active where old != .active:
                     NotificationCenter.default.post(name: .inkunoAppBecameActive, object: nil)
                     NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+                    // Conflict copies a sync left while the app was away are settled (merged, or waiting as
+                    // changes to review), as the Mac does.
+                    Task {
+                        if let line = VaultStore.settledNotice(await vault.settleConflictCopies()) {
+                            notice = InkNotice(line, duration: 4)
+                        }
+                    }
                 case .background:
                     let task = UIApplication.shared.beginBackgroundTask(withName: "inkuno.save")
                     NotificationCenter.default.post(name: .inkunoAppWentBackground, object: nil)
