@@ -1,4 +1,5 @@
 import SwiftUI
+import InkunoMarkdown
 
 /// The fullscreen viewer of one figure: Done on the left, Copy image and Share on the right, pinch to
 /// zoom. Formulas render larger than in the note, as the prototype.

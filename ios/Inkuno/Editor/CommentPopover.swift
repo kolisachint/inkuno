@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The comment a tap on its passage opens: the passage quoted, who and when, the text, its replies, a Reply
 /// field and Resolve. Reply and Resolve are the core's, through `onReply` and `onResolve` (`CommentFormat`).

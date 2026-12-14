@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// One row of the notes folder: a subfolder, a note, an HTML page, an image, or a file that iCloud
 /// has not downloaded yet.

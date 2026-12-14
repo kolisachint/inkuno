@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The author name in Settings › Editor: cleaned by the core's `author_or_unknown` (its cases are
 /// tested in `crates/inkuno-logic/src/revision.rs`), and used for revisions and comment bylines.

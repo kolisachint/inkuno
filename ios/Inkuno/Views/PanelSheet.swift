@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The bottom sheet for the right panel: Outline, Comments, Versions, Backlinks.
 /// Self-contained: reads and writes through VaultStore; the editor presents it and passes `onSelectLine`

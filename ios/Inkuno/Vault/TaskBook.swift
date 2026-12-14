@@ -1,5 +1,6 @@
 import Foundation
 import InkunoCore
+import InkunoMarkdown
 
 /// A note of the vault as the task lists and Home read it: its vault-relative path, its modification date and its text.
 struct NoteSnapshot: Sendable {

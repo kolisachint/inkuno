@@ -2,6 +2,7 @@ import InkunoCore
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import InkunoMarkdown
 
 /// The formatting the palette's Formatting group applies to the open note.
 enum EditorFormat: Equatable {

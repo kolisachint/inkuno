@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The font chain (`InkFontResolver`) with an injected availability check, and the editor's Dynamic Type scaling.
 final class FontTests: XCTestCase {

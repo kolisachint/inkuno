@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The stack root, titled Today: the daily note with its task progress, today's and overdue tasks from all notes,
 /// folders, recent notes, and a bottom dock with Search and New note in thumb reach. No tab bar. The file tree and

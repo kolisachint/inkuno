@@ -1,4 +1,5 @@
 import Foundation
+import InkunoMarkdown
 
 /// The HTML pages of the vault opened in the app, newest first, kept per vault so Home's Recent list can show
 /// them beside the notes. A page is kept by its vault-relative path with the time it was last opened; a page

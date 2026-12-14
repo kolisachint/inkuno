@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// A note saved on the iPhone after the Mac changed it through Dropbox or iCloud: the Mac's change is merged,
 /// never overwritten; the same lines changed on both sides keep both versions.

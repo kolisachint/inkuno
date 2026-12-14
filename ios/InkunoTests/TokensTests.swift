@@ -3,6 +3,7 @@ import UIKit
 import XCTest
 @testable import Inkuno
 import InkunoCore
+import InkunoMarkdown
 
 final class TokensTests: XCTestCase {
     private let light = UITraitCollection(userInterfaceStyle: .light)

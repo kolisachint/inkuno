@@ -15,6 +15,7 @@ gpui = { version = "=0.3.0" }
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11", "font-kit"] }
 # The pure logic (Markdown, notes, vault lists): no gpui, no disk, no window.
 inkuno-logic = { version = "0.0.1", path = "../inkuno-logic" }
+inkuno-markdown = { version = "0.0.1", path = "../inkuno-markdown" }
 # The outside world (vault, processes, OS) and the look (theme, fonts, figures): re-exported by
 # `platform` and `ui`, so every `crate::platform::…` and `crate::ui::…` path keeps working.
 inkuno-platform = { version = "0.0.1", path = "../inkuno-platform" }
@@ -44,5 +45,6 @@ default = ["viewer"]
 viewer = ["dep:inkuno-view"]
 
 [dev-dependencies]
+inkuno-markdown = { version = "0.0.1", path = "../inkuno-markdown", features = ["test-support"] }
 inkuno-platform = { version = "0.0.1", path = "../inkuno-platform", features = ["test-support"] }
 gpui = { version = "=0.3.0", features = ["test-support"] }

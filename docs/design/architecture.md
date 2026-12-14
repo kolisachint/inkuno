@@ -1,7 +1,7 @@
 # Architecture
 
 Inkuno is a Cargo workspace built on [GPUI](https://www.gpui.rs/) (`gpui` 0.3.0, pinned): the app is the
-crate `crates/inkuno`, the pure logic is `crates/inkuno-logic`, the outside world is `crates/inkuno-platform`, the look is `crates/inkuno-ui`, the read-only HTML viewer (`inkuno view`, tao + wry, no gpui, built when the `viewer` feature is on) is `crates/inkuno-view`, the UniFFI wrapper over the logic for the iPhone app is `crates/inkuno-ffi`, the native iPhone app (SwiftUI, xcodegen, not a Cargo crate) is `ios/`, and the root manifest only lists them. This page is the
+crate `crates/inkuno`, the pure logic is `crates/inkuno-logic`, the outside world is `crates/inkuno-platform`, the look is `crates/inkuno-ui`, the Markdown editor and its read-only view (`Reader`: Read, Live, Source; used by hoomate too) are `crates/inkuno-markdown`, the read-only HTML viewer (`inkuno view`, tao + wry, no gpui, built when the `viewer` feature is on) is `crates/inkuno-view`, the UniFFI wrapper over the logic for the iPhone app is `crates/inkuno-ffi`, the native iPhone app (SwiftUI, xcodegen, not a Cargo crate) is `ios/`, and the root manifest only lists them. This page is the
 map: where things live, which way the dependencies go, and the rules the code keeps.
 
 Inkuno's home is github.com/kolisachint/inkuno.
@@ -17,7 +17,8 @@ crates/inkuno/src/
                crates/inkuno-logic and are re-exported here, so every `crate::logic::…` path keeps working
   platform/    re-exports the crate `crates/inkuno-platform`: the outside world, disk, processes, network, OS (no gpui)
   ui/          re-exports the crate `crates/inkuno-ui`: the look shared by every view: theme, fonts and icons, widgets, figures
-  views/       gpui entities: editor, side panel, palette, viewer, one-line field (its text: `crates/inkuno-ui/src/line.rs`)
+  views/       gpui entities: side panel, palette and the rest; the editor, the figure viewer and the one-line
+               field (its text: `crates/inkuno-ui/src/line.rs`) moved to crates/inkuno-markdown and are re-exported here
   shell/       the window: owns the panes and the views, routes events, runs the commands
     tests/     the whole app driven by simulated keystrokes
   cli/         the command line, no window: the vault's commands (`inkuno list`, `read`, `new`,
@@ -34,8 +35,9 @@ shell ──► views ──► ui ──► logic
   │         │              ▲
   └─────────┴──► platform ─┘        lang, actions: usable everywhere
 cli ────────────► ui, logic, platform (and the shortcut table of shell/keymap)
+markdown ──► ui, logic, platform (`crates/inkuno-markdown`: the editor and `Reader`; re-exports gpui; never the shell)
 ffi ──► logic only (UniFFI wrapper `crates/inkuno-ffi`; no ui, no platform, no gpui)
-ios/ (SwiftUI) ──► ffi ──► logic (through the generated `InkunoCore` bindings; no direct Rust use)
+ios/ (SwiftUI) ──► ios/Packages/InkunoMarkdown ──► ffi ──► logic (through the generated `InkunoCore` bindings, which the package carries; no direct Rust use)
 ```
 
 ![The layers of Inkuno and which ones each uses](../user/src/img/architecture-layers.svg)
@@ -86,27 +88,27 @@ A view talks to the shell only through its events (`EditorEvent`, `PaletteEvent`
 | To change… | Go to |
 |---|---|
 | how Markdown is read (headings, links, tags, styles) | `crates/inkuno-logic/src/markdown/` (`mod.rs`; `tables.rs`, `lists.rs`, `front.rs`, `dates.rs`, `search.rs`) |
-| Markdown tables (cells, paste, rows and columns, sort, format) | `crates/inkuno-logic/src/markdown/tables.rs`, drawn by `views/editor/table.rs` and `grid.rs` |
+| Markdown tables (cells, paste, rows and columns, sort, format) | `crates/inkuno-logic/src/markdown/tables.rs`, drawn by `inkuno-markdown/src/editor/table.rs` and `grid.rs` |
 | the vault on disk (scan, save, rename, trash, config files) | `crates/inkuno-platform/src/vault.rs` |
 | the vault commands (`inkuno list`, `read`, `new`, `edit`…) | `crates/inkuno/src/cli/commands.rs` (each command, its options and its help), `ops.rs` (the work), `store.rs` (the vault rules: nothing outside it, but `comment --file`, which reaches the one file it names), `outcome.rs` (results and disk errors in words); tests `crates/inkuno/tests/cli.rs` and `cli/check.rs`; `docs/design/cli.md` |
 | the Assistant: the panel and its state | `shell/assistant.rs`; the design in `docs/design/app-ui.md` §16 and §18 (Improve) |
-| pending changes: the washes, the read-only rule, accept, reject, comment | `views/editor/changes.rs` (the actions), `views/editor/edit.rs` (`touches_pending`), `shell/changes.rs` (the comment prompt and the hint); pure marks in `inkuno-logic/src/pending.rs`; the design in `docs/design/app-ui.md` §17 |
+| pending changes: the washes, the read-only rule, accept, reject, comment | `inkuno-markdown/src/editor/changes.rs` (the actions), `inkuno-markdown/src/editor/edit.rs` (`touches_pending`), `shell/changes.rs` (the comment prompt and the hint); pure marks in `inkuno-logic/src/pending.rs`; the design in `docs/design/app-ui.md` §17 |
 | the Assistant's child process (start, lines in and out, stop) | `crates/inkuno-platform/src/assistant.rs` (no window code) |
 | the words of the Assistant: the prompts sent, the findings read back, the placing of each comment | `crates/inkuno-logic/src/assistant.rs` (pure); one comment is placed by `markdown::comment_on` (`crates/inkuno-logic/src/markdown/mod.rs`), the same as `inkuno comment` |
 | the picture of a note, a file or a Mermaid source (`inkuno render`) | `crates/inkuno/src/cli/draw.rs`; `docs/design/cli.md` |
 | the user guide from the command line (`inkuno guide`) | `crates/inkuno/src/cli/guide.rs` (the pages of `docs/user/src/`, built in) |
 | the saved versions and the shortcuts from the command line (`inkuno rev`, `inkuno keys`) | `crates/inkuno/src/cli/rev.rs`, `keys.rs`; `docs/design/revisions.md` |
 | a note's revisions (format, diffs, the folders that follow the note) | `crates/inkuno-logic/src/revision.rs` (format, paths, diffs), `crates/inkuno-platform/src/revisions.rs` (disk); `docs/design/revisions.md` |
-| the Versions panel and the compare (a read-only tab against a version) | `shell/versions.rs`, `shell/sidebar.rs` (rows), `views/editor/` (`readonly`); `docs/design/app-ui.md` §19 |
+| the Versions panel and the compare (a read-only tab against a version) | `shell/versions.rs`, `shell/sidebar.rs` (rows), `inkuno-markdown/src/editor/` (`readonly`); `docs/design/app-ui.md` §19 |
 | the window's door for `inkuno show` | `crates/inkuno-platform/src/link.rs` (127.0.0.1 and a secret in `<config>/inkuno/agent`), `Shell::listen` in `shell/library.rs` |
 | a note written elsewhere while typed in | `crates/inkuno-logic/src/merge.rs` (three-way, by lines), `Shell::take_outside` in `shell/notes.rs` |
 | background save of a note | `platform::vault::save_quiet` (`crates/inkuno-platform/src/vault.rs`), `Shell::flush_debounced` and the `Saving` slot in `shell/autosave.rs` |
 | colours, themes, page width | `crates/inkuno-ui/src/theme.rs` |
 | icons and fonts | `crates/inkuno-ui/src/assets.rs` |
 | a reusable piece of UI (button, row, menu item, switch…) | `crates/inkuno-ui/src/components/` (one file per piece, named after its v2 class) |
-| the text editor | `views/editor/`: `edit.rs` (changes, undo, the pending guard), `changes.rs` (accept, reject, comment on a pending change), `cursor.rs`, `style.rs`, `table.rs` and `grid.rs` (Markdown tables), `blocks.rs`, `find.rs`, `completion.rs`, `links.rs`, `notes.rs` (which cells of a table carry a comment), `format_bar.rs`, `mouse.rs`, `clipboard.rs`, `input.rs` (IME) |
-| what a keystroke costs | `views/editor/layout.rs` (`reuse` redoes only the damaged lines) then `paint.rs`; the test `layout_reuse_matches_full_layout` checks every reuse against a full layout |
-| a picture opened as a tab (fit, caption, zoom, error box) | `views/image_tab.rs` (`FileKind::Image` in `shell/pane.rs`; opened by `load_note_from_disk` in `shell/notes.rs`); SVG files use `views/viewer.rs`; test `shell/tests/image_tab.rs` |
+| the text editor | `inkuno-markdown/src/editor/`: `edit.rs` (changes, undo, the pending guard), `changes.rs` (accept, reject, comment on a pending change), `cursor.rs`, `style.rs`, `table.rs` and `grid.rs` (Markdown tables), `blocks.rs`, `find.rs`, `completion.rs`, `links.rs`, `notes.rs` (which cells of a table carry a comment), `format_bar.rs`, `mouse.rs`, `clipboard.rs`, `input.rs` (IME) |
+| what a keystroke costs | `inkuno-markdown/src/editor/layout.rs` (`reuse` redoes only the damaged lines) then `paint.rs`; the test `layout_reuse_matches_full_layout` checks every reuse against a full layout |
+| a picture opened as a tab (fit, caption, zoom, error box) | `views/image_tab.rs` (`FileKind::Image` in `shell/pane.rs`; opened by `load_note_from_disk` in `shell/notes.rs`); SVG files use `inkuno-markdown/src/viewer.rs`; test `shell/tests/image_tab.rs` |
 | the tree, recent notes, vault search, outline | `views/nav.rs` (state), `shell/sidebar.rs` (drawing) |
 | the command palette | `views/palette.rs`, `shell/palette_open.rs` |
 | a shortcut | `shell/keymap.rs` (`defaults`, `help_sections`), `crates/inkuno-ui/src/keys.rs` (how keys are read and shown) |
@@ -132,7 +134,7 @@ A view talks to the shell only through its events (`EditorEvent`, `PaletteEvent`
   folded and lowered once, when the vault is read, not on each keystroke.
 - **Navigation** (`views/nav.rs`, `shell/sidebar.rs`): the tree is rebuilt from the paths of the
   indexed notes, and only the visible rows are drawn.
-- **Figures and SVG** (`crates/inkuno-ui/src/svg.rs`, `crates/inkuno-ui/src/figure.rs`, `views/viewer.rs`): SVG files, Mermaid blocks
+- **Figures and SVG** (`crates/inkuno-ui/src/svg.rs`, `crates/inkuno-ui/src/figure.rs`, `inkuno-markdown/src/viewer.rs`): SVG files, Mermaid blocks
   and LaTeX formulas are rasterized off the UI thread at a bounded size (at most 8,192 pixels a
   side and 16 million pixels). The viewer draws tiles of 512 pixels and keeps the last 64; a
   picture (`Source::Raster`) is not tiled, the graphics card draws it whole.

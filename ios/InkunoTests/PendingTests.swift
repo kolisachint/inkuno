@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Sidecar lists (version 2) and accept/reject, through the core (`sidecar.rs`, `pending.rs`).
 final class PendingTests: XCTestCase {

@@ -7,7 +7,7 @@
 > system) and 12 (`app-ui.md:411-479`, visual spec v1, esp. §12.2 center canvas).
 > Parser ground truth: `crates/inkuno-logic/src/markdown/` (`mod.rs`, `tables.rs`, `lists.rs`,
 > `front.rs`, `dates.rs`, `search.rs`); rendering ground truth:
-> `crates/inkuno/src/views/editor/` (esp. `layout.rs`, `render.rs`, `paint.rs`, `style.rs`,
+> `crates/inkuno-markdown/src/editor/` (esp. `layout.rs`, `render.rs`, `paint.rs`, `style.rs`,
 > `embed.rs`, `formulas.rs`, `grid.rs`, `table.rs`); user-facing spec:
 > `docs/user/src/writing.md`.
 
@@ -44,7 +44,7 @@ What exists today (verified by reading code):
   per-language lexer `code` (`mod.rs:683`) coloring comments / strings /
   numbers / keywords; language name taken from the info string, with
   `"" | "text" | "txt" | "plain" | "mermaid"` treated as uncolored
-  (`crates/inkuno/src/views/editor/layout.rs:1568`); copy affordance is documented behavior
+  (`crates/inkuno-markdown/src/editor/layout.rs:1568`); copy affordance is documented behavior
   (`docs/user/src/writing.md:30`).
 - **Inline styles**: `inline` (`mod.rs:278`) over `emphasis` (`mod.rs:295`)
   for `**` bold, `*`/`_` italic, `` ` `` code, `~~` strike, `==` highlight,
@@ -88,7 +88,7 @@ What exists today:
   `ALIGNED = 100` (`tables.rs:472-494`, `format_table` at `tables.rs:475` —
   beyond that width columns are no longer padded but display is unchanged).
   Editor display: a table line becomes a grid whose cells wrap
-  (`crates/inkuno/src/views/editor/layout.rs:283`); grid lines themselves never wrap
+  (`crates/inkuno-markdown/src/editor/layout.rs:283`); grid lines themselves never wrap
   (`layout.rs:1600`); non-table lines wrap at the measure
   (`layout.rs:1752-1754`). Cell styling reuses the inline pipeline per cell
   (`highlights` / `tags` cell paths in `mod.rs`).
@@ -119,7 +119,7 @@ What exists today:
 - **Math**: `$$` fence-line counting in `count_fences_and_dollars`
   (`crates/inkuno-logic/src/markdown/mod.rs:80`); formulas drawn as figures *under* their
   line, first formula of a line only (`docs/user/src/writing.md:32`); display
-  figures built via `figure::latex` (`crates/inkuno/src/views/editor/layout.rs:1374`,
+  figures built via `figure::latex` (`crates/inkuno-markdown/src/editor/layout.rs:1374`,
   `:1796`). Inline `$x^2$` is styled/kept inline, not drawn; PDF draws only
   `$$` formulas (`docs/user/src/writing.md`, "Save as PDF" limits).
 - **Mermaid**: only ` ```mermaid ` blocks whose source is one of
@@ -138,9 +138,9 @@ What exists today:
   definitions `footnote_def` (`mod.rs:238`), document collection `footnotes` (`mod.rs:278`)
   with `count_footnotes` pre-scan (`mod.rs:346`) and per-line defined/undefined styling
   `footnote_flags` (`mod.rs:370`). Defined references render as links with hidden brackets
-  off the edited line (`crates/inkuno/src/views/editor/layout.rs:687`, `:1629`); undefined ones stay literal.
+  off the edited line (`crates/inkuno-markdown/src/editor/layout.rs:687`, `:1629`); undefined ones stay literal.
   `Ctrl+click` jumps reference → definition and cycles definition → references
-  (`crates/inkuno/src/views/editor/mouse.rs:696`, hand cursor `crates/inkuno/src/views/editor/blocks.rs:184`).
+  (`crates/inkuno-markdown/src/editor/mouse.rs:696`, hand cursor `crates/inkuno-markdown/src/editor/blocks.rs:184`).
   Export: sharing passes them through literally (`crates/inkuno-logic/src/sharing.rs:286`); printing keeps
   the label in place with no link entry (`crates/inkuno-ui/src/print.rs:279`); PDF prints them in place
   with no collected section (`docs/user/src/writing.md`, "Save as PDF" limits).
@@ -291,7 +291,7 @@ must state which side of the split a new knob lives on.
 ### 9.3 Implementation follow-up (for the editor crew — DO NOT implement here)
 
 - [ ] Implement §9.1 containment (table / code internal scroll/clip,
-  alignment preserved) in `crates/inkuno/src/views/editor/` (`layout.rs`, `grid.rs`,
+  alignment preserved) in `crates/inkuno-markdown/src/editor/` (`layout.rs`, `grid.rs`,
   `table.rs`) citing this doc.
 - [ ] Confirm §9.2 split: no hard-coded width / type-scale / padding /
   alignment left in engine paths; application passes them in per consumer
@@ -327,8 +327,8 @@ Scope: bullet, ordered and task list items in the editor. The reference behaviou
 ### 10.2 Inkuno today (verified 2026-11-21 unless marked TBD)
 
 - List kinds are `Kind::Bullet`, `Kind::Ordered` and `Kind::Task(bool)` (`crates/inkuno-logic/src/markdown/mod.rs:27` region, the `Kind` enum).
-- Restyle cycles bullet → ordered → task (`crates/inkuno/src/views/editor/style.rs:75-76`).
-- Off the live line, a list item's marker is drawn in the margin of its depth, not hidden: a bullet shape, a number, or a checkbox (`lead` in `crates/inkuno/src/views/editor/layout.rs`, painted in `paint.rs`). Wrapped lines hang under the item text. The live line shows its source. Continuation paragraphs (indented lines under an item) hang at the item text too. Depth comes from `list_depth` in `crates/inkuno-logic/src/markdown/lists.rs`.
+- Restyle cycles bullet → ordered → task (`crates/inkuno-markdown/src/editor/style.rs:75-76`).
+- Off the live line, a list item's marker is drawn in the margin of its depth, not hidden: a bullet shape, a number, or a checkbox (`lead` in `crates/inkuno-markdown/src/editor/layout.rs`, painted in `paint.rs`). Wrapped lines hang under the item text. The live line shows its source. Continuation paragraphs (indented lines under an item) hang at the item text too. Depth comes from `list_depth` in `crates/inkuno-logic/src/markdown/lists.rs`.
 - Line height is 1.7 times the body size for body text (`layout.rs`, the `lh` computation). A blank line between blocks is drawn 9 px tall (v2's block gap) unless the caret or the selection is on it, or another blank line precedes it; then it takes its full line. A block after a collapsed blank line adds no gap of its own, and a title takes its room less those 9 px.
 
 ### 10.3 Inkuno target — APPROVED by owner 2026-11-21
@@ -471,5 +471,5 @@ Follow-ups decided 2026-11-21 (orchestrator):
   #16), so they need the same treatment. App crate: `links()` callers and `layout.rs` bracket hiding.
 - Indented code and pipe-less tables need a **block-level classifier API** (previous-line state and a
   one-line lookahead) that both the editor and the conformance test call; the editor already keeps
-  this state in `views/editor/listing.rs` (`starts_indented_code`). Move that logic into
+  this state in `inkuno-markdown/src/editor/listing.rs` (`starts_indented_code`). Move that logic into
   `inkuno-logic` rather than duplicating it.

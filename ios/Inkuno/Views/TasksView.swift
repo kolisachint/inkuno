@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The Tasks screen: a filter field that takes the filter words, saved filters as chips, and the open tasks of the
 /// vault grouped by the lists of the query. Pushed from Home (the checklist button and "All tasks").

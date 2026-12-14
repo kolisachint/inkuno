@@ -29,11 +29,11 @@ is the reference for the CSS). The body is 16 px; the UI chrome keeps its size.
 
 Sizes scale with the text size preference (`t.size / 16`, `Prefs::SIZE`). The table's values are
 `theme::type_scale` (`crates/inkuno-ui/src/theme.rs`); the editor reads them in
-`crates/inkuno/src/views/editor/layout.rs`.
+`crates/inkuno-markdown/src/editor/layout.rs`.
 
 **Current line.** The line the caret is on has a 2 px accent bar in the left margin, 14 px from the
 text and inset 4 px top and bottom (the prototype's `.b.live::before`). It is drawn in
-`crates/inkuno/src/views/editor/paint.rs` while the editor has focus.
+`crates/inkuno-markdown/src/editor/paint.rs` while the editor has focus.
 
 **Sidebar rows** are 30 px high and the tab is 28 px, both as the prototype's CSS (`.row`, `.tab`). Weights are the static Inter cuts;
 gpui 0.2.2 has no letter-spacing, so headings get no tracking.
@@ -87,7 +87,7 @@ exposes them through `math_font_names` and `set_math_font` in `inkuno-ffi`.
 - All fourteen files are listed in `FONT_FILES` (`crates/inkuno-ui/src/assets.rs`) and
   registered by `init_fonts`.
 - Exposed as `sans()` / `mono()` in `crates/inkuno-ui/src/assets.rs`. Titles draw
-  with `sans()` in semibold (`crates/inkuno/src/views/editor/layout.rs`); code spans use `mono()`.
+  with `sans()` in semibold (`crates/inkuno-markdown/src/editor/layout.rs`); code spans use `mono()`.
 - The chains (`TEXT_CHAIN`, `CODE_CHAIN`, `crates/inkuno-ui/src/assets.rs`) are bundled-first:
   text is Inter, then the system UI font; code is JetBrains Mono. `apply_fonts` picks each face:
   the family chosen in prefs (`font` / `mono`, `crates/inkuno-logic/src/prefs.rs`) if installed,
@@ -154,11 +154,11 @@ Landed per the user's final call (option (a) in `app-ui.md` §14): Normal is now
    `Page::ALL` line 20, `key()` line 24, `label()` line 37, `of()` line 34).
 2. `crates/inkuno-ui/src/theme.rs:530-537` — test `page_width_follows_the_text_size`:
    `px(720.)` → `px(800.)`, `px(1440.)` → `px(1600.)`.
-3. `crates/inkuno/src/views/editor/mod.rs:181` — `MAX_WIDTH: px(720.)` → `px(800.)`
+3. `crates/inkuno-markdown/src/editor/mod.rs:181` — `MAX_WIDTH: px(720.)` → `px(800.)`
    (initial `width`/`room`, lines 489-490, follow automatically).
-4. `crates/inkuno/src/views/editor/table.rs:120-128` — `table_room` / `table_lead` need no
+4. `crates/inkuno-markdown/src/editor/table.rs:120-128` — `table_room` / `table_lead` need no
    logic change (room derives from pane, lead centers on the measure), but
-   `crates/inkuno/src/views/editor/mod.rs:795-805` (`tables_get_room_by_setting`) hard-codes
+   `crates/inkuno-markdown/src/editor/mod.rs:795-805` (`tables_get_room_by_setting`) hard-codes
    the 720 arithmetic (`table_lead(..., px(952.), text)` 116 → 76): update.
 5. `crates/inkuno/src/shell/tests/window.rs:423`
    (`window_buttons_leave_the_header_and_the_title_clear`) — the button-row

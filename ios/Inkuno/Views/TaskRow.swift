@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 extension FoundTask {
     /// A key that tells the tasks of a list apart: the note's path and the task's line.

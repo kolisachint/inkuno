@@ -151,6 +151,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Fast tests (skips the end-to-end session)
         run: cargo test --locked -- --skip end_to_end
+      - name: The iPhone package's Swift bindings match the core
+        run: scripts/ios-bindings.sh check
   test:
     needs: fast
     if: github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -265,6 +267,7 @@ jobs:
               - "crates/inkuno-ui/assets/fonts/**"
               - "ios/**"
               - "scripts/build-ios-core.sh"
+              - "scripts/ios-bindings.sh"
               - "scripts/package-ios-ipa.sh"
               - "Cargo.lock"
               - "rust-toolchain.toml"

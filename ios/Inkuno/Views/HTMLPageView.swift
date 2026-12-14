@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import InkunoCore
+import InkunoMarkdown
 
 /// A read-only HTML page of the vault (v4-ios row 9): the tree names it by its `<title>` (first
 /// 16 KB), else by its file name, with a page icon and an HTML tag. The page loads from its own

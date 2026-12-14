@@ -2,9 +2,7 @@ import InkunoCore
 import UIKit
 import XCTest
 @testable import Inkuno
-
-// InkunoCore exports its own LineLayout for the bindings; the tests below mean the editor's.
-typealias LineLayout = Inkuno.LineLayout
+import InkunoMarkdown
 
 // The detection rules (fences, `$$` blocks, pandoc's inline rule, code spans) are tested in Rust
 // (`inkuno-logic` markdown/figures.rs, `inkuno-ffi` blocks.rs). These check the adapter's mapping.

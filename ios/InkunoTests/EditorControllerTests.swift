@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Drives the live editor's text view the way the keyboard does, and reads back the text and the styling.
 @MainActor

@@ -1,4 +1,5 @@
 import Foundation
+import InkunoMarkdown
 
 /// Watches the open note's file for changes another process makes: the Dropbox or iCloud file provider replacing it
 /// with the version saved on the Mac. `onChange` runs on the main queue; the note view then reads the file again

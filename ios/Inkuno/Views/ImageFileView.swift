@@ -2,6 +2,7 @@ import InkunoCore
 import SwiftUI
 import UIKit
 import WebKit
+import InkunoMarkdown
 
 /// A read-only image of the vault: fitted (never upscaled past its natural size), centered, with a
 /// dimmed caption of the file name and pixel size. Pinch zooms, double-tap toggles, and `•••`

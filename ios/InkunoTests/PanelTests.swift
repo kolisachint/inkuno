@@ -2,6 +2,7 @@ import Foundation
 import InkunoCore
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Revision headers: render/parse roundtrip and header-only reads, mirroring
 /// `crates/inkuno-logic/src/revision.rs` tests; comments mirroring `markdown/mod.rs`.

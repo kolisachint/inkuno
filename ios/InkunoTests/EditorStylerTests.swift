@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 final class EditorStylerTests: XCTestCase {
     private let light = UITraitCollection(userInterfaceStyle: .light)

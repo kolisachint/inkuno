@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The square app mark shown on onboarding (68pt).
 struct InkMark: View {

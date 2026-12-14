@@ -34,7 +34,8 @@ at "Open items" below.
 | Scratch | As on the desktop: scratch notes live outside the vault, in the app's Application Support/Scratch. |
 | CI | the `apple` job in `ci.yml` (build + test) and `release-ios.yml` (packaging). |
 | Rust crate | `crates/inkuno-ffi` (lib name `inkuno_ffi`), UniFFI wrapper over the editor slice of `inkuno-logic`. Swift module of the generated bindings: `InkunoCore`. |
-| Build script | `scripts/build-ios-core.sh [debug\|release] [--device-only\|--sim-only]` builds both iOS targets (one slice with the flag: CI uses `--sim-only`, the signed release `--device-only`), generates Swift bindings into `ios/Generated/` and the framework `ios/Frameworks/InkunoCore.xcframework` (both gitignored). |
+| Build script | `scripts/build-ios-core.sh [debug\|release] [--device-only\|--sim-only]` builds both iOS targets (one slice with the flag: CI uses `--sim-only`, the signed release `--device-only`), installs the Swift bindings into the `InkunoMarkdown` package through `scripts/ios-bindings.sh`, and builds the framework `ios/Frameworks/InkunoCore.xcframework` (gitignored, no headers: the package holds them). |
+| Markdown package | `ios/Packages/InkunoMarkdown` (SwiftPM): products `InkunoCore` (the generated bindings, checked in; the `fast` CI job fails when they drift from the core) and `InkunoMarkdown` (the styler, figures, pictures, theme tokens and `MarkdownReaderController`, a read-only view with Read, Live and Source). It holds no Rust: each app links its own static library that contains `inkuno-ffi`, so other apps (hoomate) draw notes the same way. The app keeps the editing controller. |
 | Xcode targets | App target + scheme `Inkuno` (sources in `ios/Inkuno/`), unit test target `InkunoTests` (tests in `ios/InkunoTests/`). |
 
 ## v1 scope

@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// Note search and `>` commands, as a full sheet. An empty query shows the six most recent notes
 /// (by mtime). A query is searched in the vault index (core `search`: names, then text, then `#tags`);

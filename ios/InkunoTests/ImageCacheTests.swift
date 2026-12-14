@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 // The picture cache decodes a thumbnail no larger than the column in pixels, and reports the file's natural size,
 // which the layout fits to the column. These read the decode directly, without a view.

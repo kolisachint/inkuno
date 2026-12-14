@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import InkunoMarkdown
 
 /// The live editor's text view: TextKit 2. It asks its controller about Enter and Tab from the keyboard,
 /// so a list continues as one undo step.

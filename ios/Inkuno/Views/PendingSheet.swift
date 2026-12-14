@@ -1,5 +1,6 @@
 import InkunoCore
 import SwiftUI
+import InkunoMarkdown
 
 /// The bottom pill while a note has pending changes: "N changes · Review".
 struct PendingPill: View {

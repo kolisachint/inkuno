@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// The editor's Markdown layer on the Rust core: the adapter's mapping of the core's records and bits.
 final class CoreProviderTests: XCTestCase {

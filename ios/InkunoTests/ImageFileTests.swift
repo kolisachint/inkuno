@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import XCTest
 @testable import Inkuno
+import InkunoMarkdown
 
 /// Image files: listing, quick-open inputs, fit math and renderer choice.
 @MainActor

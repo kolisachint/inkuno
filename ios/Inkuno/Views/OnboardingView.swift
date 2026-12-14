@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import InkunoMarkdown
 
 struct OnboardingView: View {
     @Environment(VaultStore.self) private var vault
