@@ -130,6 +130,8 @@ targets:
         product: InkunoMarkdown
       - package: InkunoMarkdown
         product: InkunoCore
+      - framework: Frameworks/InkunoCore.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.inkuno.InkunoTests
