@@ -317,8 +317,9 @@ Built on v3-ios. The switch "Show built app (v1)" shows what ships today. v4 pro
 `merged-desktop-v4.2-ios-v2.3.html` shows `v4.2-desktop.html` and `v2.3-ios.html` side by side in the
 hoomate v2 prototype format, as the target look for Inkuno on both platforms.
 
-- Both prototypes run unchanged inside the page; their full sources sit at the end of the file in
-  `src-desktop` and `src-iphone`, where `<\/script` and `<\!--` stand for `</script` and `<!--`.
+- Both prototypes run in the page itself, with no inner frames: their CSS is scoped to `#inkDk` and
+  `#inkIp`, and each script runs in its own function with `document` and `window` scoped to its frame.
+  Keys go to the frame you last clicked.
 - Pink bar: Auto, Both, Desktop or iPhone; one theme switch for both frames; What to try; Design log
   (both prototypes' logs in one panel); Reset.
 - The two frames keep their own state: a change made on one does not show on the other.
