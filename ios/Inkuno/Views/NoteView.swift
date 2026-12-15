@@ -105,6 +105,8 @@ struct NoteView: View {
     @State private var unreachableLink: URL?
     /// The folder picker for `unreachableLink` is up.
     @State private var showLinkedFolderImporter = false
+    /// The name sheet or move sheet the more menu opened on this note (`fileActions`).
+    @State private var fileAction: FileAction?
 
     init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }, openPage: @escaping (URL) -> Void = { _ in }) {
         self.url = url
@@ -188,6 +190,18 @@ struct NoteView: View {
                     Button(action: copyMarkdown) {
                         Label("Copy Markdown", systemImage: "doc.on.doc")
                     }
+                    if !isScratch {
+                        Button {
+                            startFileAction { .rename($0) }
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        Button {
+                            startFileAction { .move($0) }
+                        } label: {
+                            Label("Move…", systemImage: "folder")
+                        }
+                    }
                     Divider()
                     Button(role: .destructive, action: moveToTrash) {
                         Label("Move to Trash", systemImage: "trash")
@@ -220,7 +234,11 @@ struct NoteView: View {
             if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
             presenter?.watch(file)
         }
-        .onChange(of: file) { _, renamed in presenter?.watch(renamed) }
+        .onChange(of: file) { _, renamed in
+            presenter?.watch(renamed)
+            // Relative picture paths resolve against the folder the note is in now.
+            editor.noteDirectory = renamed.deletingLastPathComponent()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteChanged)) { note in
             guard (note.object as? URL) == file else { return }
             reloadFromDisk()
@@ -281,6 +299,7 @@ struct NoteView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .fileActions($fileAction, notice: $notice, onDone: followFileAction)
         .quickLookPreview($previewURL)
         .alert(
             "Open “\(unreachableLink?.lastPathComponent ?? "")”?",
@@ -493,6 +512,30 @@ struct NoteView: View {
         guard !isScratch, let origin = linkOrigin, origin != file else { return }
         vault.applyRelink(vault.relinkPlan(from: origin, current: file, to: file))
         linkOrigin = file
+    }
+
+    /// Opens the name sheet or the move sheet on this note, once its text is saved and the links to it follow the name
+    /// its title gave it (`relinkFollowingTitle`), so the rename rewrites the links that name its file now.
+    private func startFileAction(_ make: (URL) -> FileAction) {
+        flush()
+        relinkFollowingTitle()
+        fileAction = make(file)
+    }
+
+    /// The note was renamed or moved from the more menu, or moved back by the notice's Undo: the editor goes on with
+    /// its new file, keeping its text, caret and undo. The name chosen by hand stays until the `#` title changes.
+    private func followFileAction(_ result: FileActionResult) {
+        switch result {
+        case .renamed(let from, let to), .moved(let from, let to):
+            guard from == file, !trashed else { return }
+            file = to
+            linkOrigin = to
+            followsTitle = false
+            loadedH1 = h1Of(content: text)
+            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: from, userInfo: ["to": to])
+        case .createdFolder:
+            break
+        }
     }
 
     /// Copies the whole file's text, as it is on screen, to the pasteboard.

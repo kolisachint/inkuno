@@ -247,6 +247,55 @@ extension VaultStore {
         return target
     }
 
+    /// Renames a note or folder from the name sheet. A note keeps `.md` (added when the name has none), and the links
+    /// to it across the vault follow its new name (`relinkPlan`, `applyRelink`). Refuses a name with `/`, `\` or `:`
+    /// or nothing left once cleaned (`badName`), a taken one (`nameTaken`), and a note whose link sits in a pending
+    /// change of a linking note (`linkPending`), as the desktop does. Returns `url` itself when the name is unchanged.
+    /// Posts `inkunoVaultChanged`.
+    @discardableResult
+    func renameRelinking(at url: URL, to name: String) throws -> URL {
+        guard vaultURL != nil else { throw VaultError.noVault }
+        guard !Self.hasBadNameCharacter(name) else { throw VaultError.badName(name) }
+        let isFolder = Self.isFolder(url)
+        let isNote = !isFolder && url.pathExtension.lowercased() == "md"
+        let typed = (isNote && !name.lowercased().hasSuffix(".md")) ? name + ".md" : name
+        guard let file = renameTargetName(input: typed, isDir: isFolder) else { throw VaultError.badName(name) }
+        guard file != url.lastPathComponent else { return url }
+        let target = url.deletingLastPathComponent().appendingPathComponent(file, isDirectory: isFolder)
+        if isNote, relinkPlan(from: url, current: url, to: target).refused { throw VaultError.linkPending }
+        let renamed = try renameItem(at: url, to: typed)
+        if isNote { applyRelink(relinkPlan(from: url, current: renamed, to: renamed)) }
+        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+        return renamed
+    }
+
+    /// Whether `name` holds a character no file or folder name may have here: `/`, `\` or `:`.
+    static func hasBadNameCharacter(_ name: String) -> Bool {
+        name.contains { "/\\:".contains($0) }
+    }
+
+    /// The name of a new folder in `folder`: `New folder`, then `New folder 2`, `New folder 3`… (core `freeFileName`).
+    func newFolderName(in folder: URL) -> String {
+        freeFileName(name: "New folder", isDir: true, taken: Self.names(in: folder))
+    }
+
+    /// Creates the folder `name` in `folder`, cleaned as a rename cleans it (`renameTargetName`). Refuses a name with
+    /// `/`, `\` or `:` or nothing left once cleaned (`badName`), and a taken one, case ignored (`nameTaken`): nothing
+    /// is overwritten. Posts `inkunoVaultChanged`.
+    @discardableResult
+    func createFolder(named name: String, in folder: URL) throws -> URL {
+        guard vaultURL != nil else { throw VaultError.noVault }
+        guard !Self.hasBadNameCharacter(name), let clean = renameTargetName(input: name, isDir: true)
+        else { throw VaultError.badName(name) }
+        let target = folder.appendingPathComponent(clean, isDirectory: true)
+        guard freeFileName(name: clean, isDir: true, taken: Self.names(in: folder)) == clean,
+              !FileManager.default.fileExists(atPath: target.path)
+        else { throw VaultError.nameTaken(target) }
+        try coordinateWrite(target) { try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: false) }
+        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+        return target
+    }
+
     /// The links a note's rename rewrites across the vault (core `relinkPlan`, the desktop's `link_scan`): the
     /// `[[links]]` to its old name, and the relative addresses of its file. The note was called `old` (its file at
     /// `oldURL`), is now on disk at `current` and goes to `newURL`, all three in one folder (a title renames in

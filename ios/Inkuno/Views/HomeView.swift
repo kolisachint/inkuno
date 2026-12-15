@@ -20,6 +20,8 @@ struct HomeView: View {
     @State private var recall: [RecalledNote] = []
     @State private var notice: InkNotice?
     @State private var error: String?
+    /// The name sheet or move sheet a Recent row's long-press menu opened (`fileActions`).
+    @State private var fileAction: FileAction?
 
     /// The daily note as Home shows it: its file, its tasks and the first line of its text.
     private struct DailyNote: Sendable {
@@ -110,6 +112,7 @@ struct HomeView: View {
             dock
         }
         .inkNotice($notice)
+        .fileActions($fileAction, notice: $notice)
         .task { await reload() }
         // A note left blank is dropped on leave, and a toggle or edit changes the lists, so they recount when the
         // stack pops back to Home. A push does not recount: it runs while the transition plays.
@@ -379,58 +382,20 @@ struct HomeView: View {
 
     /// The notes changed last and the pages opened last, as the prototype's `.nlist`: a card with a hairline border and
     /// a hairline between rows; each row has its name (16 pt SemiBold) and age, then its folder in the accent and the
-    /// start of its text (or "HTML page") on one soft line. A page has a globe before its name.
+    /// start of its text (or "HTML page") on one soft line. A page has a globe before its name. Long-press a note for
+    /// its menu (`FileItemMenu`), as in the tree.
     private var recentSection: some View {
         let shape = RoundedRectangle(cornerRadius: InkRadius.list, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             sectionHead("Recent")
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(recentNotes.enumerated()), id: \.element.id) { index, note in
-                    Button {
-                        path.append(note.isPage ? .page(note.url) : .note(note.url))
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                if note.isPage {
-                                    Image(systemName: "globe")
-                                        .font(InkType.scaled(13))
-                                        .foregroundStyle(InkColor.faint)
-                                        .accessibilityHidden(true)
-                                }
-                                Text(note.name)
-                                    .font(InkType.scaled(16, weight: .semibold))
-                                    .foregroundStyle(InkColor.ink)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text(InkFormat.age(note.modified))
-                                    .font(InkType.caption)
-                                    .foregroundStyle(InkColor.faint)
-                            }
-                            HStack(spacing: 0) {
-                                Text(note.folder)
-                                    .font(InkType.scaled(14, weight: .medium))
-                                    .foregroundStyle(InkColor.accent)
-                                    .lineLimit(1)
-                                    .layoutPriority(1)
-                                if !note.excerpt.isEmpty {
-                                    Text(" · \(note.excerpt)")
-                                        .font(InkType.scaled(14))
-                                        .foregroundStyle(InkColor.soft)
-                                        .lineLimit(1)
-                                }
+                    recentMenu(for: note, row: recentRow(note))
+                        .overlay(alignment: .top) {
+                            if index > 0 {
+                                InkHairline()
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .overlay(alignment: .top) {
-                        if index > 0 {
-                            InkHairline()
-                        }
-                    }
                 }
             }
             .background(InkColor.sheet, in: shape)
@@ -439,6 +404,63 @@ struct HomeView: View {
             .padding(.horizontal, InkMetrics.listMarginH)
         }
         .padding(.bottom, InkMetrics.listGap)
+    }
+
+    /// One Recent row: a note opens in the editor, a page in the page view.
+    private func recentRow(_ note: RecentNote) -> some View {
+        Button {
+            path.append(note.isPage ? .page(note.url) : .note(note.url))
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if note.isPage {
+                        Image(systemName: "globe")
+                            .font(InkType.scaled(13))
+                            .foregroundStyle(InkColor.faint)
+                            .accessibilityHidden(true)
+                    }
+                    Text(note.name)
+                        .font(InkType.scaled(16, weight: .semibold))
+                        .foregroundStyle(InkColor.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(InkFormat.age(note.modified))
+                        .font(InkType.caption)
+                        .foregroundStyle(InkColor.faint)
+                }
+                HStack(spacing: 0) {
+                    Text(note.folder)
+                        .font(InkType.scaled(14, weight: .medium))
+                        .foregroundStyle(InkColor.accent)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if !note.excerpt.isEmpty {
+                        Text(" · \(note.excerpt)")
+                            .font(InkType.scaled(14))
+                            .foregroundStyle(InkColor.soft)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// A Recent row with the note's long-press menu: Rename, Move…, Duplicate, Copy link, Move to Trash. An HTML page
+    /// has none.
+    @ViewBuilder
+    private func recentMenu(for note: RecentNote, row: some View) -> some View {
+        if note.isPage {
+            row
+        } else {
+            row.contextMenu {
+                FileItemMenu(isFolder: false) { perform($0, on: note.url) }
+            }
+        }
     }
 
     private var recallSection: some View {
@@ -537,6 +559,24 @@ struct HomeView: View {
             guard let root = vault.vaultURL else { throw VaultError.noVault }
             let url = try vault.createNote(at: vault.newNoteURL(in: root))
             path.append(.note(url))
+        }
+    }
+
+    /// Runs what a Recent row's long-press menu asked for on the note at `url`. The lists reload on the vault's change.
+    private func perform(_ item: FileMenuItem, on url: URL) {
+        switch item {
+        case .rename:
+            fileAction = .rename(url)
+        case .move:
+            fileAction = .move(url)
+        case .duplicate:
+            perform { try FileOps.duplicate(url, vault: vault) }
+        case .copyLink:
+            FileOps.copyLink(url, vault: vault, notice: $notice)
+        case .trash:
+            perform { try FileOps.trash(url, vault: vault, notice: $notice) }
+        case .newNote, .newFolder:
+            break
         }
     }
 

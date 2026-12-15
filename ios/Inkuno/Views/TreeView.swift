@@ -4,9 +4,10 @@ import InkunoMarkdown
 
 /// One folder of the vault, pushed from Home or from another folder: folders, then notes,
 /// and at the root the Scratch section (new scratch note, then the scratch notes, newest first).
-/// An empty folder shows "This folder is empty."
-/// Long-press a row for its context menu: Rename, Move, Duplicate (notes), Copy link (notes),
-/// Move to Trash. Renaming refuses a taken name, so nothing is overwritten.
+/// An empty folder shows "This folder is empty. Tap ··· to add a note or a folder."
+/// The ··· menu adds a note or a folder here, and renames, moves or trashes the folder on screen (not the root).
+/// Long-press a row for its context menu (`FileItemMenu`): New note here and New folder here (folders), Rename, Move,
+/// Duplicate (notes), Copy link (notes), Move to Trash. Renaming refuses a taken name, so nothing is overwritten.
 struct TreeView: View {
     @Environment(VaultStore.self) private var vault
     let folder: URL
@@ -22,9 +23,8 @@ struct TreeView: View {
     @State private var error: String?
     /// The display title of each HTML page on screen (`<title>`, else the file name).
     @State private var pageTitles: [URL: String] = [:]
-    @State private var renaming: VaultEntry?
-    @State private var renameText = ""
-    @State private var moving: VaultEntry?
+    /// The name sheet or move sheet on screen (`fileActions`).
+    @State private var fileAction: FileAction?
     @State private var scratches: [ScratchItem] = []
 
     private var isRoot: Bool {
@@ -47,7 +47,9 @@ struct TreeView: View {
                         NavigationLink(value: Route.tree(entry.url)) {
                             folderRow(entry)
                         }
-                        .contextMenu { rowMenu(for: entry) }
+                        .contextMenu {
+                            FileItemMenu(isFolder: true) { perform($0, on: entry.url) }
+                        }
                     }
                 } header: {
                     InkSectionTitle("Folders")
@@ -78,7 +80,9 @@ struct TreeView: View {
                             NavigationLink(value: Route.note(entry.url)) {
                                 NoteRow(entry: entry)
                             }
-                            .contextMenu { rowMenu(for: entry) }
+                            .contextMenu {
+                                FileItemMenu(isFolder: false) { perform($0, on: entry.url) }
+                            }
                         }
                     }
                 } header: {
@@ -112,9 +116,10 @@ struct TreeView: View {
             }
             if !isRoot, entries.isEmpty, error == nil {
                 Section {
-                    Text("This folder is empty.")
+                    Text("This folder is empty. Tap ··· to add a note or a folder.")
                         .font(InkType.body)
                         .foregroundStyle(InkColor.soft)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -146,122 +151,119 @@ struct TreeView: View {
                 }
                 .accessibilityLabel("New note")
             }
-        }
-        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $renameText)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") { rename() }
-        } message: {
-            Text("A name cannot contain \"/\" or \":\". Taken names are refused.")
-        }
-        .sheet(item: $moving) { entry in
-            MoveSheet(entry: entry) { destination in
-                move(entry, to: destination)
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    folderMenu
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
             }
         }
+        .fileActions($fileAction, notice: $notice, onDone: fileActionDone)
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
             reload()
         }
     }
 
-    // MARK: Context menu
+    // MARK: Menus
 
+    /// The ··· menu of the folder on screen (the prototype's `folderItems`): New note here, New folder here, and for
+    /// a folder under the root, Rename, Move… and Move to Trash.
     @ViewBuilder
-    private func rowMenu(for entry: VaultEntry) -> some View {
+    private var folderMenu: some View {
         Button {
-            renaming = entry
-            renameText = entry.title
+            newNote()
         } label: {
-            Label("Rename", systemImage: "pencil")
+            Label("New note here", systemImage: "square.and.pencil")
         }
         Button {
-            moving = entry
+            fileAction = .newFolder(in: folder)
         } label: {
-            Label("Move…", systemImage: "folder")
+            Label("New folder here", systemImage: "folder.badge.plus")
         }
-        if entry.isNote {
+        if !isRoot {
+            Divider()
             Button {
-                duplicate(entry)
+                fileAction = .rename(folder)
             } label: {
-                Label("Duplicate", systemImage: "plus.square.on.square")
+                Label("Rename", systemImage: "pencil")
             }
             Button {
-                copyLink(entry)
+                fileAction = .move(folder)
             } label: {
-                Label("Copy link", systemImage: "link")
+                Label("Move…", systemImage: "folder")
             }
-        }
-        Divider()
-        Button(role: .destructive) {
-            trash(entry)
-        } label: {
-            Label("Move to Trash", systemImage: "trash")
+            Divider()
+            Button(role: .destructive) {
+                trash(folder)
+            } label: {
+                Label("Move to Trash", systemImage: "trash")
+            }
         }
     }
 
     // MARK: Actions
 
-    private func rename() {
-        guard let entry = renaming else { return }
-        renaming = nil
-        do {
-            let renamed = try vault.renameItem(at: entry.url, to: renameText)
-            if entry.isNote, path.last == .note(entry.url) {
-                path[path.count - 1] = .note(renamed)
+    /// Runs what a row's long-press menu asked for on the note or folder at `url`.
+    private func perform(_ item: FileMenuItem, on url: URL) {
+        switch item {
+        case .newNote:
+            newNote(in: url)
+        case .newFolder:
+            fileAction = .newFolder(in: url)
+        case .rename:
+            fileAction = .rename(url)
+        case .move:
+            fileAction = .move(url)
+        case .duplicate:
+            run { try FileOps.duplicate(url, vault: vault) }
+        case .copyLink:
+            FileOps.copyLink(url, vault: vault, notice: $notice)
+        case .trash:
+            trash(url)
+        }
+    }
+
+    /// Follows a rename or a move of what the stack shows: the folder on screen renamed takes its new route, moved
+    /// away it pops back one level; a note on top renamed takes its new route.
+    private func fileActionDone(_ result: FileActionResult) {
+        switch result {
+        case .renamed(let from, let to):
+            if from == folder, path.last == .tree(folder) {
+                path[path.count - 1] = .tree(to)
+            } else if path.last == .note(from) {
+                path[path.count - 1] = .note(to)
             }
-            reload()
-        } catch {
-            self.error = error.localizedDescription
+        case .moved(let from, _):
+            if from == folder, path.last == .tree(folder) {
+                path.removeLast()
+            }
+        case .createdFolder:
+            break
         }
+        reload()
     }
 
-    private func move(_ entry: VaultEntry, to destination: URL) {
-        moving = nil
-        do {
-            try vault.moveItem(at: entry.url, toFolder: destination)
-            reload()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func duplicate(_ entry: VaultEntry) {
-        do {
-            try vault.duplicateItem(at: entry.url)
-            reload()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func copyLink(_ entry: VaultEntry) {
-        if let link = vault.copyLink(for: entry.url) {
-            UIPasteboard.general.string = link
-            notice = InkNotice("Copied \(link)")
-        }
-    }
-
-    private func trash(_ entry: VaultEntry) {
-        do {
-            let trashed = try vault.trashItem(at: entry.url)
-            if path.last == .note(entry.url), path.count > 1 {
+    /// Moves the note or folder to the Trash, with Undo. The folder on screen trashed pops back one level.
+    private func trash(_ url: URL) {
+        run {
+            try FileOps.trash(url, vault: vault, notice: $notice)
+            if url == folder, path.last == .tree(folder) {
+                path.removeLast()
+            } else if path.last == .note(url), path.count > 1 {
                 _ = path.popLast()
             }
             reload()
-            notice = trashNotice(title: entry.title, trashed: trashed)
-        } catch {
-            self.error = error.localizedDescription
         }
     }
 
-    /// The notice after an item went to the Trash: Undo restores it to the folder it came from, for four seconds.
-    private func trashNotice(title: String, trashed: URL) -> InkNotice {
-        InkNotice("Moved “\(title)” to Trash", duration: 4, actionTitle: "Undo") {
-            do {
-                try vault.restoreFromTrash(at: trashed)
-            } catch {
-                self.error = error.localizedDescription
-            }
+    /// Runs `work`, showing its error under the list.
+    private func run(_ work: () throws -> Void) {
+        do {
+            try work()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -381,15 +383,13 @@ struct TreeView: View {
         }
     }
 
-    /// A new note in the folder on screen (`Untitled.md`, or the next free name), opened at once. The folder
-    /// is listed again first, so the note is there when the screen is popped.
-    private func newNote() {
-        do {
-            let url = try vault.createNote(at: vault.newNoteURL(in: folder))
+    /// A new note in `target` (the folder on screen by default; `Untitled.md`, or the next free name), opened at once.
+    /// The folder is listed again first, so the note is there when the screen is popped.
+    private func newNote(in target: URL? = nil) {
+        run {
+            let url = try FileOps.newNote(in: target ?? folder, vault: vault)
             reload()
             path.append(.note(url))
-        } catch {
-            self.error = error.localizedDescription
         }
     }
 
@@ -435,62 +435,4 @@ private struct ScratchItem: Identifiable {
     let modified: Date?
 
     var id: URL { url }
-}
-
-/// The Move destination picker: every folder of the vault.
-private struct MoveSheet: View {
-    @Environment(VaultStore.self) private var vault
-    @Environment(\.dismiss) private var dismiss
-    let entry: VaultEntry
-    var onPick: (URL) -> Void
-
-    @State private var folders: [URL] = []
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(folders, id: \.self) { folder in
-                        Button {
-                            onPick(folder)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "folder")
-                                    .frame(width: InkMetrics.markerIconSize)
-                                    .foregroundStyle(InkColor.icon)
-                                Text(displayName(folder))
-                                    .font(InkType.rowTitle)
-                                    .foregroundStyle(InkColor.ink)
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                            }
-                            .frame(minHeight: InkMetrics.rowMinHeight)
-                        }
-                        .disabled(folder == entry.url.deletingLastPathComponent())
-                    }
-                } header: {
-                    InkSectionTitle("Move “\(entry.title)” to")
-                }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(InkColor.ground)
-            .navigationTitle("Move")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .task {
-                folders = (try? vault.allFolders()) ?? []
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    private func displayName(_ folder: URL) -> String {
-        folder == vault.vaultURL ? "Notes" : folder.lastPathComponent
-    }
 }
