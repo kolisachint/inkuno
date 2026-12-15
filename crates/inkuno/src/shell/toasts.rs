@@ -12,12 +12,21 @@ pub(super) enum Tone {
     Busy,
 }
 
+/// What the « Undo » button of a message puts back.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Undo {
+    /// `.0`, now in the trash, goes back to `.1`, with its revisions.
+    Trash(PathBuf, PathBuf),
+    /// `.0`, just moved there, goes back to `.1`, where it was.
+    Move(PathBuf, PathBuf),
+}
+
 pub(super) struct Toast {
     pub(super) id: usize,
     pub(super) tone: Tone,
     pub(super) text: String,
-    /// What the « Undo » button of the message does: puts back where it was (`.0`, now in the trash) what went to `.1`.
-    pub(super) undo: Option<(PathBuf, PathBuf)>,
+    /// What the « Undo » button of the message does.
+    pub(super) undo: Option<Undo>,
 }
 
 /// Display duration of a status message.
@@ -36,12 +45,12 @@ impl Shell {
         self.say_undoable(tone, text, None, cx);
     }
 
-    /// `say`, with an « Undo » button that puts `undo.0` back at `undo.1`.
+    /// `say`, with an « Undo » button that puts back what `undo` names.
     pub(super) fn say_undoable(
         &mut self,
         tone: Tone,
         text: impl Into<String>,
-        undo: Option<(PathBuf, PathBuf)>,
+        undo: Option<Undo>,
         cx: &mut Context<Self>,
     ) {
         let text = text.into();
@@ -152,7 +161,7 @@ impl Shell {
                     .cursor_pointer()
                     .child(icon)
                     .child(div().min_w_0().child(toast.text.clone()))
-                    .children(toast.undo.clone().map(|(from, to)| {
+                    .children(toast.undo.clone().map(|undo| {
                         div()
                             .id(("toast-undo", id))
                             .debug_selector(|| "toast-undo".into())
@@ -166,7 +175,10 @@ impl Shell {
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
                                     this.toasts.retain(|t| t.id != id);
-                                    this.put_back(&from, &to, cx);
+                                    match &undo {
+                                        Undo::Trash(from, to) => this.put_back(from, to, cx),
+                                        Undo::Move(from, to) => this.move_back(from, to, cx),
+                                    }
                                     cx.stop_propagation();
                                 }),
                             )

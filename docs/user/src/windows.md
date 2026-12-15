@@ -30,7 +30,7 @@ Inkuno remembers each window's folder, tabs, panes, shown tab and place on the s
 
 - **Restore all windows**: every window of last time (the default).
 - **Last folder only**: one window, on the folder you used last, with its tabs.
-- **Blank note**: one window on that folder, with a new empty note.
+- **Blank note**: one window on that folder, on Home, with no tab of last time.
 
 A folder that was moved or deleted shows the welcome page. A file that is gone is left out of its window's tabs.
 

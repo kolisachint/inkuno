@@ -217,6 +217,7 @@ fn scratch_tabs_come_back_after_a_restart(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), saved_panes(), window, cx)
     });
     cx.run_until_parked();
+    leave_home(&restarted, cx);
     assert_eq!(text_of(&restarted, cx), "# Reprise\n\nencore");
     assert!(restarted.read_with(cx, |s, _| {
         s.pane().scratch && s.pane().path.as_deref() == Some(file.as_path()) && s.panes.len() == 2
@@ -247,6 +248,7 @@ fn scratch_tabs_come_back_without_a_vault(cx: &mut TestAppContext) {
     let (restarted, cx) =
         cx.add_window_view(|window, cx| Shell::new(None, Vec::new(), saved_panes(), window, cx));
     cx.run_until_parked();
+    leave_home(&restarted, cx);
     assert_eq!(text_of(&restarted, cx), "sans coffre");
     assert!(restarted.read_with(cx, |s, _| s.pane().scratch));
     let _ = fs::remove_dir_all(root);

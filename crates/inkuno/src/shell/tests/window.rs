@@ -116,6 +116,7 @@ fn panes_come_back(cx: &mut TestAppContext) {
     let (shell, cx) =
         cx.add_window_view(|window, cx| Shell::new(Some(root.clone()), recent, panes, window, cx));
     cx.run_until_parked();
+    leave_home(&shell, cx);
     let open = shell.read_with(cx, |s, _| {
         (
             s.active,
@@ -183,7 +184,7 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
     fs::write(root.join("Accueil.md"), "# Accueil\n\n[[Plan]]\n").unwrap();
     cx.update(bind_keys);
     cx.update(init_fonts);
-    let (_shell, cx) = cx.add_window_view(|window, cx| {
+    let (shell, cx) = cx.add_window_view(|window, cx| {
         Shell::new(
             Some(root.clone()),
             vec![plan.clone()],
@@ -193,6 +194,7 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
+    leave_home(&shell, cx);
     cx.simulate_input("x");
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
@@ -227,9 +229,9 @@ fn opens_on_the_body(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The tabs of last time come back first: Home opens only when there is nothing to restore.
+/// The window opens on Home, first and shown, with the tabs of last time beside it: one click away.
 #[gpui::test]
-fn the_tabs_of_last_time_come_back_before_home(cx: &mut TestAppContext) {
+fn home_opens_first_with_the_tabs_of_last_time(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("inkuno-restore-home-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
@@ -241,6 +243,7 @@ fn the_tabs_of_last_time_come_back_before_home(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), String::new(), window, cx)
     });
     cx.run_until_parked();
+    leave_home(&first, cx);
     first.update(cx, |s, cx| s.open_note(&root.join("Ancienne.md"), cx));
     cx.run_until_parked();
     let saved = first.read_with(cx, |s, _| s.panes_state());
@@ -248,12 +251,18 @@ fn the_tabs_of_last_time_come_back_before_home(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), saved, window, cx)
     });
     cx.run_until_parked();
-    assert_eq!(
-        again.read_with(cx, |s, _| s.pane().path.clone()),
-        Some(root.join("Ancienne.md"))
-    );
-    assert!(again.read_with(cx, |s, _| s.pane().home.is_none()));
-    assert!(cx.debug_bounds("home-page").is_none());
+    again.read_with(cx, |s, cx| {
+        assert!(s.pane().home.is_some());
+        assert_eq!(s.tab_labels(0, cx)[0], "Home");
+        assert!(
+            s.panes
+                .iter()
+                .any(|pane| pane.path.as_deref() == Some(root.join("Ancienne.md").as_path()))
+        );
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("home-page").is_some());
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -355,6 +364,7 @@ fn window_buttons_leave_the_header_and_the_title_clear(cx: &mut TestAppContext) 
     // Inkuno's own chrome (the band, the foot, the tree header): Quiet, the default, has its own sidebar.
     pin_inkuno(&shell, cx);
     cx.run_until_parked();
+    leave_home(&shell, cx);
     let settle = |cx: &mut gpui::VisualTestContext| {
         for _ in 0..3 {
             cx.update(|window, _| window.refresh());
@@ -585,6 +595,7 @@ fn the_window_can_always_be_grabbed_at_the_top(cx: &mut TestAppContext) {
     // Inkuno's own chrome (the band, the foot, the tree header): Quiet, the default, has its own sidebar.
     pin_inkuno(&shell, cx);
     cx.run_until_parked();
+    leave_home(&shell, cx);
     cx.simulate_resize(size(px(860.), px(720.)));
     let settle = |cx: &mut gpui::VisualTestContext| {
         for _ in 0..3 {

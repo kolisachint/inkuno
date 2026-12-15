@@ -170,7 +170,9 @@ fn every_window_comes_back_with_its_folder_and_tabs(cx: &mut TestAppContext) {
     };
     assert_eq!(tabs(&again[0], cx), vec![a.clone(), b.clone()]);
     assert_eq!(tabs(&again[1], cx), vec![c]);
-    // The shown tab is the one that was shown.
+    // Each window opens on Home; closing it shows the tab that was shown.
+    leave_home(&again[0], cx);
+    assert_eq!(tabs(&again[0], cx), vec![a.clone(), b.clone()]);
     assert_eq!(
         again[0].read_with(cx, |s, _| s.pane().path.clone()),
         Some(b)
@@ -200,6 +202,7 @@ fn the_one_window_session_of_an_older_version_still_opens(cx: &mut TestAppContex
     assert_eq!(count(cx), before + 1);
     let opened = shells(cx).pop().unwrap();
     assert_eq!(folder_of(&opened, cx), Some(root.clone()));
+    leave_home(&opened, cx);
     assert_eq!(
         opened.read_with(cx, |s, _| s.pane().path.clone()),
         Some(note)

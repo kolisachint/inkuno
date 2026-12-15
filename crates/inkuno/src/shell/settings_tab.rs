@@ -864,19 +864,34 @@ impl Shell {
                     t,
                     tr("Trash", "Corbeille"),
                     &trash,
-                    button(
-                        t,
-                        "trash-empty",
-                        tr("Empty the trash…", "Vider la corbeille…").into(),
-                        Box::new(
-                            move |this: &mut Shell,
-                                  window: &mut Window,
-                                  cx: &mut Context<Shell>| {
-                                this.empty_trash(trash_folder.clone(), window, cx)
-                            },
-                        ),
-                        cx,
-                    ),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.px(6.))
+                        .child(button(
+                            t,
+                            "trash-open",
+                            tr("Open Trash", "Ouvrir la corbeille").into(),
+                            Box::new(
+                                |this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>| {
+                                    this.open_trash(window, cx)
+                                },
+                            ),
+                            cx,
+                        ))
+                        .child(button(
+                            t,
+                            "trash-empty",
+                            tr("Empty the trash…", "Vider la corbeille…").into(),
+                            Box::new(
+                                move |this: &mut Shell,
+                                      window: &mut Window,
+                                      cx: &mut Context<Shell>| {
+                                    this.empty_trash(trash_folder.clone(), window, cx)
+                                },
+                            ),
+                            cx,
+                        )),
                 ),
                 card_row(
                     t,

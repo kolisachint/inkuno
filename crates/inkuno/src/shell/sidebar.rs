@@ -1464,20 +1464,38 @@ impl Shell {
             .text_color(t.soft)
             .child(tr("Notes", "Notes"))
             .child(
-                div().ml_auto().child(
-                    band_button("nav-new", "plus.svg", false, t)
-                        .debug_selector(|| "nav-new".into())
-                        .opacity(0.)
-                        .group_hover("nav-notes", |s| s.opacity(1.))
-                        .tooltip(tip(
-                            tr("New note", "Nouvelle note"),
-                            crate::ui::keys::of(cx, &crate::actions::NewNote),
-                            t,
-                        ))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.new_note_here(window, cx)),
-                        ),
-                ),
+                div()
+                    .ml_auto()
+                    .flex()
+                    .items_center()
+                    .child(
+                        band_button("nav-new-folder", "folder-plus.svg", false, t)
+                            .debug_selector(|| "nav-new-folder".into())
+                            .opacity(0.)
+                            .group_hover("nav-notes", |s| s.opacity(1.))
+                            .tooltip(tip(
+                                tr("New folder", "Nouveau dossier"),
+                                crate::ui::keys::of(cx, &NewFolder),
+                                t,
+                            ))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.menu_do(Do::NewFolder, this.nav.sel.clone(), window, cx)
+                            })),
+                    )
+                    .child(
+                        band_button("nav-new", "plus.svg", false, t)
+                            .debug_selector(|| "nav-new".into())
+                            .opacity(0.)
+                            .group_hover("nav-notes", |s| s.opacity(1.))
+                            .tooltip(tip(
+                                tr("New note", "Nouvelle note"),
+                                crate::ui::keys::of(cx, &crate::actions::NewNote),
+                                t,
+                            ))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.new_note_here(window, cx)),
+                            ),
+                    ),
             );
         // Home and Tasks lead the list: the Tasks row counts the open tasks of the vault.
         let open = self.open_task_count();

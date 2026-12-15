@@ -183,7 +183,11 @@ fn tabs_open_switch_close_and_come_back(cx: &mut TestAppContext) {
         (pane.top() - top).abs() < px(1.5),
         "closing back to one tab puts the note back where it started: {pane:?} from {top:?}"
     );
+    // The last tab closed gives way to Home; Ctrl+Shift+T brings the note back beside it.
     cx.simulate_keystrokes("secondary-w");
+    assert!(shell.read_with(cx, |s, _| s.panes.len() == 1 && s.pane().home.is_some()));
+    cx.simulate_keystrokes("secondary-shift-t");
+    leave_home(&shell, cx);
     assert_eq!(tabs(&shell, cx, 0), (all(&["Alpha"]), 0));
 
     // Two notes of the same name in two folders: each tab says its folder.
@@ -248,6 +252,7 @@ fn tabs_open_switch_close_and_come_back(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), recent, saved_panes(), window, cx)
     });
     cx2.run_until_parked();
+    leave_home(&again, cx2);
     let (open, shown) = tabs(&again, cx2, 0);
     assert_eq!(open.len(), 32);
     assert_eq!(
@@ -884,12 +889,12 @@ fn bulk_close_writes_pending_tables(cx: &mut TestAppContext) {
         );
     });
     assert!(anchor.is_file() && image.is_file() && csv.is_file() && drawing.is_file());
-    // They come back the last closed first, the picture too; the first one takes the empty note's place.
+    // They come back the last closed first, the picture too, beside Home.
     cx.simulate_keystrokes("secondary-shift-t secondary-shift-t secondary-shift-t");
     cx.run_until_parked();
     assert_eq!(
         shell.read_with(cx, |s, cx| s.tab_labels(0, cx)),
-        vec!["Données", "Schéma", "Photo"]
+        vec!["Home", "Données", "Schéma", "Photo"]
     );
     assert!(shell.read_with(cx, |s, _| matches!(
         s.pane().file.as_ref().map(|f| &f.kind),

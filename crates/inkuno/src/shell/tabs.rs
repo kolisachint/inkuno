@@ -188,7 +188,7 @@ impl Shell {
         self.close_tabs(&tabs, keep, window, cx);
     }
 
-    /// "Close all files": every tab of every pane; one pane is left, on a new empty note.
+    /// "Close all files": every tab of every pane; one pane is left, on Home.
     pub(super) fn close_all_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let all: Vec<usize> = (0..self.panes.len()).collect();
         self.close_tabs(&all, None, window, cx);

@@ -6,7 +6,8 @@ Home shows the day. Tasks lists the open tasks of the whole vault, picked by a f
 
 Home opens:
 
-- when no tab is open (an empty pane shows it);
+- when Inkuno starts, or a folder is opened: Home is the first tab and is shown, and the tabs of last time stay open beside it. Close Home and the tab you had in front last time is shown again;
+- when you close the last tab: Home takes its place, and Home alone does not close;
 - from the **Home** row at the top of the sidebar;
 - from the palette: type `Home`.
 
@@ -16,7 +17,7 @@ It shows:
 - **New note** (`Ctrl + Shift + N`), **Scratch** (`Ctrl + N`) and **Search** (`Ctrl + P`);
 - **Daily note**: a ring with the tasks done out of the tasks of today's note, and the start of its text. A click opens the note, and creates it if it is not there yet;
 - **Today and overdue**: the open tasks due today or before today, the overdue ones first. A click on a box ticks the task. A click on its text opens the note at the task's line;
-- **Recent**: the five notes you opened last, with their age, their folder and the start of their text.
+- **Recent**: the five notes you opened last, with their age, their folder and the start of their text. A right-click on one opens the same menu as in the sidebar: rename, move, duplicate, move to the trash…
 
 Ticking a task on Home writes its note. A note that is open in a tab takes the tick as an undo step in its text.
 

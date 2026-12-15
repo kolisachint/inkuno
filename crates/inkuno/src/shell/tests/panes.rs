@@ -185,6 +185,7 @@ fn panes_split_move_resize_and_come_back(cx: &mut TestAppContext) {
         Shell::new(Some(root.clone()), Vec::new(), saved_panes(), window, cx)
     });
     cx2.run_until_parked();
+    leave_home(&again, cx2);
     let back = again.read_with(cx2, |s, _| {
         (
             s.layout.write(),

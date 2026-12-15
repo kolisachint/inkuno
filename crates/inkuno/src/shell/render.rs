@@ -78,7 +78,18 @@ impl Render for Shell {
             (None, Some(p), None) => format!("{} — Inkuno", vault::stem(p)),
             (None, None, Some(vault)) => format!(
                 "{} — {vault} — Inkuno",
-                compare.unwrap_or_else(|| tr("New note", "Nouvelle note").to_string())
+                compare.unwrap_or_else(|| {
+                    // Home, Settings, Tasks and a listing are named as their tab is.
+                    let pane = self.pane();
+                    match pane.home.is_some()
+                        || pane.settings.is_some()
+                        || pane.tasks.is_some()
+                        || pane.listing.is_some()
+                    {
+                        true => self.tab_name(self.active, cx),
+                        false => tr("New note", "Nouvelle note").to_string(),
+                    }
+                })
             ),
             (None, None, None) => "Inkuno".to_string(),
         };
@@ -520,6 +531,9 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &nav::MoveTo, window, cx| {
                 this.file_do(nav::Do::MoveTo, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &nav::RenameNote, window, cx| {
+                this.file_do(nav::Do::Rename, window, cx)
             }))
             .on_action(cx.listener(|this, _: &CloseHelp, window, cx| {
                 if this.pane().figure.is_some() {

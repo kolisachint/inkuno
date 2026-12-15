@@ -50,6 +50,8 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     };
     // Start this chapter with one empty tab, regardless of the tabs the earlier chapters left.
     shell.update_in(cx, |s, window, cx| s.close_all_files(window, cx));
+    // Every tab closed leaves Home: the chapter goes on in an empty note.
+    super::super::blank_note(shell, cx);
     shell.update_in(cx, |s, window, cx| s.open_from_nav(&pane("A"), window, cx));
     assert_eq!(open(cx), (0, vec![Some(pane("A"))]));
     // From the keyboard: the second pane opens on the palette, to choose what goes there.
@@ -185,13 +187,18 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
             s.close_tab(other, window, cx);
         }
     });
+    // The last tab closes to Home; Home alone does not close, and Ctrl+Shift+T brings the note back.
     cx.simulate_keystrokes("secondary-w");
-    assert_eq!(shown(cx), sides(0, &["D"]));
+    assert!(shell.read_with(cx, |s, _| s.panes.len() == 1 && s.pane().home.is_some()));
+    cx.simulate_keystrokes("secondary-w");
     assert_eq!(
         shell.read_with(cx, |s, _| s.panes.len()),
         1,
-        "the last tab does not close"
+        "Home alone does not close"
     );
+    cx.simulate_keystrokes("secondary-shift-t");
+    super::super::leave_home(shell, cx);
+    assert_eq!(shown(cx), sides(0, &["D"]));
     // Dropped near the right edge of a pane, a note opens in a new pane split off there.
     let whole = cx.debug_bounds("pane-0").unwrap();
     let half = gpui::point(whole.right() - px(40.), whole.center().y);

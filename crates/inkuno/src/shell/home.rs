@@ -19,6 +19,8 @@ const DUE_SHOWN: usize = 12;
 /// The Home tab of a pane: its focus. It has no file.
 pub(super) struct HomeTab {
     pub(super) focus: FocusHandle,
+    /// The tab Home was opened over at launch (its editor): closing Home shows it again.
+    pub(super) back: Option<gpui::EntityId>,
 }
 
 /// Below this width the two columns of Home stack.
@@ -235,23 +237,62 @@ impl Shell {
                 if !spare {
                     self.add_tab(window, cx);
                 }
-                let tab = self.active;
-                let pane = self.pane_mut();
-                (pane.path, pane.preview, pane.fresh) = (None, false, false);
-                self.panes[tab].home = Some(HomeTab {
-                    focus: cx.focus_handle(),
-                });
-                // Its own editor is never shown, and read-only: no text can reach it.
-                self.panes[tab]
-                    .editor
-                    .update(cx, |editor, _| editor.set_readonly(true));
-                tab
+                self.make_home(cx);
+                self.active
             }
         };
         self.refresh_tasks(cx);
         self.active = tab;
         self.focus_pane(tab, window, cx);
         cx.notify();
+    }
+
+    /// The window opens on Home: the Home tab comes first in the first pane and is shown, the tabs
+    /// of last time stay open beside it.
+    pub(super) fn open_home_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.iter().any(|pane| pane.home.is_some()) {
+            return self.open_home(window, cx);
+        }
+        let group = self.layout.panes().first().copied().unwrap_or(0);
+        let Some(&first) = self.groups.get(group).and_then(|g| g.tabs.first()) else {
+            return self.open_home(window, cx);
+        };
+        let shown = self.groups[group].shown;
+        let back = self.panes.get(shown).map(|pane| pane.editor.entity_id());
+        self.active = first;
+        // An empty new note (nothing restored) becomes Home itself.
+        let spare = self.pane().path.is_none() && !self.pane().preview && self.spare_tab(cx);
+        if !spare {
+            self.add_tab(window, cx);
+            let tab = self.active;
+            let tabs = &mut self.groups[group].tabs;
+            if let Some(at) = tabs.iter().position(|t| *t == tab) {
+                tabs.remove(at);
+                tabs.insert(0, tab);
+            }
+        }
+        self.make_home(cx);
+        if !spare && let Some(home) = self.pane_mut().home.as_mut() {
+            home.back = back;
+        }
+        self.refresh_tasks(cx);
+        self.focus_pane(self.active, window, cx);
+        cx.notify();
+    }
+
+    /// The active tab becomes the Home tab: no file, a read-only editor that is never shown.
+    pub(super) fn make_home(&mut self, cx: &mut Context<Self>) {
+        let tab = self.active;
+        let pane = self.pane_mut();
+        (pane.path, pane.preview, pane.fresh) = (None, false, false);
+        self.panes[tab].home = Some(HomeTab {
+            focus: cx.focus_handle(),
+            back: None,
+        });
+        // Its own editor is never shown, and read-only: no text can reach it.
+        self.panes[tab]
+            .editor
+            .update(cx, |editor, _| editor.set_readonly(true));
     }
 
     /// The Home tab of pane `group`, drawn in place of its note.
@@ -548,6 +589,12 @@ impl Shell {
                     |name| name.to_string_lossy().into_owned(),
                 );
             let path = note.path.clone();
+            let target = note.path.clone();
+            let in_vault = !note.page
+                && self
+                    .vault
+                    .as_deref()
+                    .is_some_and(|root| note.path.starts_with(root));
             // A page has a small globe before its name, in the faint grey of the age.
             let globe = note.page.then(|| {
                 svg()
@@ -615,6 +662,26 @@ impl Shell {
                                     .child(format!(" · {}", note.line)),
                             ),
                     )
+                    .when(in_vault, |row| {
+                        // Right-click: the menu of the note, as in the tree (rename, move, trash…).
+                        row.on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                                this.nav.marked.clear();
+                                this.nav.sel = Some(target.clone());
+                                this.show_menu(
+                                    nav::Menu {
+                                        at: e.position,
+                                        target: Some(target.clone()),
+                                        ..Default::default()
+                                    },
+                                    window,
+                                    cx,
+                                );
+                                cx.stop_propagation();
+                            }),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| this.open(&path, window, cx))),
             );
         }

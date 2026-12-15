@@ -330,16 +330,31 @@ pub(super) fn start<'a>(
     });
     cx.run_until_parked();
     // The window opens on Home; these journeys start on the empty note they type into, as before.
-    // Closing the Home tab, as a user does: the last tab closed gives way to a new empty note.
-    shell.update_in(cx, |s, window, cx| s.close_tabs(&[0], None, window, cx));
-    cx.run_until_parked();
+    blank_note(&shell, cx);
     (root, shell, cx, config)
+}
+
+/// Closes the Home tab a window opens on, first and shown beside the tabs of last time: these
+/// journeys go on in the tab they restored, or, with nothing to restore, in an empty note.
+/// Without a folder there is no Home: nothing to close.
+pub(super) fn leave_home(shell: &Entity<Shell>, cx: &mut gpui::VisualTestContext) {
+    if shell.read_with(cx, |s, _| s.panes.iter().any(|p| p.home.is_some())) {
+        blank_note(shell, cx);
+    }
 }
 
 /// Closes the Home tab a window opens on (nothing to restore): these journeys start on the empty note
 /// they type into.
 pub(super) fn blank_note(shell: &Entity<Shell>, cx: &mut gpui::VisualTestContext) {
-    shell.update_in(cx, |s, window, cx| s.close_tabs(&[0], None, window, cx));
+    shell.update_in(cx, |s, window, cx| {
+        // Home alone never closes (the last tab closed gives way to Home): a new empty note first,
+        // as Ctrl+T does, then Home goes.
+        if s.panes.len() == 1 {
+            s.add_tab(window, cx);
+        }
+        let home = s.panes.iter().position(|p| p.home.is_some()).unwrap_or(0);
+        s.close_tabs(&[home], None, window, cx);
+    });
     cx.run_until_parked();
 }
 

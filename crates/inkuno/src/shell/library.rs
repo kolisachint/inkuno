@@ -367,8 +367,10 @@ impl Shell {
             Ok(()) => {
                 let seeded = vault::seed_welcome(&root);
                 self.set_vault(root, window, cx);
-                if let Some(first) = seeded.first() {
-                    self.open(first, window, cx);
+                match seeded.first() {
+                    Some(first) => self.open(first, window, cx),
+                    // A folder that already has notes opens on Home, as at launch.
+                    None => self.open_home(window, cx),
                 }
             }
             Err(e) => {
@@ -441,6 +443,8 @@ impl Shell {
             windows::open_folder(root, cx);
         } else {
             self.set_vault(root, window, cx);
+            // Another folder opens on Home, as at launch.
+            self.open_home(window, cx);
         }
     }
 

@@ -367,14 +367,8 @@ impl Shell {
                     window,
                     cx,
                 );
-                // Nothing open (no tabs to restore): the window opens on Home, not on an empty note.
-                if this
-                    .panes
-                    .iter()
-                    .all(|pane| pane.path.is_none() && pane.file.is_none())
-                {
-                    this.open_home(window, cx);
-                }
+                // The window opens on Home, first and shown; the tabs of last time stay beside it.
+                this.open_home_first(window, cx);
                 if this.nav.panel == Panel::Full {
                     window.focus(&this.nav.focus, cx);
                 }

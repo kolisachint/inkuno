@@ -360,6 +360,12 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
         ),
         ("nav::Reveal", reveal_label(), "export.svg", Note),
         (
+            "nav::RenameNote",
+            tr("Rename the note…", "Renommer la note…"),
+            "pencil.svg",
+            Note,
+        ),
+        (
             "nav::MoveTo",
             tr(
                 "Move the note to a folder…",

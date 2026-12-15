@@ -51,7 +51,7 @@ fn context_menus_walk_with_the_keys(cx: &mut TestAppContext) {
     );
     // Up from the first goes round to the last; Esc closes and the tree has the keys again.
     cx.simulate_keystrokes("up");
-    assert_eq!(menu(cx), Some((Some(12), Some("Move to the trash"))));
+    assert_eq!(menu(cx), Some((Some(12), Some("Move to Trash"))));
     cx.simulate_keystrokes("home down");
     assert_eq!(menu(cx), Some((Some(1), Some("Open to the side"))));
     cx.simulate_keystrokes("escape");

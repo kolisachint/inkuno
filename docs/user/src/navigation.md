@@ -64,7 +64,7 @@ A previewed note only counts as opened once you click or type in it. Its tab the
 - **New note**: with the tree on display, `Ctrl + Alt + N` creates the note in the folder of the selected line. The button left of the folder button, at the top of the tree, creates it at the root of the vault instead. `Ctrl + N` makes a scratch note instead, see [Scratch notes](writing.md#scratch-notes).
 - **Scratch notes**: `scratch notes` in the palette lists the scratch notes that are not in the vault yet, newest first. See [Scratch notes](writing.md#scratch-notes).
 - **Versions**: `Versions of the note` in the palette lists the saved versions of the note in the active tab. See [Versions](writing.md#versions).
-- **New folder**: the folder button, `Ctrl + Shift + N`, or `new folder` in the palette. The field says where the folder goes.
+- **New folder**: the folder button beside **+** on the Notes heading (it shows when the pointer is over the heading), `Ctrl + Shift + N`, or `new folder` in the palette. The field says where the folder goes.
 - **Several lines**: `Ctrl + click` adds a line to the selection or takes it out. `Shift + click` selects everything from the last line chosen. Dragging, duplicating, copying links or paths, and moving to the trash then apply to all of them.
 - **Drag and drop**: drag a note or a folder onto a folder to move it there, or below the last line to move it to the top of the vault. Nothing is ever overwritten: if the name is taken, the move is refused.
 - **Rename**: `F2`. Renaming a note whose first line is its name rewrites that line too. The links to it follow, see [Names and renaming](vault.md#names-and-renaming).
@@ -72,14 +72,14 @@ A previewed note only counts as opened once you click or type in it. Its tab the
 **The menu.** Right click a line, or press `Shift + F10` (the `Menu` key) on the selected line:
 
 - open, or open to the side;
-- new note here, new folder;
+- new note here, new folder here;
 - copy the `[[link]]`, the path, or the path relative to the vault;
 - show in the file manager (Finder, Explorer);
-- duplicate (`Ctrl + D`), rename, move to a folder chosen in a list (what dragging does);
+- duplicate (`Ctrl + D`), rename, move to a folder chosen in a list (what dragging does). A move shows a message with **Undo**, which puts the item back where it was;
 - set an icon;
-- move to the trash.
+- move to Trash.
 
-A right click below the last line acts on the vault itself. For the open note, the same entries are in the command palette: **Open in the other pane**, **Copy the [[link]] of the note**, **Copy the path of the note**, **Copy the relative path of the note**, **Move the note to a folder…**, **Icon of the note…**, **Show the note's folder as a list**.
+A right click below the last line acts on the vault itself. For the open note, the same entries are in the command palette: **Open in the other pane**, **Copy the [[link]] of the note**, **Copy the path of the note**, **Copy the relative path of the note**, **Rename the note…** (`F2`), **Move the note to a folder…**, **Icon of the note…**, **Show the note's folder as a list**.
 
 ## Icons
 
