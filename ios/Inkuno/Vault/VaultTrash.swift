@@ -238,10 +238,20 @@ extension VaultStore {
         let isFolder = Self.isFolder(url)
         guard let file = renameTargetName(input: name, isDir: isFolder) else { throw VaultError.nameTaken(url) }
         let target = url.deletingLastPathComponent().appendingPathComponent(file, isDirectory: isFolder)
-        guard !FileManager.default.fileExists(atPath: target.path),
-              !FileManager.default.fileExists(atPath: Self.placeholderURL(for: target).path)
-        else { throw VaultError.nameTaken(target) }
-        try coordinateMove(from: url, to: target)
+        // A change of case only (« plan.md » to « Plan.md ») finds the item itself on a case-insensitive disk:
+        // that is not a taken name. It goes through a hidden temporary name, which every disk accepts.
+        let caseOnly = file != url.lastPathComponent && file.lowercased() == url.lastPathComponent.lowercased()
+        if caseOnly {
+            let step = url.deletingLastPathComponent()
+                .appendingPathComponent(".inkuno-rename-\(UUID().uuidString)", isDirectory: isFolder)
+            try coordinateMove(from: url, to: step)
+            try coordinateMove(from: step, to: target)
+        } else {
+            guard !FileManager.default.fileExists(atPath: target.path),
+                  !FileManager.default.fileExists(atPath: Self.placeholderURL(for: target).path)
+            else { throw VaultError.nameTaken(target) }
+            try coordinateMove(from: url, to: target)
+        }
         moveAlongHistoryAndPending(from: url, to: target)
         indexMoved(from: url, to: target, isFolder: isFolder)
         return target

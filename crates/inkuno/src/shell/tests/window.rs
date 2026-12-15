@@ -260,6 +260,12 @@ fn home_opens_first_with_the_tabs_of_last_time(cx: &mut TestAppContext) {
                 .any(|pane| pane.path.as_deref() == Some(root.join("Ancienne.md").as_path()))
         );
     });
+    // Home is not saved: the tab it opened over stays the one shown next time.
+    let state = again.read_with(cx, |s, _| s.panes_state());
+    assert!(
+        state.contains(&format!("*{}", root.join("Ancienne.md").display())),
+        "{state}"
+    );
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(cx.debug_bounds("home-page").is_some());

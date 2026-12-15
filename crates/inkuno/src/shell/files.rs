@@ -105,7 +105,18 @@ impl Shell {
         self.flush(cx);
         let made = was.parent().map_or(Ok(()), std::fs::create_dir_all);
         match made.and_then(|()| vault::rename(now, was)) {
-            Ok(()) => self.relocate(now, was, false, cx),
+            Ok(()) => {
+                self.relocate(now, was, false, cx);
+                self.say(
+                    Tone::Done,
+                    format!(
+                        "{} « {} »",
+                        tr("Put back:", "Remis en place :"),
+                        was.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    cx,
+                );
+            }
             Err(e) => self.fail(tr("Not put back", "Remise en place impossible"), now, e, cx),
         }
     }

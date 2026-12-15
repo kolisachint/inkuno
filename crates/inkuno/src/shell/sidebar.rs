@@ -602,10 +602,15 @@ impl Shell {
         then: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let theme = self.theme;
+        // Focus goes back where it was, so F2 from the editor returns to the editor.
+        let back = window.focused(cx);
         let prompt = cx.new(|cx| Palette::prompt(label, text, theme, cx));
         cx.subscribe_in(&prompt, window, move |this, _, event, window, cx| {
             this.palette = None;
-            window.focus(&this.nav.focus, cx);
+            match &back {
+                Some(back) => window.focus(back, cx),
+                None => window.focus(&this.nav.focus, cx),
+            }
             if let PaletteEvent::Submit(text) = event
                 && let Some(name) = vault::clean_name(text)
             {

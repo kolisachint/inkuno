@@ -888,7 +888,8 @@ impl Shell {
             self.active = tab;
         }
         self.forget_active();
-        if last {
+        // Without a folder there is no Home: the new empty note stays.
+        if last && self.vault.is_some() {
             self.make_home(cx);
             self.refresh_tasks(cx);
         }
@@ -949,7 +950,7 @@ impl Shell {
                 self.active = find(self, target).unwrap_or(tab);
             }
             self.forget_active();
-            if last {
+            if last && self.vault.is_some() {
                 // The window keeps a tab: Home takes the place of the last one.
                 self.make_home(cx);
                 self.refresh_tasks(cx);
@@ -1103,20 +1104,35 @@ impl Shell {
 
     /// The tab of `group` that the saved layout marks as shown (`*`). A comparison has no note, so it
     /// is not saved: while one is shown, the note it compares is marked if it is a tab of the group,
-    /// else the nearest tab that holds a note (the left one on a tie). `None` when no tab is saved.
+    /// else the nearest tab that holds a note (the left one on a tie). Home is not saved either: the
+    /// tab it came over is marked, else the nearest one. `None` when no tab is saved.
     fn saved_shown(&self, group: &Group) -> Option<usize> {
         let shown = group.shown;
-        let Some(compare) = self.panes[shown].compare.as_ref() else {
-            return Some(shown);
-        };
         let saved = |tab: &usize| self.panes[*tab].displayed_path().is_some();
-        if let Some(tab) = group
-            .tabs
-            .iter()
-            .copied()
-            .find(|tab| self.panes[*tab].path.as_ref() == Some(&compare.note) && saved(tab))
-        {
-            return Some(tab);
+        if let Some(home) = self.panes[shown].home.as_ref() {
+            // Home is not saved (it always opens first): the tab it came over is marked instead.
+            let back = home.back.and_then(|id| {
+                group
+                    .tabs
+                    .iter()
+                    .copied()
+                    .find(|tab| self.panes[*tab].editor.entity_id() == id && saved(tab))
+            });
+            if back.is_some() {
+                return back;
+            }
+        } else {
+            let Some(compare) = self.panes[shown].compare.as_ref() else {
+                return Some(shown);
+            };
+            if let Some(tab) = group
+                .tabs
+                .iter()
+                .copied()
+                .find(|tab| self.panes[*tab].path.as_ref() == Some(&compare.note) && saved(tab))
+            {
+                return Some(tab);
+            }
         }
         let at = group.tabs.iter().position(|tab| *tab == shown)?;
         group

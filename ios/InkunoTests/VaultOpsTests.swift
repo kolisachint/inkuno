@@ -230,6 +230,18 @@ final class VaultOpsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: note.path))
     }
 
+    func testRenameChangesOnlyTheCase() throws {
+        let note = try touch("draft.md", "a\n")
+
+        let renamed = try store.renameRelinking(at: note, to: "Draft")
+
+        XCTAssertEqual(renamed.lastPathComponent, "Draft.md")
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertTrue(names.contains("Draft.md"))
+        XCTAssertFalse(names.contains("draft.md"))
+        XCTAssertEqual(try String(contentsOf: renamed, encoding: .utf8), "a\n")
+    }
+
     func testRenameRelinkingRefusesBadNames() throws {
         let note = try touch("Draft.md", "a\n")
 

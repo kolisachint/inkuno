@@ -42,7 +42,11 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     );
     assert!(shell.read_with(cx, |s, _| s.icon_pick.is_none()
         && s.icons.get(&root.join("Test.md")).map(String::as_str) == Some("star")));
-    shell.update(cx, |s, _| s.nav.sel = Some(root.join("Test.md")));
+    // A prompt hands the focus back where it was (here the note): F2 is the tree's once it has it.
+    shell.update_in(cx, |s, window, cx| {
+        s.nav.sel = Some(root.join("Test.md"));
+        window.focus(&s.nav.focus, cx);
+    });
     cx.simulate_keystrokes("f2");
     cx.simulate_input("s");
     cx.simulate_keystrokes("enter");
