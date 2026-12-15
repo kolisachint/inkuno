@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inkuno prototype · desktop V4.2 + iPhone V2.3</title>
+<title>Inkuno prototype v5.1 · desktop + iPhone</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 /* Prototype shell in the hoomate v2 prototype format: pink bar, desktop and
    iPhone frames side by side, design log panel. Below the shell: the desktop
-   V4.2 and iPhone V2.3 prototypes. Their CSS is scoped to #inkDk and #inkIp,
+   and iPhone prototypes, version v5.1. Their CSS is scoped to #inkDk and #inkIp,
    and each script runs in its own function with document and window scoped
    to its frame (see inkScope), so the two do not touch each other. */
 :root{
@@ -574,7 +574,15 @@ div#inkIp.ink-root #log{display:none!important}
 #inkDk .row .cnt{margin-left:auto;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;padding-left:6px}
 #inkDk .row .chev+.cnt,#inkDk .row .cnt+.chev{margin-left:0}
 #inkDk .tab.on{background:var(--ground);color:var(--ink);font-weight:500}
-#inkDk .doc{line-height:1.68}
+#inkDk .doc{line-height:var(--lh,1.68)}
+#inkDk .pal.ask input{padding:0 16px}
+#inkDk .pal.ask .mlabel{padding:10px 16px 2px}
+#inkDk .pal .cbtext{padding:14px 16px 6px;font-size:13px;color:var(--ink)}
+#inkDk .pal .cbacts{display:flex;justify-content:flex-end;gap:8px;padding:8px 14px 12px}
+#inkDk .btn.danger{color:var(--cau)}
+#inkDk .pal .rsto{margin-left:10px;height:24px;padding:0 10px;font-size:12px}
+#inkDk .trashl .pr small{color:var(--faint);font-size:12px}
+#inkDk .fm{font:calc(12.5px*var(--s)) var(--mono);color:var(--soft);background:var(--chip);border-radius:8px;padding:8px 12px;line-height:1.6}
 #inkDk .h1{font-family:var(--serif);font-size:calc(32px*var(--s));line-height:1.2;font-weight:600;letter-spacing:-.02em}
 #inkDk .h2{font-family:var(--serif);font-size:calc(23px*var(--s));line-height:1.3;font-weight:600;letter-spacing:-.01em}
 #inkDk .h3{font-weight:650}
@@ -821,6 +829,7 @@ div#inkIp.ink-root #log{display:none!important}
 #inkIp .seg button.on{background:var(--seg-on);box-shadow:var(--shadow-seg);font-weight:600}
 #inkIp .seg.wide{margin:4px 0 12px}
 #inkIp .seg.wide button{font-size:13px;min-height:32px;padding:0 2px}
+#inkIp .fseg button{font-size:12px;white-space:normal;line-height:1.15;padding:4px 3px}
 #inkIp .sw{width:51px;height:31px;border-radius:16px;background:var(--sw-off);position:relative;flex:none;margin-left:auto;transition:background .2s}
 #inkIp .sw i{position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:var(--shadow-knob);transition:transform .2s}
 #inkIp .sw.on{background:var(--accent)}
@@ -1196,7 +1205,7 @@ div#inkIp.ink-root #log{display:none!important}
 </head>
 <body>
 <div class="pbar" id="pbar">
-  <span class="brand"><b>Inkuno</b> prototype · desktop V4.2 + iPhone V2.3</span>
+  <span class="brand"><b>Inkuno</b> prototype v5.1 · desktop + iPhone</span>
   <span class="pseg" id="pViews"><button data-view="auto">Auto</button><button data-view="both">Both</button><button data-view="desktop">Desktop</button><button data-view="iphone">iPhone</button></span>
   <span class="sep"></span>
   <span class="pseg" id="pTheme"><button data-theme="System">System</button><button data-theme="Light">Light</button><button data-theme="Dark">Dark</button></span>
@@ -1209,10 +1218,10 @@ div#inkIp.ink-root #log{display:none!important}
 
 <div class="pstage" id="stage">
   <div class="dwrap" id="dwrap">
-    <div class="pframe-label">Desktop · macOS / Linux · Redesign V4.2</div>
+    <div class="pframe-label">Desktop · macOS / Linux · v5.1</div>
     <div class="dk ink-root" id="inkDk">
 
-<div class="bar0"><b>Inkuno desktop · Redesign V4.2</b><button class="btn" data-act="dlog">Design log</button><button class="btn" data-act="whattry">What to try</button></div>
+<div class="bar0"><b>Inkuno desktop · v5.1</b><button class="btn" data-act="dlog">Design log</button><button class="btn" data-act="whattry">What to try</button></div>
 <div class="app" id="app" data-mode="system">
  <aside class="side" id="side"></aside>
  <section class="main" id="main">
@@ -1226,7 +1235,7 @@ div#inkIp.ink-root #log{display:none!important}
 </div>
   </div>
   <div class="iwrap" id="iwrap">
-    <div class="pframe-label">iPhone · Redesign V2.3</div>
+    <div class="pframe-label">iPhone · v5.1</div>
     <div class="ip ink-root" id="inkIp">
 
 <main class="stage">
@@ -1260,11 +1269,12 @@ div#inkIp.ink-root #log{display:none!important}
 
 <script type="text/html" id="about">
 <h2>Inkuno prototype</h2>
-<p>How Inkuno should look and work on the desktop and on iPhone. This is the target design, not a copy of the app on main.</p>
+<p>How Inkuno should look and work on the desktop and on iPhone. Version v5.1 matches the app on main where the app already has a feature, and keeps the target design where the app does not have it yet (see each design log, "Not in the app yet").</p>
 <h3>What is in this file</h3>
 <ul>
-<li><b>Desktop:</b> Inkuno desktop Redesign V4.2, unchanged.</li>
-<li><b>iPhone:</b> Inkuno iPhone Redesign V2.3, unchanged.</li>
+<li><b>Desktop:</b> Inkuno desktop v5.1. It follows the desktop app's labels, menus and shortcuts.</li>
+<li><b>iPhone:</b> Inkuno iPhone v5.1. It follows the iPhone app's menus and settings.</li>
+<li><b>Version:</b> v5.1 (2026-12-16). Earlier versions (desktop V4.2, iPhone V2.3) are kept as history in the design logs.</li>
 <li><b>Shell:</b> the hoomate v2 prototype format: pink bar, view switch, theme for both frames, design log panel.</li>
 </ul>
 <h3>How to use it</h3>
@@ -1576,6 +1586,7 @@ function hl(line){
 function parse(md){
   const L=md.split("\n"),out=[];let i=0,m;
   while(i<L.length){const l=L[i],at=i;
+    if(at===0&&/^---\s*$/.test(l)){const body=[];i++;while(i<L.length&&!/^---\s*$/.test(L[i]))body.push(L[i++]);i++;out.push({k:"fm",body,at});continue}
     if(/^```/.test(l)){const lang=l.slice(3).trim(),body=[];i++;while(i<L.length&&!/^```/.test(L[i]))body.push(L[i++]);i++;out.push({k:"code",lang,body,at});continue}
     if(/^\$\$/.test(l)){const body=[];i++;while(i<L.length&&!/^\$\$/.test(L[i]))body.push(L[i++]);i++;out.push({k:"math",body,at});continue}
     if(/^\|/.test(l)){const rows=[];while(i<L.length&&/^\|/.test(L[i]))rows.push(L[i++]);out.push({k:"table",rows,at});continue}
@@ -1614,6 +1625,7 @@ function block(b,t){
     case"table":{const cells=r=>r.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());const head=cells(b.rows[0]),al=(cells(b.rows[1]||"")).map(c=>/^:.*:$/.test(c)?"c":/:$/.test(c)?"r":"");
       h=`<div class="tblw"><table><thead><tr>${head.map((c,j)=>`<th class="${al[j]||""}">${inline(c)}</th>`).join("")}</tr></thead><tbody>${b.rows.slice(2).map(r=>`<tr>${cells(r).map((c,j)=>`<td class="${al[j]||""}">${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;break;}
     case"hr":h=`<div class="hr"><i></i>${mk("---")}</div>`;break;
+    case"fm":h=`<div class="fm">${mk("---")}${b.body.map(x=>`<div>${esc(x)}</div>`).join("")}${mk("---")}</div>`;break;
     case"img":h=`<div class="img">${esc(b.alt||b.src)}</div>`;break;
     case"math":h=`<div class="math">${mk("$$")}${live?"<br>":""}${esc(b.body.join(" "))}${live?"<br>":""}${mk("$$")}</div>`;break;
   }
@@ -1621,10 +1633,11 @@ function block(b,t){
 }
 
 /* ---------- State ---------- */
-const KEYS=[["Search notes and commands",MOD+"P"],["Show or hide the sidebar",MOD+"B"],["Split pane right, or close the split",MOD+"\\"],["Focus pane 1 or 2",MOD+"1 / 2"],["Show or hide the title bar",MOD+"⇧S"],["Outline",MOD+"⇧O"],["Pick a panel view: Outline, Comments, Versions, Assistant",MOD+"⌥1–4"],["Save a version",MOD+"⌥S"],["New scratch note",MOD+"N"],["Settings",MOD+","],["Shortcuts",   "F1"],["Focus mode, leave with Esc","F9"],["Text size larger, smaller, reset",MOD+"= / − / 0"],["Close tab",MOD+"W"],["Insert a block","/"],["Toggle a task","Ctrl Enter"],["Rename the note","F2"]];
+/* Keys of shell/keymap.rs (defaults(), help_sections): the same action has the same keys everywhere in the prototype */
+const KEYS=[["Find by name or text, create, filter by #tag",MOD+"P"],["Command palette: every command (also > in the palette)",MOD+"⇧P / F10"],["New scratch note",MOD+"N"],["New note in the folder selected in the tree",MOD+"⌥N"],["New window",MOD+"⇧N"],["Close this window",MOD+"⇧W"],["Save a version",MOD+"⌥S"],["Settings",MOD+","],["This shortcuts page","F1 / "+MOD+"/"],["Split the pane",MOD+"\\"],["Split the pane: a new one below it",MOD+"⌥\\"],["Go to the first / second pane",MOD+"1 / "+MOD+"2"],["Save and close the focused tab",MOD+"W"],["Reopen the last closed tab",MOD+"⇧T"],["Next tab / previous tab","⌃Tab / ⌃⇧Tab"],["Outline: show or hide",MOD+"⇧O"],["Right panel views: Outline, Review, Versions, Assistant",MOD+"⌥1–4"],["Sidebar: show or hide",MOD+"B"],["Vault tree",MOD+"E"],["Title bar: show or hide",MOD+"⇧S"],["Focus mode, leave with F9 or Esc","F9"],["New folder",MOD+"⌥⇧N"],["Panel: rename","F2"],["Panel: duplicate",MOD+"D"],["Panel: move to the trash","Delete"],["Toggle a task",MOD+"↵"],["Bold",MOD+"⌥B"],["Italic",MOD+"I"],["Underline",MOD+"U"],["Strikethrough",MOD+"⇧X"],["Highlight",MOD+"⇧H"],["Inline code",MOD+"⇧K"],["Link",MOD+"K"],["Comment",MOD+"⇧M"],["Find in the note",MOD+"F"],["Find and replace in the note",MOD+"R"],["Bigger text, smaller text, default size",MOD+"= / "+MOD+"− / "+MOD+"0"],["Insert a block","/"]];
 const mkTab=(id,pv)=>({k:"note",id,preview:!!pv,live:null,scroll:0});
 const S={panes:[{tabs:[],act:null}],focus:0,side:true,sideover:false,rhide:false,bandhide:false,focusMode:false,
-  rview:"outline",mode:"system",size:16,allTasks:false,fq:"today | overdue",fhelp:false,filters:FPRESETS.map(f=>[...f]),folders:["Projects","Projects/Inkuno","Areas"],renaming:null,width:"Normal",motion:true,reveal:true,nums:true,cont:true,spell:false,
+  rview:"outline",mode:"system",size:16,allTasks:false,fq:"today | overdue",fhelp:false,filters:FPRESETS.map(f=>[...f]),folders:["Projects","Projects/Inkuno","Areas"],width:"Normal",spacing:"Normal",launch:"Restore all windows",openIn:"In this window",motion:true,reveal:true,nums:true,cont:true,spell:false,
   page:"Appearance",closed:{},listen:null,keys:KEYS.map(k=>[...k]),draft:null,vfield:false,reply:null,replies:{},review:false,fcard:null,reopen:[],ofold:{}};
 {const hm={k:"home",preview:false,scroll:0},t=mkTab("week",false);S.panes[0].tabs.push(hm,t);S.panes[0].act=hm}
 const curTab=()=>S.panes[S.focus].act;
@@ -1643,79 +1656,96 @@ function applyLayout(){
   app.dataset.mode=S.mode;
   app.style.setProperty("--s",S.size/15);
   app.style.setProperty("--measure",{Narrow:"560px",Normal:"800px",Wide:"920px"}[S.width]);
+  app.style.setProperty("--lh",{Compact:"1.45",Normal:"1.68",Relaxed:"1.85",Loose:"2"}[S.spacing]);
 }
 
 /* ---------- Render: sidebar, band, panes, right panel ---------- */
 function treeHTML(path,depth){
-  const cur=curId(),R=S.renaming;
+  const cur=curId();
   const pad=d=>`style="padding-left:${8+d*16}px"`;
-  const rn=(val,label)=>`<input class="rn" id="rn" value="${esc(val)}" aria-label="${label}" spellcheck="false" autocomplete="off">`;
   const kids=S.folders.filter(f=>parentOf(f)===path).sort((x,y)=>baseOf(x).localeCompare(baseOf(y)));
   const notes=VAULT.filter(k=>NOTES[k]&&(NOTES[k].folder||"")===path);
   let out="";
   kids.forEach(f=>{
     const closed=!!S.closed[f],cnt=VAULT.filter(k=>NOTES[k]&&under(NOTES[k].folder||"",f)).length;
-    if(R&&R.kind==="folder"&&R.key===f) out+=`<div class="row rnrow" ${pad(depth)}>${ic("folder")}${rn(baseOf(f),"Folder name")}</div>`;
-    else out+=`<button class="row${closed?" closed":""}" ${pad(depth)} data-fold="${esc(f)}" data-fctx="${esc(f)}" data-drop="${esc(f)}" draggable="true" data-drag="folder:${esc(f)}">${ic("folder")}<span>${esc(baseOf(f))}</span><span class="cnt">${cnt||""}</span>${ic("chev",'class="chev"')}</button>`;
+    out+=`<button class="row${closed?" closed":""}" ${pad(depth)} data-fold="${esc(f)}" data-fctx="${esc(f)}" data-drop="${esc(f)}" draggable="true" data-drag="folder:${esc(f)}">${ic("folder")}<span>${esc(baseOf(f))}</span><span class="cnt">${cnt||""}</span>${ic("chev",'class="chev"')}</button>`;
     if(!closed) out+=treeHTML(f,depth+1);
   });
   notes.forEach(k=>{
-    if(R&&R.kind==="note"&&R.key===k) out+=`<div class="row rnrow" ${pad(depth)}>${ic("note")}${rn(NOTES[k].title,"Note name")}</div>`;
-    else out+=`<button class="row${cur===k?" sel":""}" ${pad(depth)} data-open="${k}" data-ctx="${k}" draggable="true" data-drag="note:${k}" ${path?`data-drop="${esc(path)}"`:'data-drop=""'}>${ic("note")}<span>${esc(NOTES[k].title)}</span></button>`;
+    out+=`<button class="row${cur===k?" sel":""}" ${pad(depth)} data-open="${k}" data-ctx="${k}" draggable="true" data-drag="note:${k}" ${path?`data-drop="${esc(path)}"`:'data-drop=""'}>${ic("note")}<span>${esc(NOTES[k].title)}</span></button>`;
   });
   return out;
 }
 function renderSide(){
   const cur=curId(), onSet=curTab()&&curTab().k==="set", onHome=!curTab()||curTab().k==="home", onTasks=curTab()&&curTab().k==="tasks";
-  const R=S.renaming;
-  const r=id=>R&&R.kind==="note"&&R.key===id?`<div class="row rnrow" style="padding-left:8px">${ic("note")}<input class="rn" id="rn" value="${esc(NOTES[id].title)}" aria-label="Note name" spellcheck="false"></div>`
-    :`<button class="row${cur===id?" sel":""}" data-open="${id}" data-ctx="${id}" draggable="true" data-drag="note:${id}" data-drop="Scratch">${ic("note")}<span>${esc(NOTES[id].title)}</span></button>`;
+  /* Scratch rows: not dragged and not a drop target. A scratch note is filed with Keep in vault… */
+  const r=id=>`<button class="row${cur===id?" sel":""}" data-open="${id}" data-ctx="${id}">${ic("note")}<span>${esc(NOTES[id].title)}</span></button>`;
   const sc=S.closed.Scratch;
   const st=$("#side .tree")?.scrollTop||0;
+  /* Row order as in the app (shell/sidebar.rs quiet_top): Home, Tasks, Search, Today, then the Notes heading */
   $("#side").innerHTML=`<div class="top"><div class="lights"><i></i><i></i><i></i></div><button class="ib" data-act="side" aria-label="Hide sidebar" title="Hide sidebar (${MOD}B)">${ic("sidebar")}</button></div>
     <button class="row${onHome?" sel":""}" data-act="home">${ic("home")}<span>Home</span></button>
-    <button class="row" data-act="pal">${ic("search")}<span>Search</span><kbd>${MOD}P</kbd></button>
-    <button class="row${cur==="today"?" sel":""}" data-open="today" data-ctx="today">${ic("today")}<span>Today</span></button>
     <button class="row${onTasks?" sel":""}" data-act="tasks">${ic("task")}<span>Tasks</span><span class="cnt" title="Open tasks">${openTaskList().length}</span></button>
-    <div class="sect" data-drop="" data-fctx="">Notes<span class="sacts"><button class="ib" data-act="newfolder" aria-label="New folder" title="New folder">${ic("fplus")}</button><button class="ib" data-act="new" aria-label="New note" title="New note (${MOD}⇧N)">${ic("plus")}</button></span></div>
+    <button class="row" data-act="pal" title="Find or create a note">${ic("search")}<span>Search</span><kbd>${MOD}P</kbd></button>
+    <button class="row${cur==="today"?" sel":""}" data-open="today" data-ctx="today">${ic("today")}<span>Today</span></button>
+    <div class="sect" data-drop="" data-fctx="">Notes<span class="sacts"><button class="ib" data-act="newfolder" aria-label="New folder" title="New folder (${MOD}⌥⇧N)">${ic("fplus")}</button><button class="ib" data-act="new" aria-label="New note" title="New note (${MOD}⌥N)">${ic("plus")}</button></span></div>
     <div class="tree" data-drop="">${treeHTML("",0)}</div>
     <div class="scr">
-      <button class="sect" data-fold="Scratch" data-drop="Scratch" style="width:100%;border:0;background:none;text-align:left;cursor:pointer">Scratch<span style="margin-left:auto;display:grid">${ic("chev",`width="12" height="12" style="transition:transform .15s;transform:rotate(${sc?"-90":"0"}deg)"`)}</span></button>
+      <button class="sect" data-fold="Scratch" style="width:100%;border:0;background:none;text-align:left;cursor:pointer">Scratch<span style="margin-left:auto;display:grid">${ic("chev",`width="12" height="12" style="transition:transform .15s;transform:rotate(${sc?"-90":"0"}deg)"`)}</span></button>
       ${sc?"":SCRATCH.map(r).join("")}
     </div>
     <div class="foot"><button class="row${onSet?" sel":""}" data-act="settings">${ic("settings")}<span>Settings</span><kbd>${MOD},</kbd></button></div>`;
   const tr=$("#side .tree");if(tr)tr.scrollTop=st;
-  const inp=$("#rn");if(inp){inp.focus();inp.select();inp.onkeydown=e=>{e.stopPropagation();if(e.key==="Enter"){e.preventDefault();commitRename(inp.value)}if(e.key==="Escape"){cancelRename()}};inp.onblur=()=>{if(S.renaming)commitRename(inp.value)}}
 }
 
 /* ---------- File operations ---------- */
 const folderOf=id=>SCRATCH.includes(id)?"Scratch":(NOTES[id].folder||"");
 const where=f=>f===""?"Notes":f==="Scratch"?"Scratch":f;
+const REVEAL=MAC?"Reveal in Finder":"Show in the file manager";
+const relOf=id=>(NOTES[id].folder?NOTES[id].folder+"/":"")+NOTES[id].title+".md";
+/* The app's prompt for a name (shell/menu.rs ask): a one-line field where the palette shows, top centre.
+   Enter applies, Esc cancels. apply returns false to keep the field open (a bad or taken name). */
+function ask(label,value,apply){
+  closeMenus();closePal();
+  const s=document.createElement("div");s.className="scrim";s.onclick=closePal;app.append(s);
+  const p=document.createElement("div");p.className="pop pal ask";p.setAttribute("role","dialog");p.setAttribute("aria-label",label);
+  p.innerHTML=`<div class="mlabel">${esc(label)}</div><input id="askq" value="${esc(value)}" aria-label="${esc(label)}" autocomplete="off" spellcheck="false"><div class="ft"><span><kbd>↵</kbd>apply</span><span><kbd>esc</kbd>cancel</span></div>`;
+  app.append(p);const inp=p.querySelector("input");inp.focus();inp.select();
+  inp.onkeydown=e=>{e.stopPropagation();if(e.key==="Enter"){e.preventDefault();if(apply(inp.value)!==false)closePal()}else if(e.key==="Escape"){e.preventDefault();closePal()}};
+}
+/* A confirmation for what cannot be undone (the app's ask_destroy): the line, then the button that names the count */
+function confirmBox(text,yes,run){
+  closeMenus();closePal();
+  const s=document.createElement("div");s.className="scrim";s.onclick=closePal;app.append(s);
+  const p=document.createElement("div");p.className="pop pal ask";p.setAttribute("role","alertdialog");p.setAttribute("aria-label",text);
+  p.innerHTML=`<div class="cbtext">${esc(text)}</div><div class="cbacts"><button class="btn" data-cb="no">Cancel</button><button class="btn danger" data-cb="yes">${esc(yes)}</button></div>`;
+  app.append(p);const no=p.querySelector('[data-cb="no"]');no.focus();
+  p.onclick=e=>{const b=e.target.closest("[data-cb]");if(!b)return;e.stopPropagation();closePal();if(b.dataset.cb==="yes")run()};
+  p.onkeydown=e=>{e.stopPropagation();if(e.key==="Escape"){e.preventDefault();closePal()}};
+}
 function startRename(kind,key){
   if(kind==="note"&&key==="today")return toast("The daily note keeps its date as its name");
-  if(kind==="note"&&SCRATCH.includes(key))S.closed.Scratch=false;
-  if(kind==="note"){let f=NOTES[key].folder||"";while(f&&f!=="Scratch"){S.closed[f]=false;f=parentOf(f)}}
-  S.renaming={kind,key};renderSide();
+  ask("Rename: new name",kind==="note"?NOTES[key].title:baseOf(key),v=>commitRename({kind,key},v));
 }
-function cancelRename(){const R=S.renaming;S.renaming=null;if(R&&R.fresh&&R.kind==="folder")S.folders=S.folders.filter(f=>f!==R.key);renderSide()}
-function commitRename(v){
-  const R=S.renaming;if(!R)return;const name=(v||"").trim(),bad=badName(name);
-  if(bad){toast(bad);return}
+function commitRename(R,v){
+  const name=(v||"").trim(),bad=badName(name);
+  if(bad){toast(bad);return false}
   if(R.kind==="note"){
-    const n=NOTES[R.key],old=n.title;S.renaming=null;
-    if(name===old){renderSide();return}
+    const n=NOTES[R.key],old=n.title;
+    if(name===old)return true;
     const f=folderOf(R.key),list=f==="Scratch"?SCRATCH:VAULT;
-    if(list.some(k=>k!==R.key&&NOTES[k]&&(f==="Scratch"||(NOTES[k].folder||"")===f)&&NOTES[k].title.toLowerCase()===name.toLowerCase())){S.renaming=R;toast(`“${name}.md” already exists in ${where(f)}`);return}
+    if(list.some(k=>k!==R.key&&NOTES[k]&&(f==="Scratch"||(NOTES[k].folder||"")===f)&&NOTES[k].title.toLowerCase()===name.toLowerCase())){toast(`“${name}.md” already exists in ${where(f)}`);return false}
     const L=n.md.split("\n");if(L[0]==="# "+old)L[0]="# "+name;n.md=L.join("\n");n.title=name;
     const links=relink([[old+".md",name+".md"]]);keepTabs(R.key);renderAll();
     toast(`Renamed to “${name}.md”${links?` · updated links in ${links} note${links>1?"s":""}`:""}`);
   } else {
-    const old=R.key,np=(parentOf(old)?parentOf(old)+"/":"")+name;S.renaming=null;
-    if(np===old){renderSide();return}
-    if(S.folders.includes(np)||np==="Scratch"){S.renaming=R;toast(`A folder called “${name}” already exists here`);return}
+    const old=R.key,np=(parentOf(old)?parentOf(old)+"/":"")+name;
+    if(np===old)return true;
+    if(S.folders.includes(np)||np==="Scratch"){toast(`A folder called “${name}” already exists here`);return false}
     const links=moveFolderPath(old,np);renderAll();
-    toast(R.fresh?`New folder “${name}”`:`Renamed folder to “${name}”${links?` · updated links in ${links} note${links>1?"s":""}`:""}`);
+    toast(`Renamed folder to “${name}”${links?` · updated links in ${links} note${links>1?"s":""}`:""}`);
   }
+  return true;
 }
 function moveFolderPath(old,np){
   S.folders=S.folders.map(f=>under(f,old)?np+f.slice(old.length):f);
@@ -1723,13 +1753,19 @@ function moveFolderPath(old,np){
   Object.keys(S.closed).forEach(k=>{if(under(k,old)){S.closed[np+k.slice(old.length)]=S.closed[k];delete S.closed[k]}});
   return relink([[old+"/",np+"/"]]);
 }
+/* New folder: the field says where it goes, as in the app: Folder name, in « Inkuno » */
 function newFolder(parent=""){
-  let name="New folder",i=2;const p=x=>(parent?parent+"/":"")+x;while(S.folders.includes(p(name)))name="New folder "+i++;
-  S.folders.push(p(name));if(parent)S.closed[parent]=false;
-  S.renaming={kind:"folder",key:p(name),fresh:true};renderSide();
+  ask(parent?`Folder name, in « ${baseOf(parent)} »`:"Folder name","",v=>{
+    const name=(v||"").trim(),bad=badName(name);if(bad){toast(bad);return false}
+    const np=(parent?parent+"/":"")+name;
+    if(S.folders.includes(np)||np==="Scratch"){toast(`A folder called “${name}” already exists here`);return false}
+    S.folders.push(np);if(parent){let f=parent;while(f){S.closed[f]=false;f=parentOf(f)}}
+    renderSide();toast(`New folder “${name}” in ${where(parent)}`);return true;
+  });
 }
 function moveNote(id,dest){
   if(id==="today")return toast("The daily note stays in Daily");
+  if(dest==="Scratch")return toast("Notes do not move into Scratch. A scratch note leaves it with Keep in vault…");
   const from=folderOf(id);if(from===dest)return;
   const n=NOTES[id],list=dest==="Scratch"?SCRATCH:VAULT;
   if(list.some(k=>k!==id&&NOTES[k]&&(dest==="Scratch"||(NOTES[k].folder||"")===dest)&&NOTES[k].title===n.title))return toast(`“${n.title}.md” already exists in ${where(dest)}`);
@@ -1749,52 +1785,131 @@ function moveFolder(path,destParent){
   moveFolderPath(path,np);if(destParent)S.closed[destParent]=false;renderAll();
   toast(`Moved “${baseOf(path)}” to ${where(destParent)}`,()=>{moveFolderPath(np,path);renderAll()});
 }
+/* The trash: every note or folder moved to it waits here until Restore or Empty the trash… */
+const TRASH=[];
+function homeIfEmpty(p){if(!p.tabs.length){const h={k:"home",preview:false,scroll:0};p.tabs.push(h);p.act=h}}
+function dropTabs(gone){S.panes.forEach(p=>{p.tabs=p.tabs.filter(t=>!((t.k==="note"||t.k==="cmp")&&gone(t.id)));if(!p.tabs.includes(p.act))p.act=p.tabs[0]||null;homeIfEmpty(p)})}
 function trashFolder(path){
   const ids=VAULT.filter(k=>under(NOTES[k].folder||"",path)),fs=S.folders.filter(f=>under(f,path));
   const snapV=[...VAULT];
-  ids.forEach(k=>{VAULT.splice(VAULT.indexOf(k),1);S.panes.forEach(p=>{p.tabs=p.tabs.filter(t=>!(t.k==="note"&&t.id===k));if(!p.tabs.includes(p.act))p.act=p.tabs[0]||null})});
-  S.folders=S.folders.filter(f=>!under(f,path));renderAll();
-  toast(`Moved “${baseOf(path)}”${ids.length?` and ${ids.length} note${ids.length>1?"s":""}`:""} to Trash`,()=>{VAULT.splice(0,VAULT.length,...snapV);S.folders.push(...fs);renderAll()});
+  ids.forEach(k=>VAULT.splice(VAULT.indexOf(k),1));dropTabs(k=>ids.includes(k));
+  S.folders=S.folders.filter(f=>!under(f,path));
+  const item={k:"folder",path,title:baseOf(path),from:parentOf(path),ids,fs};TRASH.unshift(item);renderAll();
+  toast(`Moved “${baseOf(path)}”${ids.length?` and ${ids.length} note${ids.length>1?"s":""}`:""} to Trash`,()=>{VAULT.splice(0,VAULT.length,...snapV);S.folders.push(...fs);TRASH.splice(TRASH.indexOf(item),1);renderAll()});
+}
+function ensureFolder(f){const add=[];while(f&&!S.folders.includes(f)){add.push(f);f=parentOf(f)}S.folders.push(...add)}
+function restoreTrashed(item){
+  TRASH.splice(TRASH.indexOf(item),1);
+  if(item.k==="note"){
+    const n=NOTES[item.id];ensureFolder(item.from);n.folder=item.from;
+    let t=n.title,i=2;while(VAULT.some(k=>(NOTES[k].folder||"")===item.from&&NOTES[k].title===t))t=n.title+" "+i++;
+    if(t!==n.title){const L=n.md.split("\n");if(L[0]==="# "+n.title)L[0]="# "+t;n.md=L.join("\n");n.title=t}
+    VAULT.push(item.id);
+  } else {
+    ensureFolder(item.from);item.fs.forEach(f=>{if(!S.folders.includes(f))S.folders.push(f)});VAULT.push(...item.ids);
+  }
+  renderAll();toast(`Restored: ${item.title}`);
+}
+function emptyTrash(){
+  const n=TRASH.length;if(!n)return toast("The trash is empty");
+  confirmBox("Empty the trash? It cannot be undone: ~/Dropbox/Notes/.trash",`Delete ${n} item${n>1?"s":""} for good`,()=>{
+    TRASH.forEach(it=>(it.k==="note"?[it.id]:it.ids).forEach(k=>delete NOTES[k]));TRASH.length=0;
+    renderAll();toast(`${n} item${n>1?"s":""} deleted from the trash`);
+  });
+}
+/* Restore from the trash…: a list where the palette shows. Its first row empties the trash (the app's library.rs) */
+function openTrash(){
+  closeMenus();closePal();
+  const s=document.createElement("div");s.className="scrim";s.onclick=closePal;app.append(s);
+  const p=document.createElement("div");p.className="pop pal trashl";p.setAttribute("role","dialog");p.setAttribute("aria-label","Restore from the trash");
+  p.innerHTML=`<div class="mlabel">Restore from the trash</div><div class="list" role="listbox">
+    <div class="pr" role="option" data-tr="empty"><div class="t">${ic("trash")}<span>Empty the trash… (${TRASH.length})</span></div></div>
+    ${TRASH.map((it,k)=>`<div class="pr" role="option"><div class="t">${ic(it.k==="note"?"note":"folder")}<span>${esc(it.title)}${it.k==="folder"&&it.ids.length?` <small>· ${it.ids.length} note${it.ids.length>1?"s":""}</small>`:""}</span><kbd>${esc(where(it.from))}</kbd><button class="btn rsto" data-tr="${k}">Restore</button></div></div>`).join("")||'<div class="ptext">Nothing in the trash. Move to Trash on a note or a folder puts it here.</div>'}
+  </div><div class="ft"><span>Restore puts an item back in the folder it came from</span></div>`;
+  app.append(p);
+  p.onclick=e=>{const b=e.target.closest("[data-tr]");if(!b)return;e.stopPropagation();const k=b.dataset.tr;closePal();if(k==="empty")emptyTrash();else restoreTrashed(TRASH[+k])};
+  p.tabIndex=-1;p.focus();p.onkeydown=e=>{e.stopPropagation();if(e.key==="Escape")closePal()};
+}
+function purgeVersions(){
+  const n=Object.values(NOTES).reduce((a,x)=>a+(x.vers||[]).length,0);
+  if(!n)return toast("No saved versions to purge");
+  confirmBox("Purge all saved versions of the vault? The notes stay. It cannot be undone.",`Delete ${n} saved version${n>1?"s":""} for good`,()=>{Object.values(NOTES).forEach(x=>{if(x.vers)x.vers=[]});renderAll();toast(`${n} saved version${n>1?"s":""} purged`)});
+}
+function openAside(id){
+  if(S.panes.length<2){const t=mkTab(id,false);S.panes.push({tabs:[t],act:t});S.focus=1;renderAll();return}
+  openNote(id,{pv:false,pane:S.focus===0?1:0});
+}
+function keepInVault(id){
+  const n=NOTES[id],old={title:n.title,md:n.md},j=SCRATCH.indexOf(id);if(j<0)return;
+  let t=n.title,i=2;while(VAULT.some(k=>(NOTES[k].folder||"")===""&&NOTES[k].title===t))t=n.title+" "+i++;
+  if(t!==n.title){const L=n.md.split("\n");if(L[0]==="# "+n.title)L[0]="# "+t;n.md=L.join("\n");n.title=t}
+  SCRATCH.splice(j,1);VAULT.push(id);n.folder="";keepTabs(id);renderAll();
+  toast(`Kept “${t}” in Notes`,()=>{VAULT.splice(VAULT.indexOf(id),1);SCRATCH.splice(j,0,id);n.folder="Scratch";n.title=old.title;n.md=old.md;renderAll()});
+}
+function deleteScratch(id){
+  const j=SCRATCH.indexOf(id);if(j<0)return;
+  SCRATCH.splice(j,1);dropTabs(k=>k===id);renderAll();
+  toast(`Deleted “${NOTES[id].title}”`,()=>{SCRATCH.splice(j,0,id);renderAll()});
 }
 function moveMenu(x,y,kind,key){
   const cur=kind==="note"?folderOf(key):parentOf(key);
   const all=["",...[...S.folders].sort()].filter(f=>kind==="note"||!under(f,key));
-  const items=[{t:"Move to",label:true}].concat(all.map(f=>({t:f===""?"Notes (top level)":baseOf(f),icon:f===""?"note":"folder",indent:f?f.split("/").length:0,cur:f===cur,run:()=>kind==="note"?moveNote(key,f):moveFolder(key,f)})));
-  if(kind==="note")items.push("-",{t:"Scratch",icon:"pen",cur:cur==="Scratch",run:()=>moveNote(key,"Scratch")});
-  menu(x,y,items);
+  /* No Scratch row: a note does not move into Scratch */
+  menu(x,y,[{t:"Move to",label:true}].concat(all.map(f=>({t:f===""?"Notes (top level)":baseOf(f),icon:f===""?"note":"folder",indent:f?f.split("/").length:0,cur:f===cur,run:()=>kind==="note"?moveNote(key,f):moveFolder(key,f)}))));
 }
+/* Menus in the app's order and words (shell/menu.rs menu_groups), with "New folder here" and "Move to Trash" */
 function noteMenu(x,y,id){
+  const reveal={t:REVEAL,icon:"open",run:()=>toast(MAC?"Shows the file in Finder":"Shows the file in the file manager")};
+  if(SCRATCH.includes(id))return menu(x,y,[
+    {t:"Open",icon:"note",run:()=>openNote(id,{pv:false})},
+    {t:"Open to the side",icon:"split",run:()=>openAside(id)},"-",
+    {t:"Keep in vault…",icon:"folder",run:()=>keepInVault(id)},"-",
+    {t:"Copy path",icon:"copy",run:()=>copy(tabPath({k:"note",id}),"Copied the file path")},reveal,"-",
+    {t:"Delete",icon:"trash",danger:true,run:()=>deleteScratch(id)}]);
+  const f=id==="today"?"":(NOTES[id].folder||"");
   menu(x,y,[
     {t:"Open",icon:"note",run:()=>openNote(id,{pv:false})},
-    {t:"Open in new tab",icon:"open",kbd:MOD+"click",run:()=>openNote(id,{pv:false})},"-",
+    {t:"Open to the side",icon:"split",run:()=>openAside(id)},"-",
+    {t:"New note here",icon:"plus",run:()=>newNote("Untitled",f)},
+    {t:"New folder here",icon:"fplus",kbd:MOD+"⌥⇧N",run:()=>newFolder(f)},"-",
+    {t:"Copy the [[link]]",icon:"link",run:()=>copy(`[[${NOTES[id].title}]]`,"Copied the [[link]]")},
+    {t:"Copy path",icon:"copy",run:()=>copy(tabPath({k:"note",id}),"Copied the file path")},
+    {t:"Copy relative path",icon:"copy",run:()=>copy(relOf(id),"Copied the relative path")},reveal,"-",
+    {t:"Duplicate",icon:"dup",kbd:MOD+"D",run:()=>duplicate(id)},
     {t:"Rename",icon:"pen",kbd:"F2",run:()=>startRename("note",id)},
-    {t:"Move to…",icon:"move",run:()=>moveMenu(x,y,"note",id)},
-    {t:"Duplicate",icon:"dup",run:()=>duplicate(id)},
-    {t:"Copy path",icon:"copy",run:()=>copy(tabPath({k:"note",id}),"Copied the file path")},"-",
-    {t:"Move to Trash",icon:"trash",danger:true,run:()=>trash(id)}]);
+    {t:"Move to…",icon:"move",run:()=>moveMenu(x,y,"note",id)},"-",
+    {t:"Move to Trash",icon:"trash",danger:true,kbd:"Delete",run:()=>trash(id)}]);
 }
 function folderMenu(x,y,f){
   const top=f==="";
   menu(x,y,[
     {t:"New note here",icon:"plus",run:()=>newNote("Untitled",f)},
-    {t:"New folder here",icon:"fplus",run:()=>newFolder(f)},
+    {t:"New folder here",icon:"fplus",kbd:MOD+"⌥⇧N",run:()=>newFolder(f)},
     ...(top?[]:["-",
+    {t:"Copy path",icon:"copy",run:()=>copy("~/Dropbox/Notes/"+f,"Copied the folder path")},
+    {t:"Copy relative path",icon:"copy",run:()=>copy(f,"Copied the relative path")},
+    {t:REVEAL,icon:"open",run:()=>toast(MAC?"Shows the folder in Finder":"Shows the folder in the file manager")},"-",
     {t:"Rename",icon:"pen",kbd:"F2",run:()=>startRename("folder",f)},
-    {t:"Move to…",icon:"move",run:()=>moveMenu(x,y,"folder",f)},
-    {t:"Copy path",icon:"copy",run:()=>copy("~/Dropbox/Notes/"+f,"Copied the folder path")},"-",
-    {t:"Move to Trash",icon:"trash",danger:true,run:()=>trashFolder(f)}])]);
+    {t:"Move to…",icon:"move",run:()=>moveMenu(x,y,"folder",f)},"-",
+    {t:"Move to Trash",icon:"trash",danger:true,kbd:"Delete",run:()=>trashFolder(f)}])]);
+}
+function tabMenu(x,y,pi,ti){
+  menu(x,y,[
+    {t:"Close",icon:"x",kbd:MOD+"W",run:()=>closeTab(pi,ti)},
+    {t:"Close other tabs",run:()=>closeOtherTabs(pi,ti)},
+    {t:"Close all tabs in this pane",run:()=>closeTabsInPane(pi)}]);
 }
 const tabHTML=(t,on,pi,ti)=>`<div class="tab${on?" on":""}${t.preview?" prev":""}${t.dirty?" dirty":""}" role="tab" tabindex="0" aria-selected="${on}" data-tp="${pi}" data-ti="${ti}" title="${esc(tabPath(t))}"><span class="tt">${esc(tabTitle(t))}</span><span class="x" data-close="${pi}:${ti}" role="button" aria-label="Close tab">${ic("x")}<i class="udot"></i></span></div>`;
 function renderBand(){
   $("#band").innerHTML=`<div class="blights"><i></i><i></i><i></i></div><button class="ib bopen" data-act="side" aria-label="Show sidebar" title="Show sidebar (${MOD}B)">${ic("sidebar")}</button>`
     +S.panes.map((p,pi)=>`<div class="ptabs${pi===S.focus?"":" dim"}" data-ptabs="${pi}">${p.tabs.map((t,ti)=>tabHTML(t,p.act===t,pi,ti)).join("")}</div>`).join("")
-    +`<button class="ib${S.rhide?"":" on"}" data-act="rtog" aria-label="Right panel" title="Right panel (${MOD}⇧O)">${ic("rpanel")}</button>`;
+    +`<button class="ib${S.rhide?"":" on"}" data-act="rtog" aria-label="Right panel" title="Right panel: Outline, Review, Versions, Assistant">${ic("rpanel")}</button>`;
 }
 function emptyHTML(){
   const ago=["ideas","read"].map(id=>`<button class="ecard" data-open="${id}" data-perm="1"><b>${ic("note")}${esc(NOTES[id].title)}</b><span>${esc(clean(NOTES[id].md.split("\n").find(l=>l&&!/^#/.test(l))||""))}</span></button>`).join("");
   return `<div class="empty"><button class="ewrite" data-act="new">Write here…</button><div class="ecards">
     <button class="ecard" data-act="today"><b>${ic("today")}Today</b><span>${esc(dayName(DAY0))} · open the daily note</span></button>
-    <button class="ecard" data-act="new"><b>${ic("plus")}New note</b><span>A vault note in ~/Documents/Notes</span><kbd>${MOD}⇧N</kbd></button>
+    <button class="ecard" data-act="new"><b>${ic("plus")}New note</b><span>A vault note in ~/Dropbox/Notes</span><kbd>${MOD}⌥N</kbd></button>
     <button class="ecard" data-act="pal"><b>${ic("search")}Search</b><span>Find a note or run a command</span><kbd>${MOD}P</kbd></button>
   </div><div class="emlab">From a month ago</div><div class="ecards">${ago}</div></div>`;
 }
@@ -1809,7 +1924,7 @@ function homeHTML(){
   const recent=[...VAULT,...SCRATCH].filter(k=>NOTES[k]).sort((a,b)=>(AGE_D[a]??-1)-(AGE_D[b]??-1)).slice(0,5);
   return `<div class="home">
   <div class="eb">${esc(dayName(DAY0))}</div><h1>Today</h1>
-  <div class="hacts"><button class="hact" data-act="new">${ic("plus")}New note<kbd>${MOD}⇧N</kbd></button><button class="hact" data-act="new-scratch">${ic("pen")}Scratch note<kbd>${MOD}N</kbd></button><button class="hact" data-act="pal">${ic("search")}Search<kbd>${MOD}P</kbd></button></div>
+  <div class="hacts"><button class="hact" data-act="new">${ic("plus")}New note<kbd>${MOD}⌥N</kbd></button><button class="hact" data-act="new-scratch">${ic("pen")}Scratch<kbd>${MOD}N</kbd></button><button class="hact" data-act="pal">${ic("search")}Search<kbd>${MOD}P</kbd></button></div>
   <div class="hgrid"><div class="hcol">
     <button class="today" data-act="today"><span class="today-top"><span class="ring"><svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="19" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="23" cy="23" r="19" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-frac)).toFixed(2)}"/></svg><b>${done}/${tk.length}</b></span>
       <span class="today-copy"><b>Daily note</b><small>${tk.length?`${done} of ${tk.length} tasks done`:"No tasks yet"} · Daily/${isoDay(DAY0)}.md</small></span></span>
@@ -1899,7 +2014,7 @@ function renderPanes(){
 }
 function viewHTML(t,nid){
   const v=S.rview;
-  if(!nid) return `<div class="ptext">Open a note to see its ${v==="outline"?"outline":v==="comments"?"comments":v==="versions"?"versions":"assistant"}.</div>`;
+  if(!nid) return `<div class="ptext">Open a note to see its ${v==="outline"?"outline":v==="comments"?"review":v==="versions"?"versions":"assistant"}.</div>`;
   const md=NOTES[nid].md;
   if(v==="outline"){
     const hs=parse(md).filter(b=>b.k==="h");let skip=0,rows="";
@@ -1913,10 +2028,10 @@ function viewHTML(t,nid){
   }
   if(v==="comments"){
     const cs=commentsOf(md);
-    let h=`<div class="rh">Comments<span style="color:var(--faint);font-weight:500">${cs.length}</span></div>`;
+    let h=`<div class="rh">Review<span style="color:var(--faint);font-weight:500">${cs.length}</span></div>`;
     if(S.draft&&S.draft.id===nid) h+=`<div class="cc"><div class="qp">${esc(S.draft.q)}</div><input class="field" id="cdraft" placeholder="Add a comment, then press Enter"><div class="ca"><button class="btn primary" data-act="csave">Comment</button><button class="btn" data-act="ccancel">Cancel</button></div></div>`;
     h+=cs.map(c=>{const reps=S.replies[nid+":"+c.at]||[];return `<div class="cc${S.fcard===c.at?" foc":""}" data-cc="${c.at}"><div class="ch"><b>${esc(c.who)}</b><span>${esc(c.time||"Today")}</span></div><div class="qp">${esc(c.passage)}</div><div class="ct">${esc(c.text)}</div>${reps.map(r=>`<div class="rp">${esc(r)}</div>`).join("")}${S.reply===c.at?`<input class="field" data-replyf="${c.at}" placeholder="Reply, then press Enter">`:""}<div class="ca"><button class="btn" data-act="resolve" data-at="${c.at}">Resolve</button><button class="btn" data-act="reply" data-at="${c.at}">Reply</button></div></div>`}).join("");
-    return h||(S.draft?h:`<div class="ptext">No comments on this note. Select text and choose Comment.</div>`);
+    return h||(S.draft?h:`<div class="ptext">Nothing to review in this note: no comments and no pending changes. Select text and choose Comment.</div>`);
   }
   if(v==="versions"){
     const vs=NOTES[nid].vers||[];
@@ -1928,33 +2043,41 @@ function viewHTML(t,nid){
 function renderRight(){
   const t=curTab(), nid=t&&t.id||null, cnt=nid?commentsOf(NOTES[nid].md).length:0;
   const b=(v,icn,label,key)=>`<button class="ib${S.rview===v?" on":""}" data-view="${v}" aria-label="${label}" title="${label} (${key})">${ic(icn)}${v==="comments"&&cnt?`<span class="badge">${cnt}</span>`:""}</button>`;
-  $("#rpanel").innerHTML=`<div class="rsw">${b("outline","outline","Outline",MOD+"⌥1")}${b("comments","comment","Comments",MOD+"⌥2")}${b("versions","history","Versions",MOD+"⌥3")}${b("assist","spark","Assistant",MOD+"⌥4")}</div><div class="rbody">${viewHTML(t,nid)}</div>`;
+  $("#rpanel").innerHTML=`<div class="rsw">${b("outline","outline","Outline",MOD+"⌥1")}${b("comments","comment","Review",MOD+"⌥2")}${b("versions","history","Versions",MOD+"⌥3")}${b("assist","spark","Assistant",MOD+"⌥4")}</div><div class="rbody">${viewHTML(t,nid)}</div>`;
 }
-const PAGES=[["Appearance","palette"],["Editor","pen"],["Files","folder"],["Shortcuts","keyboard"],["About","info"]];
+/* Settings pages and words of shell/settings_tab.rs */
+const PAGES=[["Appearance","palette"],["Editor","pen"],["Files","folder"],["Windows","split"],["Shortcuts","keyboard"],["About","info"]];
 function settingsHTML(){
   const seg=(key,opts,cur)=>`<div class="seg" role="group">${opts.map(o=>`<button class="${String(cur)===String(o)?"on":""}" data-set="${key}" data-v="${o}">${o}</button>`).join("")}</div>`;
   const sw=(key,on,label)=>`<button class="sw${on?" on":""}" data-toggle="${key}" role="switch" aria-checked="${on}" aria-label="${label}"></button>`;
   const row=(b,s,c)=>`<div class="sr"><div class="lbl"><b>${b}</b>${s?`<span>${s}</span>`:""}</div>${c}</div>`;
+  const vers=Object.values(NOTES).reduce((a,x)=>a+(x.vers||[]).length,0);
   let page;
   if(S.page==="Appearance") page=`<h1>Appearance</h1><div class="grp"><div class="card">
-      ${row("Theme","Quiet, light or dark like the system",seg("mode",["System","Light","Dark"],S.mode[0].toUpperCase()+S.mode.slice(1)))}
-      ${row("Text size","Body text; headings and the interface follow",seg("size",[14,15,16,18],S.size))}
-      ${row("Page width","The width of the text column",seg("width",["Narrow","Normal","Wide"],S.width))}
-      ${row("Motion","Short fades when panels open",sw("motion",S.motion,"Motion"))}
-    </div></div><div class="grp"><h2>More themes</h2><div class="card">${row("Theme list","Inkuno Light, Inkuno Dark, Nord, Solarized and 9 more",`<button class="btn" data-act="themes">Choose…</button>`)}</div></div>`;
+      ${row("Theme","Quiet follows the system unless a light or dark theme is chosen",seg("mode",["System","Light","Dark"],S.mode[0].toUpperCase()+S.mode.slice(1)))}
+      ${row("Text size",MAC?"Also ⌘+ and ⌘−":"Also Ctrl+ and Ctrl−",seg("size",[14,15,16,18],S.size))}
+      ${row("Line spacing","The space between the lines of the text and of code",seg("spacing",["Compact","Normal","Relaxed","Loose"],S.spacing))}
+      ${row("Page width","The column the text is set in",seg("width",["Narrow","Normal","Wide"],S.width))}
+      ${row("Animations","Short fades when a panel or a folder opens",sw("motion",S.motion,"Animations"))}
+    </div></div><div class="grp"><h2>More themes</h2><div class="card">${row("Theme list","Inkuno Light, Inkuno Dark, Nord, Solarized and 9 more",`<button class="btn" data-act="themes">More themes…</button>`)}</div></div>`;
   else if(S.page==="Editor") page=`<h1>Editor</h1><div class="grp"><div class="card">
       ${row("Show Markdown on the current line","The line you are on shows its # ** and - [ ] so you can edit them",sw("reveal",S.reveal,"Show Markdown"))}
-      ${row("Line numbers in code blocks","",sw("nums",S.nums,"Line numbers"))}
+      ${row("Code line numbers","Numbers beside the lines of a code block",sw("nums",S.nums,"Code line numbers"))}
       ${row("Continue lists on Enter","A new item, or leave the list on an empty one",sw("cont",S.cont,"Continue lists"))}
       ${row("Check spelling","",sw("spell",S.spell,"Check spelling"))}
     </div></div>`;
   else if(S.page==="Files") page=`<h1>Files</h1><div class="grp"><div class="card">
       ${row("Notes folder","~/Dropbox/Notes · one .md file per note · the same folder as on iPhone",`<button class="btn" data-act="folder">Change…</button>`)}
       ${row("Scratch folder","Notes/Scratch · inside the notes folder, so iPhone sees it too","")}
-      ${row("Trash","Deleted notes wait in .trash for 30 days",`<button class="btn" data-act="trashinfo">Open Trash</button>`)}
+      ${row("Trash",`Notes and folders moved to the trash wait in .trash · ${TRASH.length} item${TRASH.length===1?"":"s"}`,`<span style="display:flex;gap:8px"><button class="btn" data-act="trashopen">Open Trash</button><button class="btn" data-act="trashempty">Empty the trash…</button></span>`)}
+      ${row("Saved versions",`Every version of every note, in the hidden .inkuno folder · ${vers} saved`,`<button class="btn" data-act="purge">Purge versions…</button>`)}
+    </div></div>`;
+  else if(S.page==="Windows") page=`<h1>Windows</h1><div class="grp"><div class="card">
+      ${row("On launch","The windows that open when Inkuno starts",seg("launch",["Restore all windows","Last folder only","Blank note"],S.launch))}
+      ${row("Open folder","Where a folder chosen in a window opens: a folder already open comes to the front",seg("openIn",["In this window","In new window"],S.openIn))}
     </div></div>`;
   else if(S.page==="Shortcuts") page=`<h1>Shortcuts</h1><p class="ptext" style="padding:0">Click a key to change it. Press Esc to cancel.</p><div class="card">${S.keys.map((k,n)=>`<div class="sr"><div class="lbl"><b style="font-weight:400">${esc(k[0])}</b></div><button class="kchip${S.listen===n?" listen":""}" data-key="${n}">${S.listen===n?"Press keys…":esc(k[1])}</button></div>`).join("")}</div>`;
-  else page=`<h1>About</h1><div class="card">${row("Inkuno","Plain Markdown notes. Everything you write renders the same on GitHub.","")}${row("Design","Quiet theme · Inter, Source Serif 4 and JetBrains Mono · Redesign V4","")}</div>`;
+  else page=`<h1>About</h1><div class="card">${row("Inkuno","Plain Markdown notes. Everything you write renders the same on GitHub.","")}${row("Version","The app shows inkuno and its version here","Prototype v5.1")}${row("Design","Quiet theme · Inter, Source Serif 4 and JetBrains Mono · prototype v5.1 (2026-12-16)","")}</div>`;
   return `<div class="setwrap"><nav class="snav" aria-label="Settings pages">${PAGES.map(([p,i])=>`<button class="row${S.page===p?" sel":""}" data-page="${p}">${ic(i)}<span>${p}</span></button>`).join("")}</nav><div class="set">${page}</div></div>`;
 }
 function renderAll(){applyLayout();renderSide();renderBand();renderPanes();renderRight()}
@@ -2009,16 +2132,30 @@ function openCompare(v){
   if(!t){t={k:"cmp",id:v.id,ver:v,preview:false,scroll:0};p.tabs.push(t)}
   p.act=t;renderAll();
 }
+/* Every tab can close. A pane whose last tab closes shows a Home tab, and Home stays when it is the only tab */
 function closeTab(pi,ti){
   const p=S.panes[pi],t=p.tabs[ti];if(!t)return;
-  S.reopen.push({...t});
+  if(t.k==="home"&&p.tabs.length===1){p.act=t;renderAll();return}
+  if(t.k!=="home")S.reopen.push({...t});
   p.tabs.splice(ti,1);
   if(p.act===t)p.act=p.tabs[Math.min(ti,p.tabs.length-1)]||null;
-  renderAll();
+  homeIfEmpty(p);renderAll();
+}
+function closeOtherTabs(pi,ti){
+  const p=S.panes[pi],keep=p.tabs[ti];if(!keep)return;
+  p.tabs.forEach(t=>{if(t!==keep&&t.k!=="home")S.reopen.push({...t})});
+  p.tabs=[keep];p.act=keep;renderAll();
+}
+function closeTabsInPane(pi){
+  const p=S.panes[pi];
+  p.tabs.forEach(t=>{if(t.k!=="home")S.reopen.push({...t})});
+  p.tabs=[];homeIfEmpty(p);renderAll();
 }
 function closeActiveTab(){const p=S.panes[S.focus];if(p.act)closeTab(S.focus,p.tabs.indexOf(p.act))}
 function reopenTab(){
-  const t=S.reopen.pop();if(!t)return toast("No closed tab to reopen");
+  let t=S.reopen.pop();
+  while(t&&(t.k==="note"||t.k==="cmp")&&!(t.id==="today"||VAULT.includes(t.id)||SCRATCH.includes(t.id)))t=S.reopen.pop();
+  if(!t)return toast("No closed tab to reopen");
   const p=S.panes[S.focus];p.tabs.push(t);p.act=t;renderAll();
 }
 function cycleTab(dir){
@@ -2050,10 +2187,13 @@ function setLive(pi,at){
   if(el){el.classList.add("live");if(el.classList.contains("k-math"))renderPanes()}
 }
 function trash(id){
-  const list=VAULT.includes(id)?VAULT:SCRATCH,i=list.indexOf(id);if(i<0)return;
-  list.splice(i,1);
-  S.panes.forEach(p=>{p.tabs=p.tabs.filter(t=>!(t.k==="note"&&t.id===id));if(!p.tabs.includes(p.act))p.act=p.tabs[0]||null});
-  renderAll();toast(`Moved “${NOTES[id].title}” to Trash`,()=>{list.splice(i,0,id);renderAll()});
+  if(id==="today")return toast("The daily note stays in Daily");
+  if(SCRATCH.includes(id))return deleteScratch(id);
+  const i=VAULT.indexOf(id);if(i<0)return;
+  VAULT.splice(i,1);
+  const item={k:"note",id,title:NOTES[id].title,from:NOTES[id].folder||""};TRASH.unshift(item);
+  dropTabs(k=>k===id);
+  renderAll();toast(`Moved “${NOTES[id].title}” to Trash`,()=>{VAULT.splice(i,0,id);TRASH.splice(TRASH.indexOf(item),1);renderAll()});
 }
 function newNote(title="Untitled",folder=""){
   if(folder==="Scratch")return newScratch();
@@ -2066,7 +2206,11 @@ function newScratch(){
   openNote(k);setLive(S.focus,0);toast("New scratch note in Notes/Scratch");
 }
 function duplicate(id){
-  const k="n"+Date.now();NOTES[k]={...NOTES[id],title:NOTES[id].title+" copy",folder:folderOf(id)==="Scratch"?"":(NOTES[id].folder||""),vers:[]};VAULT.push(k);renderAll();toast("Duplicated");
+  /* The copy takes the first free name, as the app's names.rs does: Week plan 2 */
+  const f=folderOf(id)==="Scratch"||id==="today"?"":(NOTES[id].folder||"");let t=NOTES[id].title+" 2",i=3;
+  while(VAULT.some(k=>(NOTES[k].folder||"")===f&&NOTES[k].title===t))t=NOTES[id].title+" "+i++;
+  const L=NOTES[id].md.split("\n");if(L[0]==="# "+NOTES[id].title)L[0]="# "+t;
+  const k="n"+Date.now();NOTES[k]={...NOTES[id],title:t,folder:f,md:L.join("\n"),vers:[]};VAULT.push(k);renderAll();toast(`Duplicated as “${t}.md”`);
 }
 function toggleSide(){
   if(app.getBoundingClientRect().width<=720)S.sideover=!S.sideover;else S.side=!S.side;
@@ -2156,17 +2300,22 @@ function review(){
 }
 
 /* ---------- Slash menu and link pickers ---------- */
+/* Slash menu: the names and order of inkuno-logic/src/slash.rs, typed as /name */
 const SL=[
  {g:1,t:"Heading 1",tok:"/h1",lab:"H1",md:"# Heading"},{g:1,t:"Heading 2",tok:"/h2",lab:"H2",md:"## Heading"},{g:1,t:"Heading 3",tok:"/h3",lab:"H3",md:"### Heading"},
  {g:1,t:"Bullet list",tok:"/list",icon:"ul",md:"- Item"},{g:1,t:"Numbered list",tok:"/num",icon:"ol",md:"1. Item"},{g:1,t:"Task",tok:"/todo",icon:"task",md:"- [ ] To do"},
  {g:1,t:"Quote",tok:"/quote",icon:"quote",md:"> Quote"},{g:1,t:"Code block",tok:"/code",icon:"code",md:"```rust\nfn main() {}\n```"},
  {t:"Table",tok:"/table",icon:"table",md:"| Column | Column |\n|--|--|\n| Cell | Cell |"},
- {t:"Note",tok:"/note",icon:"alert",md:"> [!NOTE]\n> Something worth knowing."},
- {t:"Warning",tok:"/warning",icon:"alert",md:"> [!WARNING]\n> Something to be careful about."},
- {t:"Divider",tok:"/hr",icon:"hr",md:"---"},{t:"Link",tok:"/link",icon:"link",md:"[link text](https://example.com)"},
- {t:"Image",tok:"/image",icon:"image",md:"![A picture](picture.png)"},{t:"Math",tok:"/math",icon:"math",md:"$$\nE = mc^2\n$$"},
- {t:"Link to note",tok:"/wiki",icon:"link",pick:"note"},{t:"Link to date",tok:"/date",icon:"today",pick:"date"},
- {t:"Diagram",tok:"/mermaid",icon:"diagram",md:"```mermaid\ngraph LR\n  Idea --> Note\n```"}];
+ {t:"Panel: note",tok:"/note",icon:"alert",md:"> [!NOTE]\n> Something worth knowing."},
+ {t:"Panel: warning",tok:"/warning",icon:"alert",md:"> [!WARNING]\n> Something to be careful about."},
+ {t:"Divider",tok:"/rule",icon:"hr",md:"---"},{t:"Link",tok:"/link",icon:"link",md:"[link text](https://example.com)"},
+ {t:"Picture",tok:"/image",icon:"image",md:"![A picture](picture.png)"},{t:"Formula",tok:"/math",icon:"math",md:"$$\nE = mc^2\n$$"},
+ {t:"Mermaid diagram",tok:"/mermaid",icon:"diagram",md:"```mermaid\ngraph LR\n  Idea --> Note\n```"},
+ {t:"Backlink to a file",tok:"/backlink",icon:"link",pick:"note"},{t:"Link to date",tok:"/linkdate",icon:"today",pick:"date"},
+ {t:"Panel: tip",tok:"/tip",icon:"alert",md:"> [!TIP]\n> A shorter way to do it."},
+ {t:"Panel: important",tok:"/important",icon:"alert",md:"> [!IMPORTANT]\n> Something the reader must not miss."},
+ {t:"Panel: danger",tok:"/caution",icon:"alert",md:"> [!CAUTION]\n> Something that can go wrong."},
+ {t:"Front matter: tags, aliases",tok:"/meta",icon:"md",front:true}];
 let slash=null;
 const phEl=()=>document.querySelector(`[data-ps="${S.focus}"] .ph`);
 function openSlash(end){
@@ -2187,7 +2336,12 @@ function drawSlash(){
   p.innerHTML=html;app.append(p);placeNear(p,phEl());
   p.onclick=e=>{const b=e.target.closest("[data-sl]");if(b){const it=slash.items[+b.dataset.sl];it.pick?openPicker(it.pick):insert(it)}};
 }
-function insert(s){const at=slash?slash.at:null;addParagraph(s.md,`Added ${s.t.toLowerCase()}: ${s.md.split("\n")[0]}`,at)}
+function frontMatter(){
+  const id=curId();slash=null;closeMenus();if(!id)return;const n=NOTES[id];
+  if(/^---\n/.test(n.md))return toast("This note already has front matter");
+  n.md="---\ntags: []\naliases: []\n---\n"+n.md;keepTabs(id);renderAll();toast("Added front matter: tags, aliases");
+}
+function insert(s){if(s.front)return frontMatter();const at=slash?slash.at:null;addParagraph(s.md,`Added ${s.t.toLowerCase()}: ${s.md.split("\n")[0]}`,at)}
 function openPicker(kind){
   closeMenus();const at=slash?slash.at:null;slash=null;
   const ph=phEl();if(!ph)return;
@@ -2195,7 +2349,7 @@ function openPicker(kind){
     ?VAULT.concat(SCRATCH).filter(k=>k!==curId()).map(k=>({label:NOTES[k].title,sub:NOTES[k].folder||"Notes",k}))
     :[0,1,2,3,4,5,6].map(n=>{const d=new Date(DAY0.getFullYear(),DAY0.getMonth(),DAY0.getDate()-n);return{label:dayName(d),sub:n?isoDay(d):"Today",d}});
   const p=document.createElement("div");p.className="pop slash";p.setAttribute("role","listbox");
-  p.innerHTML=`<div class="mlabel">${kind==="note"?"Link to note":"Link to date"}</div>`+items.map((it,k)=>`<button class="mi" data-pick="${k}">${ic(kind==="note"?"note":"today")}<span>${esc(it.label)}</span><span class="tok">${esc(it.sub)}</span></button>`).join("");
+  p.innerHTML=`<div class="mlabel">${kind==="note"?"Backlink to a file":"Link to date"}</div>`+items.map((it,k)=>`<button class="mi" data-pick="${k}">${ic(kind==="note"?"note":"today")}<span>${esc(it.label)}</span><span class="tok">${esc(it.sub)}</span></button>`).join("");
   app.append(p);placeNear(p,ph);
   p.onclick=e=>{
     const b=e.target.closest("[data-pick]");if(!b)return;const it=items[+b.dataset.pick];
@@ -2226,41 +2380,49 @@ function changeAct(accept){
   toast(accept?"Accepted the change":"Rejected the change");
 }
 const GO=["This block","Formatting","Notes","Window"];
+/* Palette commands: keys from shell/keymap.rs; names from the app where it has the command */
 const CMDS=()=>{const split2=S.panes.length>1;return [
  {g:"This block",t:"Heading 1",i:"pen",run:()=>retype("# ")},
  {g:"This block",t:"Heading 2",i:"pen",run:()=>retype("## ")},
  {g:"This block",t:"Bullet list",i:"ul",run:()=>retype("- ")},
  {g:"This block",t:"Task",i:"task",run:()=>retype("- [ ] ")},
  {g:"This block",t:"Quote",i:"quote",run:()=>retype("> ")},
- {g:"Formatting",t:"Bold",i:"bold",run:()=>toast("Bold: wraps the selection in **")},
- {g:"Formatting",t:"Italic",i:"italic",run:()=>toast("Italic: wraps the selection in *")},
- {g:"Formatting",t:"Strikethrough",i:"strike",run:()=>toast("Strikethrough: wraps the selection in ~~")},
- {g:"Formatting",t:"Inline code",i:"code",run:()=>toast("Inline code: wraps the selection in `")},
- {g:"Formatting",t:"Link",i:"link",run:()=>toast("Link: makes [selection](url)")},
+ {g:"Formatting",t:"Bold",i:"bold",k:MOD+"⌥B",run:()=>toast("Bold: wraps the selection in **")},
+ {g:"Formatting",t:"Italic",i:"italic",k:MOD+"I",run:()=>toast("Italic: wraps the selection in *")},
+ {g:"Formatting",t:"Strikethrough",i:"strike",k:MOD+"⇧X",run:()=>toast("Strikethrough: wraps the selection in ~~")},
+ {g:"Formatting",t:"Inline code",i:"code",k:MOD+"⇧K",run:()=>toast("Inline code: wraps the selection in `")},
+ {g:"Formatting",t:"Link",i:"link",k:MOD+"K",run:()=>toast("Link: makes [selection](url)")},
  {g:"Notes",t:"Accept the change",i:"check",k:MOD+"↵",run:()=>changeAct(true)},
  {g:"Notes",t:"Reject the change",i:"x",k:MOD+"⌫",run:()=>changeAct(false)},
  {g:"Notes",t:"Accept all changes",i:"check",run:()=>curId()&&resolveAll(curId(),true)},
  {g:"Notes",t:"Reject all changes",i:"x",run:()=>curId()&&resolveAll(curId(),false)},
- {g:"Notes",t:"New note",i:"plus",k:MOD+"⇧N",run:()=>newNote()},
+ {g:"Notes",t:"New note",i:"plus",k:MOD+"⌥N",run:()=>newNote()},
  {g:"Notes",t:"New scratch note",i:"pen",k:MOD+"N",run:newScratch},
- {g:"Notes",t:"New folder",i:"fplus",run:()=>newFolder("")},
+ {g:"Notes",t:"New folder",i:"fplus",k:MOD+"⌥⇧N",run:()=>newFolder("")},
  {g:"Notes",t:"Rename this note",i:"pen",k:"F2",run:()=>{const id=curId();id?startRename("note",id):toast("Open a note first")}},
  {g:"Notes",t:"Move this note to…",i:"move",run:()=>{const id=curId();if(!id)return toast("Open a note first");const r=$("#band").getBoundingClientRect();moveMenu(r.left+r.width/2-100,r.bottom+8,"note",id)}},
+ {g:"Notes",t:"Restore from the trash…",i:"trash",run:openTrash},
+ {g:"Notes",t:"Empty the trash…",i:"trash",run:emptyTrash},
+ {g:"Notes",t:"Purge versions…",i:"history",run:purgeVersions},
+ {g:"Window",t:"New window",i:"open",k:MOD+"⇧N",run:()=>toast("Opens a new empty window, with no folder yet")},
  {g:"Window",t:"Show or hide the sidebar",i:"sidebar",k:MOD+"B",run:toggleSide},
  {g:"Window",t:"Show or hide the title bar",i:"sidebar",k:MOD+"⇧S",run:toggleBand},
  {g:"Window",t:"Split pane right",i:"split",k:MOD+"\\",run:split,hide:split2},
- {g:"Window",t:"Close pane",i:"x",k:MOD+"\\",run:()=>closePane(S.focus),hide:!split2},
+ {g:"Window",t:"Close pane",i:"x",run:()=>closePane(S.focus),hide:!split2},
  {g:"Window",t:"Focus pane 1",i:"split",k:MOD+"1",run:()=>focusPane(0),hide:!split2},
  {g:"Window",t:"Focus pane 2",i:"split",k:MOD+"2",run:()=>focusPane(1),hide:!split2},
  {g:"Window",t:"Focus mode",i:"find",k:"F9",run:toggleFocus},
  {g:"Window",t:"Outline",i:"outline",k:MOD+"⇧O",run:()=>panelView("outline")},
- {g:"Window",t:"Comments",i:"comment",k:MOD+"⌥2",run:()=>panelView("comments")},
+ {g:"Window",t:"Review",i:"comment",k:MOD+"⌥2",run:()=>panelView("comments")},
  {g:"Window",t:"Versions",i:"history",k:MOD+"⌥3",run:()=>panelView("versions")},
  {g:"Window",t:"Assistant",i:"spark",k:MOD+"⌥4",run:()=>panelView("assist")},
  {g:"Window",t:"Show or hide the right panel",i:"rpanel",run:()=>{S.rhide=!S.rhide;renderAll()}},
  {g:"Notes",t:"Save version",i:"history",k:MOD+"⌥S",run:()=>panelView("versions",true)},
  {g:"Notes",t:"Review this note",i:"spark",run:review},
  {g:"Window",t:"Close tab",i:"x",k:MOD+"W",run:closeActiveTab},
+ {g:"Window",t:"Close other tabs",i:"x",run:()=>{const p=S.panes[S.focus];closeOtherTabs(S.focus,p.tabs.indexOf(p.act))}},
+ {g:"Window",t:"Close all tabs in this pane",i:"x",run:()=>closeTabsInPane(S.focus)},
+ {g:"Window",t:"Reopen the last closed tab",i:"open",k:MOD+"⇧T",run:reopenTab},
  {g:"Window",t:"Settings",i:"settings",k:MOD+",",run:()=>openSettings()},
  {g:"Window",t:"Home",i:"home",run:openHome},
  {g:"Window",t:"Tasks",i:"task",run:()=>openTasksTab()},
@@ -2270,6 +2432,7 @@ const CMDS=()=>{const split2=S.panes.length>1;return [
  {g:"Window",t:"Settings: Appearance",i:"palette",run:()=>openSettings("Appearance")},
  {g:"Window",t:"Settings: Editor",i:"pen",run:()=>openSettings("Editor")},
  {g:"Window",t:"Settings: Files",i:"folder",run:()=>openSettings("Files")},
+ {g:"Window",t:"Settings: Windows",i:"split",run:()=>openSettings("Windows")},
  {g:"Window",t:"Settings: Shortcuts",i:"keyboard",k:"F1",run:()=>openSettings("Shortcuts")},
  {g:"Window",t:"Settings: About",i:"info",run:()=>openSettings("About")},
  {g:"Window",t:"Theme: System",i:"palette",run:()=>{S.mode="system";renderAll()}},
@@ -2281,14 +2444,14 @@ const CMDS=()=>{const split2=S.panes.length>1;return [
  {g:"Window",t:"Text size larger",i:"width",k:MOD+"=",run:()=>zoom(1)},
  {g:"Window",t:"Text size smaller",i:"width",k:MOD+"−",run:()=>zoom(-1)},
  {g:"Window",t:"Text size reset",i:"width",k:MOD+"0",run:()=>zoom(0)},
- {g:"Notes",t:"Copy as Markdown",i:"md",run:()=>{const id=curId();if(id)copy(NOTES[id].md,"Copied the note as Markdown")}},
+ {g:"Notes",t:"Copy as Markdown",i:"md",k:MOD+"⇧C",run:()=>{const id=curId();if(id)copy(NOTES[id].md,"Copied the note as Markdown")}},
  {g:"Notes",t:"Design log",i:"info",run:openDlog}].filter(c=>!c.hide).sort((a,b)=>GO.indexOf(a.g)-GO.indexOf(b.g))};
 function openPal(q=""){
   closeMenus();closePal();pal={act:0,items:[]};
   const s=document.createElement("div");s.className="scrim";s.onclick=closePal;app.append(s);
   const p=document.createElement("div");p.className="pop pal";p.setAttribute("role","dialog");p.setAttribute("aria-label","Search");
   p.innerHTML=`${ic("search",'class="si"')}<input id="palq" placeholder="Search notes, or type > for commands" autocomplete="off" aria-label="Search"><div class="list" id="pall" role="listbox"></div>
-    <div class="ft"><span><kbd>↵</kbd>open</span><span><kbd>${MOD.trim()} ↵</kbd>new tab</span><span><kbd>&gt;</kbd>commands</span></div>`;
+    <div class="ft"><span><kbd>↵</kbd>open</span><span><kbd>${MOD.trim()} ↵</kbd>other pane</span><span><kbd>&gt;</kbd>commands</span></div>`;
   app.append(p);const inp=$("#palq");inp.value=q;inp.oninput=()=>{pal.act=0;drawPal()};drawPal();inp.focus();
 }
 function closePal(){document.querySelectorAll(".pal,.scrim").forEach(e=>e.remove());pal=null}
@@ -2329,15 +2492,43 @@ function drawPal(){
   list.onclick=e=>{const r=e.target.closest(".pr");if(r)runPal(+r.dataset.k)};
   list.querySelector(".act")?.scrollIntoView({block:"nearest"});
 }
-function runPal(k){
+function runPal(k,aside){
   const it=pal?.items[k];closePal();
   if(!it)return;
   if(it.create)return newNote(it.create);
-  it.cmd?it.run():openNote(it.id,{pv:false});
+  it.cmd?it.run():aside?openAside(it.id):openNote(it.id,{pv:false});
 }
 
 /* ---------- Design log and guide ---------- */
 const DLOG_HTML=`
+<h3>v5.1: the prototype matches the app <span class="v4">2026-12-16</span></h3>
+<p>Desktop v5.1 takes its labels, menus, shortcuts and settings from the desktop app (<code>crates/inkuno/src/shell</code>, <code>inkuno-logic/src/slash.rs</code>). Where the app is being changed to adopt a prototype behaviour, the prototype keeps that behaviour (list below the table).</p>
+<div class="tblw"><table><thead><tr><th>Area</th><th>What changed in v5.1</th><th>App source</th></tr></thead><tbody>
+<tr><td>Rename, New folder</td><td>A one-line field where the palette shows, top centre, filled with the name. Its label is <i>Rename: new name</i> or <i>Folder name, in « Inkuno »</i>. Enter applies, Esc cancels. The tree has no inline rename now. The name rules and messages are the same as before</td><td><code>menu.rs</code> (ask)</td></tr>
+<tr><td>Note menu</td><td>Open, Open to the side · New note here, New folder here · Copy the [[link]], Copy path, Copy relative path, Reveal in Finder · Duplicate, Rename, Move to… · Move to Trash</td><td><code>menu.rs</code> menu_groups</td></tr>
+<tr><td>Folder menu</td><td>New note here, New folder here · Copy path, Copy relative path, Reveal in Finder · Rename, Move to… · Move to Trash</td><td><code>menu.rs</code></td></tr>
+<tr><td>Scratch</td><td>A note cannot be dragged into Scratch, and Move to… has no Scratch row. A Scratch row's menu: Open, Open to the side · Keep in vault… · Copy path, Reveal in Finder · Delete</td><td><code>menu.rs</code></td></tr>
+<tr><td>Tab menu</td><td>Right-click a tab: Close, Close other tabs, Close all tabs in this pane</td><td><code>menu.rs</code></td></tr>
+<tr><td>Home tab</td><td>When the last tab of a pane closes, a Home tab shows in the strip. Closing Home when it is the only tab keeps it. The app opens with Home active and the previous note tab beside it</td><td>Prototype (the app adopts it)</td></tr>
+<tr><td>Trash</td><td>Move to Trash puts notes and folders in a real trash. Settings › Files › Open Trash and the palette's <i>Restore from the trash…</i> open a list. Its first row is <i>Empty the trash… (n)</i>, then each item with the folder it came from and Restore. Empty asks first and names the count: <i>Delete 3 items for good</i></td><td><code>library.rs</code>, <code>palette.rs</code></td></tr>
+<tr><td>Shortcuts</td><td>Every key shown in a tooltip, menu, palette row, Home button or Settings › Shortcuts is the app's: New note ⌘⌥N, New scratch note ⌘N, New window ⌘⇧N, New folder ⌘⌥⇧N, Bold ⌘⌥B (⌘B is the sidebar), Inline code ⌘⇧K, Comment ⌘⇧M, Toggle task ⌘↩, Split ⌘\\, Close tab ⌘W, Reopen tab ⌘⇧T, Palette ⌘P, Commands ⌘⇧P or F10, Shortcuts F1 or ⌘/</td><td><code>keymap.rs</code></td></tr>
+<tr><td>Right panel</td><td>The Comments view is called Review: comments and pending changes in one feed</td><td><code>sidebar.rs</code>, <code>keymap.rs</code></td></tr>
+<tr><td>Sidebar</td><td>Rows in the app's order: Home, Tasks, Search, Today, then the Notes heading with its New folder and New note buttons</td><td><code>sidebar.rs</code> quiet_top</td></tr>
+<tr><td>Settings</td><td>New <i>Windows</i> page: On launch (Restore all windows, Last folder only, Blank note) and Open folder (In this window, In new window). Appearance › Line spacing (Compact, Normal, Relaxed, Loose); Motion is called Animations. Files › Trash has Empty the trash…; Files › Saved versions has Purge versions…</td><td><code>settings_tab.rs</code></td></tr>
+<tr><td>Slash menu</td><td>The app's names and order: Panel: note, Panel: warning, Divider, Link, Picture, Formula, Mermaid diagram, Backlink to a file, Link to date, Panel: tip, Panel: important, Panel: danger, Front matter: tags, aliases</td><td><code>slash.rs</code></td></tr>
+<tr><td>Duplicate</td><td>The copy takes the first free name: <i>Week plan 2</i></td><td><code>names.rs</code></td></tr>
+</tbody></table></div>
+<p><b>Kept from the prototype</b> (the app is being changed to adopt them): the labels <i>Move to Trash</i> and <i>New folder here</i> (the app says "Move to the trash" and "New folder"), the move message <i>Moved “X” to Folder</i> with Undo, the New folder button on the Notes heading, right-click on Home's Recent notes, Settings › Files › Open Trash, the palette's <i>Rename this note</i>, and Home as a real tab.</p>
+<p><b>Not in the app yet</b> (checked in the code on 2026-12-16):</p>
+<ul>
+<li>Editor › Check spelling: the app has no spell check.</li>
+<li>Editor › Continue lists on Enter as a switch: the app always continues lists.</li>
+<li>Editor › Show Markdown on the current line as a switch: the desktop app has no such setting (the iPhone app has one).</li>
+<li>Home as a tab in the strip when every tab is closed: the app shows Home on an empty pane.</li>
+<li>Open Trash in Settings › Files: the app has Empty the trash… there, and the list opens from the palette.</li>
+<li>Undo in the message after a move, and right-click on Home's Recent notes.</li>
+</ul>
+<p><b>In the app, not drawn here:</b> Icon… and Show as a list in the tree menus; the Editor rows Font, Code font, Math font, Formatting bar, Line numbers, Revision author and Assistant command; Files › Open last notes on start and Config files.</p>
 <h3>V4: redesign and review <span class="v4">2026-12-10</span></h3>
 <p>The desktop now uses the iPhone V2 look: a paper ground, a white sheet, one green accent, Inter for the interface and Source Serif 4 for titles and headings. Behaviour from V3 is unchanged unless the table says so.</p>
 <h3>Review findings and changes</h3>
@@ -2416,14 +2607,14 @@ const DLOG_HTML=`
 function openDlog(){
   closeDlog();
   const d=document.createElement("aside");d.id="dlog";d.className="dlog";d.setAttribute("aria-label","Design log");
-  d.innerHTML=`<header><h2>Design log</h2><span style="font-size:12px;color:var(--faint)">V4 · 2026-12-10</span><button class="ib" data-dlog="close" aria-label="Close design log" title="Close (Esc)">${ic("x")}</button></header><div class="dbody" tabindex="0">${DLOG_HTML}</div>`;
+  d.innerHTML=`<header><h2>Design log</h2><span style="font-size:12px;color:var(--faint)">Desktop · v5.1 · 2026-12-16</span><button class="ib" data-dlog="close" aria-label="Close design log" title="Close (Esc)">${ic("x")}</button></header><div class="dbody" tabindex="0">${DLOG_HTML}</div>`;
   document.body.append(d);d.querySelector("[data-dlog]").onclick=closeDlog;d.querySelector(".dbody").focus();
 }
 function closeDlog(){document.getElementById("dlog")?.remove()}
 function toggleGuide(){
   const g=document.querySelector(".guide");if(g){g.remove();return}
   const el=document.createElement("div");el.className="guide";
-  el.innerHTML=`<b>Try it</b><ul><li>Home: tick a task; it changes the note it lives in</li><li>Click a tree row to preview a note; double-click to keep the tab</li><li>Click a line to show its Markdown</li><li>Select text, then Comment</li><li><kbd>${MOD.trim()} \\</kbd> splits the pane; click a pane to focus it</li><li><kbd>F9</kbd> focus mode, <kbd>${MOD.trim()} ⇧S</kbd> hides the title bar</li><li>Right panel: Outline, Comments, Versions, Assistant</li><li><kbd>F1</kbd> opens Shortcuts</li></ul><button class="ib" data-act="guide" aria-label="Close">${ic("x")}</button>`;
+  el.innerHTML=`<b>Try it</b><ul><li>Home: tick a task; it changes the note it lives in</li><li>Click a tree row to preview a note; double-click to keep the tab</li><li>Click a line to show its Markdown</li><li>Select text, then Comment</li><li><kbd>${MOD.trim()} \\</kbd> splits the pane; click a pane to focus it</li><li><kbd>F9</kbd> focus mode, <kbd>${MOD.trim()} ⇧S</kbd> hides the title bar</li><li>Right panel: Outline, Review, Versions, Assistant</li><li>Right-click a tab, a tree row, a Scratch row or a Home recent note</li><li>Close every tab: Home stays as the last tab</li><li>Settings › Files › Open Trash, or the palette: Restore from the trash…</li><li><kbd>F1</kbd> opens Shortcuts</li></ul><button class="ib" data-act="guide" aria-label="Close">${ic("x")}</button>`;
   app.append(el);
 }
 
@@ -2434,10 +2625,10 @@ function showBar(){
   const doc=sel.anchorNode&&(sel.anchorNode.nodeType===1?sel.anchorNode:sel.anchorNode.parentElement)?.closest(".doc");
   if(!doc||!doc.dataset.note)return;
   const r=sel.getRangeAt(0).getBoundingClientRect();if(!r.width)return;
-  const B=[["Text ▾","Turn into heading, list or quote",null],["bold","Bold: wraps the selection in **",MOD+"B"],["italic","Italic: wraps the selection in *",MOD+"I"],["strike","Strikethrough: wraps the selection in ~~",MOD+"⇧X"],["code","Inline code: wraps the selection in `",MOD+"E"],["link","Link: makes [selection](url)",MOD+"K"],null,["comment","Comment on the line this text sits on",null]];
+  const B=[["Text ▾","Turn into heading, list or quote",null],["bold","Bold: wraps the selection in **",MOD+"⌥B"],["italic","Italic: wraps the selection in *",MOD+"I"],["strike","Strikethrough: wraps the selection in ~~",MOD+"⇧X"],["code","Inline code: wraps the selection in `",MOD+"⇧K"],["link","Link: makes [selection](url)",MOD+"K"],null,["comment","Comment on the line this text sits on",MOD+"⇧M"]];
   const b=document.createElement("div");b.className="fbar";b.setAttribute("role","toolbar");b.setAttribute("aria-label","Format");
   b.innerHTML=B.map((x,j)=>!x?`<span class="sep"></span>`:x[0]==="comment"
-    ?`<button data-fb="${j}" title="${x[1]}" aria-label="Comment" style="display:flex;align-items:center;gap:4px;padding:0 8px 0 6px">${ic("comment")}<span style="font-size:12px;font-weight:500">Comment</span></button>`
+    ?`<button data-fb="${j}" title="${x[1]}  ${x[2]}" aria-label="Comment" style="display:flex;align-items:center;gap:4px;padding:0 8px 0 6px">${ic("comment")}<span style="font-size:12px;font-weight:500">Comment</span></button>`
     :`<button data-fb="${j}" title="${x[1]}${x[2]?"  "+x[2]:""}" aria-label="${x[1]}">${ICON[x[0]]?ic(x[0]):`<span style="padding:0 4px;font-weight:500">${x[0]}</span>`}</button>`).join("");
   document.body.append(b);
   b.style.left=Math.max(8,Math.min(innerWidth-b.offsetWidth-8,r.left+r.width/2-b.offsetWidth/2))+"px";
@@ -2482,7 +2673,9 @@ function act(v,el){
     case"reply":S.reply=S.reply===+el.dataset.at?null:+el.dataset.at;renderRight();document.querySelector("[data-replyf]")?.focus();break;
     case"firstchange":{const t=curTab(),ps=t&&t.k==="note"?pendingLines(NOTES[t.id].md):[];if(ps.length){setLive(S.focus,ps[0]);document.querySelector(`[data-ps="${S.focus}"] .b.live`)?.scrollIntoView({block:"nearest"})}break}
     case"folder":toast("Opens a folder picker");break;
-    case"trashinfo":toast("Trash keeps notes in .trash inside your notes folder");break;
+    case"trashopen":openTrash();break;
+    case"trashempty":emptyTrash();break;
+    case"purge":purgeVersions();break;
     case"themes":openPal(">Theme");break;
     case"new-scratch":newScratch();break;
   }
@@ -2501,7 +2694,7 @@ document.addEventListener("click",e=>{
   if(t.closest(".rn"))return;
   const f=t.closest("[data-fold]");if(f){const k=f.dataset.fold;S.closed[k]=!S.closed[k];renderSide();return}
   const pg=t.closest("[data-page]");if(pg){S.page=pg.dataset.page;renderPanes();return}
-  const st=t.closest("[data-set]");if(st){const k=st.dataset.set,v=st.dataset.v;if(k==="mode")S.mode=v.toLowerCase();if(k==="size")S.size=+v;if(k==="width")S.width=v;renderAll();return}
+  const st=t.closest("[data-set]");if(st){const k=st.dataset.set,v=st.dataset.v;if(k==="mode")S.mode=v.toLowerCase();else if(k==="size")S.size=+v;else S[k]=v;renderAll();return}
   const sw=t.closest("[data-toggle]");if(sw){const k=sw.dataset.toggle;S[k]=!S[k];renderAll();return}
   const kc=t.closest("[data-key]");if(kc){S.listen=+kc.dataset.key;renderPanes();return}
   const cm=t.closest(".cm,.cdot");if(cm){S.rhide=false;S.rview="comments";S.fcard=+cm.dataset.cid;renderAll();document.querySelector(`[data-cc="${S.fcard}"]`)?.scrollIntoView({block:"nearest"});return}
@@ -2520,6 +2713,7 @@ document.addEventListener("click",e=>{
   if(!bl&&pane&&!getSelection().toString()&&!t.closest(".ph")&&!t.closest(".pill"))setLive(+pane.dataset.pane,null);
 });
 document.addEventListener("contextmenu",e=>{
+  const tb=e.target.closest(".tab");if(tb){e.preventDefault();tabMenu(e.clientX,e.clientY,+tb.dataset.tp,+tb.dataset.ti);return}
   const fr=e.target.closest("[data-fctx]");if(fr&&!e.target.closest("[data-ctx]")){e.preventDefault();folderMenu(e.clientX,e.clientY,fr.dataset.fctx);return}
   const r=e.target.closest("[data-ctx]");if(!r)return;e.preventDefault();noteMenu(e.clientX,e.clientY,r.dataset.ctx);
 });
@@ -2585,13 +2779,18 @@ document.addEventListener("keydown",e=>{
   if(mod&&e.altKey&&/^Digit[1-4]$/.test(e.code)){e.preventDefault();panelView(["outline","comments","versions","assist"][+e.code[5]-1]);return}
   if(mod&&e.altKey&&e.code==="KeyS"){e.preventDefault();panelView("versions",true);return}
   if(mod&&!e.altKey&&/^Digit[12]$/.test(e.code)){if(S.panes.length>1){e.preventDefault();focusPane(+e.code[5]-1)}return}
+  if((mod&&e.shiftKey&&e.code==="KeyP")||e.key==="F10"){e.preventDefault();openPal(">");return}
   if(mod&&e.key==="p"){e.preventDefault();openPal();return}
+  if(mod&&e.key==="/"){e.preventDefault();openSettings("Shortcuts");return}
+  if(mod&&e.altKey&&!e.shiftKey&&e.code==="KeyB"){e.preventDefault();toast("Bold: wraps the selection in **");return}
   if(mod&&e.key===","){e.preventDefault();openSettings();return}
-  if(mod&&!e.shiftKey&&e.key==="b"){e.preventDefault();toggleSide();return}
+  if(mod&&!e.shiftKey&&!e.altKey&&e.code==="KeyB"){e.preventDefault();toggleSide();return}
   if(mod&&e.key==="\\"){e.preventDefault();split();return}
   if(mod&&e.shiftKey&&e.code==="KeyS"){e.preventDefault();toggleBand();return}
   if(mod&&e.shiftKey&&(e.key==="o"||e.key==="O")){e.preventDefault();panelView("outline");return}
-  if(mod&&e.shiftKey&&(e.key==="n"||e.key==="N")){e.preventDefault();newNote();return}
+  if(mod&&e.altKey&&e.shiftKey&&e.code==="KeyN"){e.preventDefault();newFolder("");return}
+  if(mod&&e.altKey&&e.code==="KeyN"){e.preventDefault();newNote();return}
+  if(mod&&e.shiftKey&&e.code==="KeyN"){e.preventDefault();toast("New window: an empty window, with no folder yet");return}
   if(mod&&!e.shiftKey&&e.key==="n"){e.preventDefault();newScratch();return}
   if(mod&&e.shiftKey&&(e.key==="t"||e.key==="T")){e.preventDefault();reopenTab();return}
   if(mod&&!e.shiftKey&&!e.altKey&&e.key==="s"){e.preventDefault();saveNow();return}
@@ -3004,6 +3203,7 @@ function homeHTML(i){
   const t=NOTES.today, tk=t&&!t.trashed?tasksIn(t):[], done=tk.filter(x=>x.done).length, C=2*Math.PI*19, frac=tk.length?done/tk.length:0;
   const due=runFilter("today | overdue",allOpen()).groups[0].items;
   const recent=liveNotes().filter(n=>n.id!=="today").sort((a,b)=>ageDays(a.age)-ageDays(b.age)).slice(0,4);
+  const recall=liveNotes().filter(n=>n.age==="1 mo");
   const today=t&&!t.trashed?`<button class="today" data-a="today">
     <span class="today-top"><span class="ring"><svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="19" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="23" cy="23" r="19" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-frac)).toFixed(2)}"/></svg><b>${done}/${tk.length}</b></span>
     <span class="today-copy"><b>Daily note</b><small>${tk.length?`${done} of ${tk.length} tasks done`:"No tasks yet"} · edited ${esc(t.age)}</small></span><span class="faint">${ic("right")}</span></span>
@@ -3018,14 +3218,18 @@ function homeHTML(i){
   <div class="shead"><h2>Folders</h2></div>
   <div class="chips">${chips.join("")}</div>
   <div class="shead"><h2>Recent</h2></div>
-  <div class="nlist">${recent.map(n=>`<button class="nrow" data-a="note" data-id="${n.id}" data-lp="note:${n.id}"><span class="nrow-top"><b>${esc(n.title)}</b><span class="age">${esc(n.age)}</span></span><span class="ex"><span class="fold">${esc(n.scratch?"Scratch":n.folder||"Notes")}</span> · ${esc(excerpt(n))}</span></button>`).join("")}</div>`;
+  <div class="nlist">${recent.map(n=>`<button class="nrow" data-a="note" data-id="${n.id}" data-lp="note:${n.id}"><span class="nrow-top"><b>${esc(n.title)}</b><span class="age">${esc(n.age)}</span></span><span class="ex"><span class="fold">${esc(n.scratch?"Scratch":n.folder||"Notes")}</span> · ${esc(excerpt(n))}</span></button>`).join("")}</div>
+  ${recall.length?`<div class="shead"><h2>From a month ago</h2></div><div class="recall">${recall.map(n=>`<button class="card rc" data-a="note" data-id="${n.id}" data-lp="note:${n.id}"><b>${esc(n.title)}</b><small>21 October</small></button>`).join("")}</div>`:""}
+  <div class="pullhint">Pull down on Home or Notes to search and run commands</div>`;
 }
 function treeHTML(s,i){
   const path=s.path||"";
   const kids=S.folders.filter(f=>parentOf(f)===path).sort((a,b)=>baseOf(a).localeCompare(baseOf(b)));
   const notes=liveNotes().filter(n=>!n.scratch&&(n.folder||"")===path);
-  let body=kids.length||notes.length?`<div class="rows">${kids.map(rowFolder).join("")}${notes.map(n=>rowNote(n.id)).join("")}</div>`:'<div class="empty">This folder is empty. Tap ··· to add a note or a folder.</div>';
-  if(!path) body+=`<div class="sec">Scratch</div><div class="rows">${liveNotes().filter(n=>n.scratch).map(n=>rowNote(n.id)).join("")}</div>`;
+  /* Sections of TreeView.swift: Folders, Notes, then Scratch at the root, which starts with New scratch */
+  let body=(kids.length?`<div class="sec">Folders</div><div class="rows">${kids.map(rowFolder).join("")}</div>`:"")+(notes.length?`<div class="sec">Notes</div><div class="rows">${notes.map(n=>rowNote(n.id)).join("")}</div>`:"");
+  if(!kids.length&&!notes.length) body='<div class="empty">This folder is empty. Tap ··· to add a note or a folder.</div>';
+  if(!path) body+=`<div class="sec">Scratch</div><div class="rows"><button class="row" data-a="newScratch">${ic("pen")}<span class="rt" style="color:var(--accent)">New scratch</span></button>${liveNotes().filter(n=>n.scratch).map(n=>rowNote(n.id)).join("")}</div>`;
   return `${navHTML(i,`<button class="navbtn" data-a="treemore" aria-label="More">${ic("dots")}</button>`)}<h1 class="large">${esc(baseOf(path)||"Notes")}</h1>${path?`<div class="crumbs">${esc(["Notes",...path.split("/")].join(" › "))}</div>`:""}${body}<div class="endpad"></div>`;
 }
 /* ---------- File operations ---------- */
@@ -3082,7 +3286,7 @@ function folderItems(f){return [
   ...(f?[{sep:1},
   {t:"Rename",i:"pen",fn:()=>openSheet({k:"name",mode:"renamefolder",key:f,val:baseOf(f)},"half")},
   {t:"Move…",i:"move",fn:()=>openSheet({k:"move",kind:"folder",key:f},"full")},
-  {sep:1},{t:"Delete folder",i:"trash",d:1,fn:()=>trashFolder(f)}]:[])]}
+  {sep:1},{t:"Move to Trash",i:"trash",d:1,fn:()=>trashFolder(f)}]:[])]}
 function noteItems(id){const n=NOTES[id];return [
   {t:"Rename",i:"pen",fn:()=>id==="today"?toast("The daily note keeps its date as its name"):openSheet({k:"name",mode:"renamenote",key:id,val:n.title},"half")},
   {t:"Move…",i:"move",fn:()=>id==="today"?toast("The daily note stays where it is"):openSheet({k:"move",kind:"note",key:id},"full")}]}
@@ -3127,6 +3331,7 @@ function settingsHTML(i){
   const seg=(k,opts,cur)=>`<div class="seg" role="group">${opts.map(([v,l])=>`<button class="${String(cur)===String(v)?"on":""}" data-a="set" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div>`;
   const sw=(k,on)=>`<button class="sw${on?" on":""}" role="switch" aria-checked="${on}" data-a="toggle" data-k="${k}" aria-label="Show Markdown on the live line"><i></i></button>`;
   const trashed=Object.values(NOTES).filter(n=>n.trashed).length;
+  const fseg=(k,opts)=>`<div class="seg fseg" role="group">${opts.map(o=>`<button class="${S.fonts[k]===o?"on":""}" data-a="font" data-k="${k}" data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
   return `${navHTML(i)}<h1 class="large">Settings</h1>
   <div class="sec">Notes folder</div>
   <div class="rows"><button class="row" data-a="pickFolder">${ic("folder")}<span class="rt">Folder<small>Dropbox › Notes</small></span>${ic("right")}</button></div>
@@ -3138,20 +3343,28 @@ function settingsHTML(i){
     <div class="row col"><span>Text size</span>${seg("size",[[15,"15"],[16,"16"],[17,"17"],[19,"19"]],S.size)}</div>
     <div class="row col"><span>Page width</span>${seg("width",[["narrow","Narrow"],["normal","Normal"],["wide","Wide"]],S.width)}</div>
   </div>
+  <div class="sec">Fonts</div>
+  <div class="rows">
+    <div class="row col"><span>Text</span>${fseg("text",["Inter","System (SF)","Hiragino Sans"])}</div>
+    <div class="row col"><span>Code</span>${fseg("code",["JetBrains Mono","System Mono (SF Mono)","PlemolJP Console NF"])}</div>
+    <div class="row"><span class="rt">Math<small>Fonts on this iPhone that can draw formulas</small></span><span class="age">STIX Two Math</span></div>
+  </div>
+  <div class="foot">Text is Inter and code is JetBrains Mono by default, both bundled. Math is drawn in STIX Two Math, bundled.</div>
   <div class="sec">Editor</div>
-  <div class="rows"><div class="row">${ic("md")}<span class="rt">Show Markdown on the live line</span>${sw("reveal",S.reveal)}</div></div>
+  <div class="rows"><label class="row"><span class="rt">Your name</span><input class="field" id="authorName" value="${esc(S.author)}" placeholder="Your name" autocomplete="off" aria-label="Your name" style="max-width:170px;text-align:right"></label><div class="row">${ic("md")}<span class="rt">Show Markdown on the live line</span>${sw("reveal",S.reveal)}</div></div>
   <div class="sec">Files</div>
   <div class="rows">
     <button class="row" data-a="trash">${ic("trash")}<span class="rt">Trash</span><span class="age">${trashed}</span>${ic("right")}</button>
+    <button class="row" data-a="purge"><span class="rt" style="color:var(--cau)">Purge saved versions…</span></button>
     <button class="row" data-a="backup">${ic("dup")}<span class="rt">Backup (tar.gz)</span>${chip("Deferred")}${ic("right")}</button>
   </div>
   <div class="sec">About</div>
-  <div class="rows"><div class="row"><span class="rt">Inkuno for iPhone<small>Prototype · Redesign V2.3 · Assistant later</small></span></div></div>
+  <div class="rows"><div class="row"><span class="rt">Version</span><span class="age">Prototype v5.1</span></div><div class="row"><span class="rt">Inkuno for iPhone<small>Assistant later</small></span></div></div>
   <div class="endpad"></div>`;
 }
 function trashHTML(i){
   const t=Object.values(NOTES).filter(n=>n.trashed);
-  return `${navHTML(i)}<h1 class="large">Trash</h1>${t.length?`<div class="rows">${t.map(n=>`<div class="row">${ic("note")}<span class="rt">${esc(n.title)}<small>${esc(n.folder||"Notes")}</small></span><button class="cta sm" data-a="restoreNote" data-id="${n.id}">Restore</button></div>`).join("")}</div>`:'<div class="empty">Trash is empty.</div>'}<div class="foot">Restore brings a note back to the folder it came from.</div>`;
+  return `${navHTML(i)}<h1 class="large">Trash</h1>${t.length?`<div class="rows">${t.map(n=>`<div class="row">${ic("note")}<span class="rt">${esc(n.title)}<small>${esc(n.scratch?"Scratch":n.folder||"Notes")}</small></span><button class="cta sm" data-a="restoreNote" data-id="${n.id}">Restore</button></div>`).join("")}</div><div class="foot">Restore brings a note back to the folder it came from.</div><div class="rows"><button class="row" data-a="emptyTrash"><span class="rt" style="color:var(--cau)">Empty Trash…</span></button></div>`:'<div class="empty">Trash is empty.</div>'}<div class="endpad"></div>`;
 }
 function paint(anim){
   const n=S.stack.length, top=cur();
@@ -3218,6 +3431,8 @@ function sheetBody(s){
     case "files": return `<div class="sheetscroll">${filesHTML()}</div>`;
     case "composer": return `<div class="sheetscroll">${composerHTML(s)}</div>`;
     case "cell": return `<div class="sheetscroll"><div class="sheetbody"><h3>Table cell</h3><input class="field" id="cellv" value="${esc(s.text)}" aria-label="Cell text"><p class="soft small">${chip("Deferred")} Cell edits are not saved in this prototype. Table cells can be edited as Markdown on the live line.</p><div class="btns"><button data-a="closeSheet">Cancel</button><button class="cta sm" data-a="cellDone">Done</button></div></div></div>`;
+    case "emptyTrash": { const n=Object.values(NOTES).filter(x=>x.trashed).length, w=n===1?"1 item":n+" items"; return `<div class="sheetscroll"><div class="sheetbody"><h3>Delete ${w} for good?</h3><p class="soft">The notes and their saved versions leave the trash. This cannot be undone.</p><div class="btns"><button data-a="closeSheet">Cancel</button><button class="cta sm" data-a="doEmptyTrash">Delete ${w} for good</button></div></div></div>`; }
+    case "purge": { const n=Object.values(NOTES).reduce((a,x)=>a+x.vers.length,0), w=n===1?"1 saved version":n+" saved versions"; return `<div class="sheetscroll"><div class="sheetbody"><h3>Delete ${w} for good?</h3><p class="soft">Every note keeps its text. Only the saved versions of all notes, trashed ones included, are deleted. This cannot be undone.</p><div class="btns"><button data-a="closeSheet">Cancel</button><button class="cta sm" data-a="doPurge">Delete ${w} for good</button></div></div></div>`; }
     case "confirm": { const n=NOTES[s.id], v=n.vers[s.v]; return `<div class="sheetscroll"><div class="sheetbody"><h3>Restore “${esc(v.m)}”?</h3><p class="soft">The current text is saved as a version first, so nothing is lost.</p><div class="btns"><button data-a="closeSheet">Cancel</button><button class="cta sm" data-a="doRestore" data-id="${s.id}" data-v="${s.v}">Restore</button></div></div></div>`; }
   }
   return "";
@@ -3294,6 +3509,12 @@ function openFs(kind){
 }
 
 /* ---------- Actions ---------- */
+/* Duplicate takes the first free name, as the app does (Week plan 2) */
+function duplicateNote(id){
+  const n=NOTES[id],dest=locOf(n);let t=n.title+" 2",k=3;while(clash(t,dest))t=n.title+" "+k++;
+  const L=n.md.split("\n");if(L[0]==="# "+n.title)L[0]="# "+t;
+  const nid="d"+Date.now();note(nid,{title:t,folder:n.folder,scratch:n.scratch,age:"now",md:L.join("\n")});paint();toast(`Duplicated as “${t}.md”`);
+}
 function trashNote(id){const n=NOTES[id];n.trashed=true;toast(`Moved “${n.title}” to Trash`,()=>{n.trashed=false;paint()});paint()}
 function saveVersion(id){NOTES[id].vers.unshift({t:"Today, "+hhmm(),m:"Saved version",md:NOTES[id].md});toast("Version saved");paint()}
 function restore(id,v){
@@ -3445,16 +3666,24 @@ const H={
   tree:el=>go({k:"tree",path:el.dataset.path||""}),
   note:el=>openNote(el.dataset.id),
   back:()=>back(),
-  more:el=>{const b=box(el);openMenu({x:b.x+b.w/2,y:b.y+b.h},[
-      ...noteItems(cur().id),{sep:1},
-      {t:"Save version",i:"history",fn:()=>saveVersion(cur().id)},
-      {t:"Share",i:"open",fn:()=>toast("Share sheet is not part of this prototype")},
-      ...(S.v1?[]:[{t:"Focus",i:"focus",chip:"Deferred",fn:toggleFocus}])])},
+  more:el=>{const b=box(el),id=cur().id;openMenu({x:b.x+b.w/2,y:b.y+b.h},[
+      {t:"Save version",i:"history",fn:()=>saveVersion(id)},
+      {t:S.reveal?"Show Markdown ✓":"Show Markdown",i:"md",fn:()=>{S.reveal=!S.reveal;paint();toast(S.reveal?"The tapped line shows its Markdown":"Markdown stays hidden")}},
+      {t:"Copy Markdown",i:"copy",fn:()=>toast("Copied the note as Markdown")},
+      ...noteItems(id),{sep:1},
+      {t:"Move to Trash",i:"trash",d:1,fn:()=>{if(id==="today")return toast("The daily note stays where it is");back();trashNote(id)}}])},
   panel:()=>openPanel("outline"),
   focusoff:()=>toggleFocus(),
   trash:()=>go({k:"trash"}),
   backup:()=>toast("Backup is deferred to later. Files already sync through Dropbox"),
   restoreNote:el=>{NOTES[el.dataset.id].trashed=false;toast("Restored");paint()},
+  emptyTrash:()=>openSheet({k:"emptyTrash"},"half"),
+  doEmptyTrash:()=>{const t=Object.values(NOTES).filter(n=>n.trashed);t.forEach(n=>delete NOTES[n.id]);S.sheet=null;paint();toast(`${t.length} item${t.length===1?"":"s"} deleted from the trash`)},
+  purge:()=>{const n=Object.values(NOTES).reduce((a,x)=>a+x.vers.length,0);if(!n)return toast("No saved versions to purge");openSheet({k:"purge"},"half")},
+  doPurge:()=>{let n=0;Object.values(NOTES).forEach(x=>{n+=x.vers.length;x.vers=[]});S.sheet=null;paint();toast(`${n} saved version${n===1?"":"s"} deleted`)},
+  newScratch:()=>newNoteIn("Scratch"),
+  font:el=>{S.fonts[el.dataset.k]=el.dataset.v;paint()},
+  author:()=>{},
   set:el=>{const k=el.dataset.k,v=el.dataset.v;if(k==="size")S.size=+v;else if(k==="width")S.width=v;else if(k==="theme"){S.theme=v;applyTheme()}paint()},
   toggle:el=>{if(el.dataset.k==="reveal")S.reveal=!S.reveal;paint()},
   closeSheet:()=>closeSheet(),
@@ -3482,7 +3711,7 @@ const H={
     if(k==="slash")return openSlash();
     if(k==="link")return openLinks();
     if(k==="hide")return setLive(null);
-    const msg={hash:"#tags stay plain text, so GitHub shows them too",task:"Adds a task line (not saved in this prototype)",indent:"Indent is not applied: notes are read-only here",outdent:"Outdent is not applied: notes are read-only here",undo:"Undo is not available in this prototype"}[k];
+    const msg={hash:"#tags stay plain text, so GitHub shows them too",bullet:"Starts a bullet: - (not saved in this prototype)",task:"Adds a task line (not saved in this prototype)",indent:"Indent is not applied: notes are read-only here",outdent:"Outdent is not applied: notes are read-only here",undo:"Undo is not available in this prototype"}[k];
     toast(msg)},
   key:()=>toast("Keys do nothing: notes are read-only in this prototype"),
   tbox:el=>{const id=el.dataset.id||cur().id,host=el.closest("[data-at]");const at=+(el.dataset.at??(host&&host.dataset.at));toggleTask(id,at)},
@@ -3500,7 +3729,7 @@ function longPress(key,p){
   if(type==="note"){const n=NOTES[id];
     openMenu(p,[
       ...noteItems(id),
-      {t:"Duplicate",i:"dup",fn:()=>toast("Duplicate is not saved in this prototype")},
+      {t:"Duplicate",i:"dup",fn:()=>duplicateNote(id)},
       {t:"Copy link",i:"link",fn:()=>toast(`Copied [${n.title}](${n.title}.md)`)},
       {sep:1},
       {t:"Move to Trash",i:"trash",d:1,fn:()=>trashNote(id)}]);
@@ -3514,7 +3743,7 @@ function longPress(key,p){
   }
 }
 phone.addEventListener("contextmenu",e=>e.preventDefault());
-phone.addEventListener("input",e=>{if(e.target.id==="fq"){S.fq=e.target.value;updateTasks(e.target.closest(".page"))}});
+phone.addEventListener("input",e=>{if(e.target.id==="fq"){S.fq=e.target.value;updateTasks(e.target.closest(".page"))}if(e.target.id==="authorName")S.author=e.target.value});
 phone.addEventListener("pointerdown",e=>{
   S.suppress=false; clearTimeout(lpT); lp=null; pl=null;
   const p=pt(e), onPage=!S.sheet&&(cur().k==="home"||cur().k==="note")&&p.y<230&&!e.target.closest("button,input,a");
@@ -3550,18 +3779,18 @@ phone.addEventListener("click",e=>{
 });
 phone.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches('[role="button"]')){e.preventDefault();e.target.click()}});
 const KBDROWS=["qwertyuiop","asdfghjkl","zxcvbnm"];
-$("#kbd").innerHTML=`<div class="acc">${[["slash","slash","/"],["hash","hash",""],["link","link","[["],["task","task",""],["indent","indent",""],["outdent","outdent",""],["undo","undo",""],["hide","kbd",""]].map(([k,i,l])=>`<button data-a="acc" data-k="${k}" aria-label="${k}">${l?`<span>${l}</span>`:ic(i)}</button>`).join("")}<span class="sp"></span></div>
+$("#kbd").innerHTML=`<div class="acc">${[["slash","slash","/"],["hash","hash","#"],["bullet","ul","-"],["task","task",""],["indent","indent",""],["outdent","outdent",""],["undo","undo",""],["hide","kbd",""]].map(([k,i,l])=>`<button data-a="acc" data-k="${k}" aria-label="${k}">${l?`<span>${l}</span>`:ic(i)}</button>`).join("")}<span class="sp"></span></div>
 <div class="keys">${KBDROWS.map((r,i)=>`<div class="krow">${i===2?'<button class="k fn" data-a="key">⇧</button>':""}${[...r].map(c=>`<button class="k" data-a="key">${c}</button>`).join("")}${i===2?'<button class="k fn" data-a="key">⌫</button>':""}</div>`).join("")}<div class="krow"><button class="k fn" data-a="key">123</button><button class="k sp" data-a="key">space</button><button class="k fn" data-a="key">return</button></div></div>`;
 
 /* ---------- State ---------- */
-const S={stack:[{k:"onboard"}],v1:false,reveal:true,theme:"system",size:17,width:"normal",live:null,sheet:null,det:"half",suppress:false,focus:false,z:1,started:false,palRuns:[],allTasks:false,fq:"today | overdue",filters:FPRESETS.map(f=>[...f]),flash:null,folders:[]};
+const S={stack:[{k:"onboard"}],v1:false,reveal:true,theme:"system",size:17,width:"normal",live:null,sheet:null,det:"half",suppress:false,focus:false,z:1,started:false,palRuns:[],allTasks:false,fq:"today | overdue",filters:FPRESETS.map(f=>[...f]),flash:null,folders:[],fonts:{text:"Inter",code:"JetBrains Mono",math:"STIX Two Math"},author:""};
 S.folders=[...new Set(Object.values(NOTES).filter(n=>n.folder&&!n.scratch).map(n=>n.folder)),"Projects/Inkuno","Areas"];
 
 /* ---------- Design log ---------- */
 const OWNER=[
   "iPhone only. The native app is SwiftUI, built later on inkuno-logic (Rust) through UniFFI. The assistant is deferred and not shown.",
   "The vault is a folder picked in the Files app (iCloud Drive, Dropbox, Working Copy). It is the same folder as on the desktop.",
-  "Editor: live styling as on the desktop. Only the tapped line shows its Markdown. Accessory bar above the keyboard: / # [[ task, indent, outdent, undo, hide.",
+  "Editor: live styling as on the desktop. Only the tapped line shows its Markdown. Accessory bar above the keyboard: / # - task, indent, outdent, undo, hide (v5.1: - for a bullet takes the place of [[, as in the app).",
   "Home is the desktop empty-page cards. The file tree is push navigation with a nav bar and no tab bar; Scratch sits at the foot of the root. Settings is reached from Home.",
   "Commands: pull down (or tap search) for a sheet with note search and > commands. Long-press a row or block for the context menu.",
   "The right panel is one bottom sheet with four segments (Outline, Comments, Versions, Backlinks) and half and full detents."
@@ -3571,7 +3800,7 @@ const LOG=[
   ["Live-styled editor","Rendered Markdown; only the tapped line shows its syntax. Accessory bar above the keyboard","High","Keep (core; spike first)","Biggest risk: TextKit 2 with the Rust parser, IME and undo","",""],
   ["Home cards, tree, Scratch, Today","Desktop empty-page cards; push tree; Scratch at the foot of the root; Today note","Low","Keep","Mostly layout; Today is the main entry point","",""],
   ["Pull-down palette and > commands","Pull down or tap search: note names, content matches, > commands in a sheet","Med","Keep","Replaces Ctrl+P; one search surface","",""],
-  ["Accessory bar and slash sheet","/ # [[ task, indent, outdent, undo above the keyboard; / opens a grid sheet","Low","Keep","Native input affordance","",""],
+  ["Accessory bar and slash sheet","/ # - task, indent, outdent, undo above the keyboard; / opens a grid sheet","Low","Keep","Native input affordance","",""],
   ["Links, backlinks, tags, @date","[[ writes relative links; backlinks list; #tags; @today","Med","Keep (logic in inkuno-logic)","Same rules as the desktop; the logic is shared through the core","",""],
   ["Outline sheet","Outline segment of the one bottom sheet","Low","Keep","Same sheet as the other panel views","",""],
   ["Comments view and resolve","Comments segment; inline badge; resolve","Med","Keep","Comment syntax already decided (v2 Q1)","",""],
@@ -3590,6 +3819,23 @@ const LOG=[
   ["Focus mode","Hides the navigation bar","Low","Defer","The phone is already focused","Deferred","defer"],
   ["Backup tar.gz","Row in Settings › Files","Low/Med","Defer","Files already sync through iCloud","Deferred","defer"],
   ["Trash restore UI","Settings › Files › Trash; palette command Restore from Trash","Low/Med","Keep (palette command)","Keeps undo for deleted notes","",""]
+];
+const V51=[
+  "Version v5.1 (2026-12-16) follows the iPhone app (ios/Inkuno/Views and Editor) where the app has the feature.",
+  "Folder ··· menu and long-press: Delete folder is now Move to Trash. The folder's notes go to Trash.",
+  "Note ··· menu, in the app's order: Save version, Show Markdown (a switch), Copy Markdown, Rename, Move…, then Move to Trash. Share and Focus are left out: the app has neither in this menu.",
+  "Note long-press menu: Rename, Move…, Duplicate, Copy link, Move to Trash. Duplicate now makes a copy with the first free name, such as Week plan 2.",
+  "Folder screen: sections called Folders and Notes. At the top level, Scratch starts with a New scratch row.",
+  "Trash: each note shows the folder it came from and a Restore button. Empty Trash… asks first and names the count: Delete 3 items for good.",
+  "Keyboard accessory bar in the app's order: / # - task, indent, outdent, undo, hide. - (Bullet) takes the place of [[.",
+  "Settings, as SettingsView.swift: a Fonts section (Text, Code, Math), Your name under Editor, Purge saved versions… under Files (asks first and names the count), and About › Version.",
+  "Home: a From a month ago row of cards after Recent, and the hint line Pull down on Home or Notes to search and run commands.",
+  "Kept from the prototype (the app is adopting them): the folder ··· menu with New folder here, the name sheet, the Move sheet, note ··· Rename and Move…, and the long-press menu on Home's Recent notes."
+];
+const V51_NOT=[
+  "Backup (tar.gz) in Settings › Files: the app has no backup yet (still Deferred).",
+  "Focus mode and the Theme set row: not in the app.",
+  "Desktop features drawn only in the desktop frame (Check spelling, Continue lists on Enter as a switch) are listed in the desktop log."
 ];
 const V23=[
   "Folders can hold folders, for example Projects › Inkuno. A folder screen shows its path under the title.",
@@ -3635,8 +3881,12 @@ const V1_SUGGEST=[
 function renderLog(){
   const kind=v=>/^Keep/.test(v)?"keep":/^Simplify/.test(v)?"simp":"defer";
   $("#log").innerHTML=`<div class="logwrap">
-  <h2>Design log<span class="v">Redesign V2.3</span></h2>
+  <h2>Design log<span class="v">iPhone · v5.1</span></h2>
   <p class="soft">iPhone prototype of the planned SwiftUI app. Every feature is clickable. The table gives each one a complexity rating and a v1 suggestion for the owner to reconsider.</p>
+  <h3>v5.1 · 2026-12-16: the prototype matches the app</h3>
+  <ul class="v2list">${V51.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+  <h3>Not in the app yet</h3>
+  <ul class="v2list">${V51_NOT.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
   <h3>V2.3: folders and files</h3>
   <ul class="v2list">${V23.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
   <h3>V2.2: tasks open their note, and Todoist-style filters</h3>
@@ -3692,8 +3942,8 @@ function setTheme(t){
 }
 var TABS = [
   { title:'About', html:function(){ return $('about').textContent; } },
-  { title:'Desktop V4.2', html:function(){ try { return app('inkDk').log(); } catch (x) { return '<p>The desktop log could not be read.</p>'; } } },
-  { title:'iPhone V2.3', html:function(){ try { return app('inkIp').log(); } catch (x) { return '<p>The iPhone log could not be read.</p>'; } } }
+  { title:'Desktop v5.1', html:function(){ try { return app('inkDk').log(); } catch (x) { return '<p>The desktop log could not be read.</p>'; } } },
+  { title:'iPhone v5.1', html:function(){ try { return app('inkIp').log(); } catch (x) { return '<p>The iPhone log could not be read.</p>'; } } }
 ];
 function notesShow(){
   $('notes').hidden = !UI.notes; document.body.classList.toggle('notes-open', UI.notes); press();
