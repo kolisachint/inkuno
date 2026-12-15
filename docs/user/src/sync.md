@@ -16,7 +16,15 @@ A repository that already has a history is never overwritten by a clone: fetch i
 
 ## Conflicts
 
-When the same note changed on both sides between two syncs, both versions are kept, as Dropbox and Syncthing do: the note keeps the version of this computer, and the other one is written next to it as `Note (conflict 2026-10-09).md`. You never get `<<<<<<<` markers in a note, and nothing is overwritten.
+When the same note changed on both sides between two syncs, both versions are kept at first, as Dropbox and Syncthing do: the note keeps the version of this computer, and the other one is written next to it as `Note (conflict 2026-10-09).md`. You never get `<<<<<<<` markers in a note, and nothing is overwritten.
+
+Inkuno then settles such a copy by itself, on the computer and on the iPhone, while no note is being typed in. On the computer it waits a few seconds after the copy appears, so a sync tool still writing it can finish. It knows the copies of Inkuno, of Dropbox (`Note (Ana's conflicted copy).md`) and of Syncthing (`Note.sync-conflict-20261009-101500-ABC.md`):
+
+- A copy with nothing the note lacks goes to the trash.
+- When only one side added or removed lines, the two versions are merged into the note. The note's text before the merge stays in its Versions.
+- When both sides changed the same lines, the note keeps its text and the other version waits in it as [pending changes](agents.md#pending-changes), to accept or reject one by one.
+
+The copy then goes to the vault's trash, where it can be restored. A copy is left as it is when the note or the copy already has pending changes of its own. A message says what was done each time.
 
 ## Limits
 

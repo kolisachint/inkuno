@@ -407,7 +407,13 @@ struct NoteView: View {
                 flash("Merged a change made on another device.")
             case .keptBoth(let copy):
                 savedText = text
-                flash("This note also changed on another device. That version is kept as \(copy.deletingPathExtension().lastPathComponent).")
+                // The other device's version is settled at once: its lines wait on this note as changes to review.
+                if let settled = try? vault.settleConflictCopy(at: copy),
+                   let line = VaultStore.settledNotice([settled]) {
+                    flash(line)
+                } else {
+                    flash("This note also changed on another device. That version is kept as \(copy.deletingPathExtension().lastPathComponent).")
+                }
             }
         } catch {
             self.error = error.localizedDescription

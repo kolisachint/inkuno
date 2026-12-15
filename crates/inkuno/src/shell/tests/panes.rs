@@ -549,6 +549,64 @@ fn an_outside_write_while_typing_is_merged(cx: &mut TestAppContext) {
     }
 }
 
+/// A conflict copy a sync tool left next to a note (Dropbox here) is settled while nothing is
+/// typed: added lines merge into the note, a clash on the same lines waits as a change to review,
+/// and the copy goes to the trash each time.
+#[gpui::test]
+fn a_sync_conflict_copy_is_settled(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "sync-copy");
+    let path = root.join("Plan.md");
+    fs::write(&path, "# Plan\n\none\n").unwrap();
+    let copy = root.join("Plan (sachin's conflicted copy).md");
+    fs::write(&copy, "# Plan\n\none\ntwo\n").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&path, window, cx));
+    cx.run_until_parked();
+    let notes = shell.read_with(cx, |s, _| s.notes.clone());
+    assert!(
+        shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n\none\ntwo\n");
+    assert!(!copy.exists());
+    let shown = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string());
+    assert_eq!(shown, "# Plan\n\none\ntwo\n");
+    let said = shell.read_with(cx, |s, _| {
+        s.toasts.iter().map(|t| t.text.clone()).collect::<Vec<_>>()
+    });
+    assert!(said.iter().any(|t| t.contains("merged")), "{said:?}");
+
+    // The same line changed on both sides: the note keeps its text, the other waits to review.
+    fs::write(&copy, "# Plan\n\nuno\ntwo\n").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    cx.run_until_parked();
+    let notes = shell.read_with(cx, |s, _| s.notes.clone());
+    assert!(
+        shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
+    cx.run_until_parked();
+    assert!(!copy.exists());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Plan\n\none\ntwo\n");
+    let shown = shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string());
+    assert_eq!(
+        crate::logic::pending::accept_all(&shown),
+        "# Plan\n\nuno\ntwo\n"
+    );
+    // Nothing left to settle.
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    cx.run_until_parked();
+    let notes = shell.read_with(cx, |s, _| s.notes.clone());
+    assert!(
+        !shell
+            .update(cx, |s, cx| s.settle_copies(&root, &notes, false, cx))
+            .0
+    );
+}
+
 /// An agent asks the window to show a file (`inkuno show`): it opens in a tab of its own;
 /// a file of another vault, or none, is refused with a sentence.
 #[gpui::test]

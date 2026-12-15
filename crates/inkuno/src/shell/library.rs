@@ -150,9 +150,20 @@ impl Shell {
                         && this.save_gen == generation
                         && !this.panes.iter().any(|pane| pane.dirty)
                     {
+                        // A conflict copy a sync tool left (Dropbox, Syncthing, another Inkuno) is
+                        // settled first, while no note is being edited: the next round rereads
+                        // what it wrote.
+                        let (settled, waiting) = this.settle_copies(&root, &notes, true, cx);
+                        if settled {
+                            return;
+                        }
                         this.unreadable = unreadable;
                         this.sync(notes, dirs, images, cx);
-                        last = Some((root, print));
+                        // A copy still being written is settled on a later round: the vault is
+                        // read again then, even if nothing else changed.
+                        if !waiting {
+                            last = Some((root, print));
+                        }
                         applied = true;
                     }
                 })
@@ -164,6 +175,89 @@ impl Shell {
             }
         })
         .detach();
+    }
+
+    /// Settles the conflict copies among `notes` (`platform::sync`), and tells what was done. A shown
+    /// note that took changes to review is reread, so its marks show. With `wait_fresh`, a copy
+    /// written in the last seconds is left for a later round (`platform::sync::SETTLE_AFTER`).
+    /// Returns whether a file changed, and whether a copy was left for later.
+    pub(super) fn settle_copies(
+        &mut self,
+        root: &Path,
+        notes: &[Note],
+        wait_fresh: bool,
+        cx: &mut Context<Self>,
+    ) -> (bool, bool) {
+        let copies: Vec<PathBuf> = notes
+            .iter()
+            .filter(|n| {
+                logic::sync::target_of(&n.path.file_name().unwrap_or_default().to_string_lossy())
+                    .is_some()
+            })
+            .map(|n| n.path.clone())
+            .collect();
+        let (paths, fresh): (Vec<PathBuf>, Vec<PathBuf>) = copies
+            .into_iter()
+            .partition(|path| !wait_fresh || !platform::sync::is_fresh(path));
+        let waiting = !fresh.is_empty();
+        if paths.is_empty() {
+            return (false, waiting);
+        }
+        let settled: Vec<_> = platform::sync::settle_all(root, &paths, |_| false)
+            .into_iter()
+            .filter(|s| s.outcome != platform::sync::Outcome::Kept)
+            .collect();
+        if settled.is_empty() {
+            return (false, waiting);
+        }
+        self.each_pane(|this| {
+            if settled
+                .iter()
+                .any(|s| this.pane().path.as_ref() == Some(&s.note))
+            {
+                this.reload(cx);
+            }
+        });
+        let text = match settled.as_slice() {
+            [one] => {
+                let name = vault::stem(&one.note);
+                match one.outcome {
+                    platform::sync::Outcome::Review(n) => format!(
+                        "{} « {name} » : {n} {}",
+                        tr(
+                            "Changed on two devices on the same lines:",
+                            "Modifiée sur deux appareils aux mêmes lignes :"
+                        ),
+                        tr("change(s) to review", "modification(s) à revoir"),
+                    ),
+                    platform::sync::Outcome::Merged => format!(
+                        "{} « {name} »",
+                        tr(
+                            "Both versions of a sync conflict merged into",
+                            "Les deux versions d'un conflit de synchronisation réunies dans"
+                        )
+                    ),
+                    _ => format!(
+                        "{} « {name} »",
+                        tr(
+                            "A sync conflict copy held nothing new, moved to the trash:",
+                            "Une copie de conflit sans rien de neuf, mise à la corbeille :"
+                        )
+                    ),
+                }
+            }
+            many => format!(
+                "{} {}",
+                many.len(),
+                tr(
+                    "sync conflicts settled: merged, or waiting as changes to review",
+                    "conflits de synchronisation réglés : réunis, ou en modifications à revoir"
+                )
+            ),
+        };
+        self.say(Tone::Info, text, cx);
+        cx.notify();
+        (true, waiting)
     }
 
     /// Aligns the app with the vault as just reread.

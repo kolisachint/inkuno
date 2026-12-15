@@ -8,6 +8,7 @@ pub mod remote;
 pub mod revisions;
 pub mod scratch;
 pub mod sidecar;
+pub mod sync;
 pub mod vault;
 pub mod viewer;
 pub mod web;

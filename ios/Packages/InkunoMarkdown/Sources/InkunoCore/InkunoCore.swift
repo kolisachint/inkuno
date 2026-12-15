@@ -7668,6 +7668,98 @@ public func FfiConverterTypeRevisionKind_lower(_ value: RevisionKind) -> RustBuf
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * How a note being saved meets its file (`reconcile_save`).
+ */
+
+public enum SaveReconciled: Equatable, Hashable {
+    
+    /**
+     * Write the editor's text as it is.
+     */
+    case ours
+    /**
+     * Write `text`: both devices' changes.
+     */
+    case merged(text: String
+    )
+    /**
+     * Write the editor's text, and keep `theirs` as a conflict copy beside the note.
+     */
+    case clash(theirs: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SaveReconciled: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSaveReconciled: FfiConverterRustBuffer {
+    typealias SwiftType = SaveReconciled
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SaveReconciled {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ours
+        
+        case 2: return .merged(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .clash(theirs: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SaveReconciled, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ours:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .merged(text):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .clash(theirs):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(theirs, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSaveReconciled_lift(_ buf: RustBuffer) throws -> SaveReconciled {
+    return try FfiConverterTypeSaveReconciled.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSaveReconciled_lower(_ value: SaveReconciled) -> RustBuffer {
+    return FfiConverterTypeSaveReconciled.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * Why a search result is listed (the palette's three groups).
  */
 
@@ -7748,6 +7840,108 @@ public func FfiConverterTypeSearchKind_lift(_ buf: RustBuffer) throws -> SearchK
 #endif
 public func FfiConverterTypeSearchKind_lower(_ value: SearchKind) -> RustBuffer {
     return FfiConverterTypeSearchKind.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What to do with a conflict copy (`settle_conflict_copy`).
+ */
+
+public enum SettledCopy: Equatable, Hashable {
+    
+    /**
+     * The note holds everything the copy does: trash the copy.
+     */
+    case same
+    /**
+     * Write `text` to the note (save its old text as a version first), then trash the copy.
+     */
+    case merged(text: String
+    )
+    /**
+     * Both changed the same lines: write `entries` as the note's pending list, then trash the copy.
+     */
+    case review(entries: [PendingEntry]
+    )
+    /**
+     * Leave both files as they are.
+     */
+    case keep
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SettledCopy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettledCopy: FfiConverterRustBuffer {
+    typealias SwiftType = SettledCopy
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettledCopy {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .same
+        
+        case 2: return .merged(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .review(entries: try FfiConverterSequenceTypePendingEntry.read(from: &buf)
+        )
+        
+        case 4: return .keep
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SettledCopy, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .same:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .merged(text):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .review(entries):
+            writeInt(&buf, Int32(3))
+            FfiConverterSequenceTypePendingEntry.write(entries, into: &buf)
+            
+        
+        case .keep:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettledCopy_lift(_ buf: RustBuffer) throws -> SettledCopy {
+    return try FfiConverterTypeSettledCopy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettledCopy_lower(_ value: SettledCopy) -> RustBuffer {
+    return FfiConverterTypeSettledCopy.lower(value)
 }
 
 
@@ -9383,6 +9577,52 @@ public func pictureVaultPath(src: String, notePath: String) -> String?  {
     uniffi_inkuno_ffi_fn_func_picture_vault_path(
         FfiConverterString.lower(src),
         FfiConverterString.lower(notePath),$0
+    )
+})
+}
+/**
+ * The due chip's words for the day `due` (`2026-11-23`) against `today`: `Today`, `Tomorrow`,
+ * `Yesterday`, else `23 Nov`. A value that is no day is returned as written.
+ */
+public func dueChipLabel(due: String, today: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_due_chip_label(
+        FfiConverterString.lower(due),
+        FfiConverterString.lower(today),$0
+    )
+})
+}
+/**
+ * Whether the day `due` is before `today` (the chip is red). False when either is no day.
+ */
+public func dueChipOverdue(due: String, today: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_due_chip_overdue(
+        FfiConverterString.lower(due),
+        FfiConverterString.lower(today),$0
+    )
+})
+}
+/**
+ * The first line of a note that reads as text, for a card: headings, code and blank lines
+ * skipped, list, quote, bold and code marks taken off, at most 140 characters.
+ */
+public func noteExcerpt(text: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_note_excerpt(
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+/**
+ * `saved` with `query` added at the end: trimmed, and nothing changes for an empty query or one
+ * already saved (the Tasks screen's saved filters).
+ */
+public func savedFiltersAdding(saved: [String], query: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_saved_filters_adding(
+        FfiConverterSequenceString.lower(saved),
+        FfiConverterString.lower(query),$0
     )
 })
 }
@@ -11063,6 +11303,47 @@ public func snippetLine(body: String, lower: String, word: String) -> SnippetLin
 })
 }
 /**
+ * The note a conflict copy belongs to, whichever tool left it: Inkuno (`Plan (conflict DATE).md`),
+ * Dropbox (`Plan (Mac's conflicted copy).md`) or Syncthing (`Plan.sync-conflict-….md`). `None` when the
+ * name is no conflict copy.
+ */
+public func conflictTarget(fileName: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_conflict_target(
+        FfiConverterString.lower(fileName),$0
+    )
+})
+}
+/**
+ * The editor's text `ours`, read or last written as `base`, against the file's text now (`disk`,
+ * `None` when it is gone).
+ */
+public func reconcileSave(base: String, ours: String, disk: String?) -> SaveReconciled  {
+    return try!  FfiConverterTypeSaveReconciled_lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_reconcile_save(
+        FfiConverterString.lower(base),
+        FfiConverterString.lower(ours),
+        FfiConverterOptionString.lower(disk),$0
+    )
+})
+}
+/**
+ * How the conflict copy `copy` is settled against its `note` (both as their files hold them). `lists`:
+ * whether either has pending changes beside it. Changes to review are signed `author`, at
+ * `unix_millis`.
+ */
+public func settleConflictCopy(note: String, copy: String, lists: Bool, author: String, unixMillis: UInt64) -> SettledCopy  {
+    return try!  FfiConverterTypeSettledCopy_lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_settle_conflict_copy(
+        FfiConverterString.lower(note),
+        FfiConverterString.lower(copy),
+        FfiConverterBool.lower(lists),
+        FfiConverterString.lower(author),
+        FfiConverterUInt64.lower(unixMillis),$0
+    )
+})
+}
+/**
  * The grid of a table block, from its rows (each line without its line break). Pipes are read as
  * `inkuno_logic::markdown::bars` reads them, the delimiter row as `is_dashes`, and widths in
  * display columns (`columns`: an ideograph or an emoji takes two).
@@ -11282,17 +11563,6 @@ public func conflictCopyName(name: String, date: String) -> String  {
     uniffi_inkuno_ffi_fn_func_conflict_copy_name(
         FfiConverterString.lower(name),
         FfiConverterString.lower(date),$0
-    )
-})
-}
-/**
- * The note a conflict copy belongs to: `Name (conflict DATE).md` and `Name (conflict DATE) 2.md` are
- * `Name.md`. `None` when the name is no conflict copy.
- */
-public func conflictTarget(fileName: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-    uniffi_inkuno_ffi_fn_func_conflict_target(
-        FfiConverterString.lower(fileName),$0
     )
 })
 }
@@ -11568,6 +11838,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_picture_vault_path() != 20680) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_due_chip_label() != 41485) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_due_chip_overdue() != 42627) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_note_excerpt() != 23259) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_saved_filters_adding() != 36599) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_accept_all_changes() != 6309) {
@@ -11996,6 +12278,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_inkuno_ffi_checksum_func_snippet_line() != 12760) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_inkuno_ffi_checksum_func_conflict_target() != 44509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_reconcile_save() != 65088) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_settle_conflict_copy() != 27853) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_inkuno_ffi_checksum_func_table_grid() != 14850) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12051,9 +12342,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_conflict_copy_name() != 48432) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_inkuno_ffi_checksum_func_conflict_target() != 24162) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_entry_title() != 23598) {

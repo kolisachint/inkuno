@@ -78,7 +78,11 @@ struct HomeView: View {
         .navigationTitle("Today")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
-            // A pull reads again the notes another device changed, in the background, then opens search.
+            // A pull settles the conflict copies a sync left, reads again the notes another device changed, in the
+            // background, then opens search.
+            if let line = VaultStore.settledNotice(await vault.settleConflictCopies()) {
+                notice = InkNotice(line, duration: 4)
+            }
             _ = try? await vault.loadIndex(refresh: true)
             await reload()
             openPalette()

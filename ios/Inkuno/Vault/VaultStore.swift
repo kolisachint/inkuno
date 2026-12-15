@@ -531,11 +531,13 @@ final class VaultStore {
 
     /// The editor's text `ours`, last read or written as `base`, against what the file holds now (`disk`, nil when
     /// it is gone). Pure, so tested alone.
+    /// The rule is the core's (`reconcileSave`), the Mac's too.
     nonisolated static func reconcile(ours: String, base: String, disk: String?) -> Reconciled {
-        guard let disk, disk != base, disk != ours else { return .ours }
-        if ours == base { return .merged(disk) }
-        if let merged = InkunoCore.mergeTexts(base: base, ours: ours, theirs: disk) { return .merged(merged) }
-        return .clash(theirs: disk)
+        switch reconcileSave(base: base, ours: ours, disk: disk) {
+        case .ours: return .ours
+        case .merged(let text): return .merged(text)
+        case .clash(let theirs): return .clash(theirs: theirs)
+        }
     }
 
     /// What `saveNote` wrote.

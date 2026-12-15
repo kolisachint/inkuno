@@ -109,6 +109,24 @@ pub fn due_label(due: Date, today: Date) -> String {
     }
 }
 
+/// `due_label` for days as a note writes them (`2026-11-23`). A `due` that is no day is returned as
+/// written; so is any `due` when `today` is no day, but for `today` itself (`Today`).
+pub fn due_label_iso(due: &str, today: &str) -> String {
+    match (crate::tasks::parse_iso(due), crate::tasks::parse_iso(today)) {
+        (Some(due), Some(today)) => due_label(due, today),
+        _ if due == today => tr("Today", "Aujourd'hui").to_string(),
+        _ => due.to_string(),
+    }
+}
+
+/// `overdue` for days as a note writes them: false when either is no day.
+pub fn overdue_iso(due: &str, today: &str) -> bool {
+    match (crate::tasks::parse_iso(due), crate::tasks::parse_iso(today)) {
+        (Some(due), Some(today)) => overdue(due, today),
+        _ => false,
+    }
+}
+
 /// Whether a due date is before `today`: the chip is then red.
 pub fn overdue(due: Date, today: Date) -> bool {
     due < today
@@ -161,6 +179,12 @@ mod tests {
         assert_eq!(due_label(today, today), "Today");
         assert_eq!(due_label((2026, 11, 23), today), "Tomorrow");
         assert_eq!(due_label((2026, 11, 21), today), "Yesterday");
+        assert_eq!(due_label_iso("2026-11-23", "2026-11-22"), "Tomorrow");
+        assert_eq!(due_label_iso("2026-12-01", "2026-11-22"), "1 Dec");
+        assert_eq!(due_label_iso("someday", "2026-11-22"), "someday");
+        assert!(overdue_iso("2026-11-21", "2026-11-22"));
+        assert!(!overdue_iso("2026-11-22", "2026-11-22"));
+        assert!(!overdue_iso("someday", "2026-11-22"));
         assert_eq!(due_label((2026, 11, 20), today), "20 Nov");
         assert!(overdue((2026, 11, 21), today));
         assert!(!overdue(today, today));

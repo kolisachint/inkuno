@@ -13,6 +13,7 @@
 
 mod attach;
 mod blocks;
+mod cards;
 mod changes;
 mod commands;
 mod comments;
@@ -29,6 +30,7 @@ mod pages;
 mod palette;
 mod palette_cmds;
 mod search;
+mod sync;
 mod tables;
 mod tasks;
 mod text;
