@@ -905,7 +905,7 @@ impl Shell {
                 }
             }
             Some((path, FileKind::Image(image))) => {
-                image.update(cx, |image, _| image.sync(t, &path));
+                image.update(cx, |image, cx| image.sync(t, &path, cx));
                 note.child(image)
             }
             // A note, empty or not: its text, and the "Write here…" placeholder when it is empty

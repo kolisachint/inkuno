@@ -1,7 +1,7 @@
 # Architecture
 
 Inkuno is a Cargo workspace built on [GPUI](https://www.gpui.rs/) (`gpui` 0.3.0, pinned): the app is the
-crate `crates/inkuno`, the pure logic is `crates/inkuno-logic`, the outside world is `crates/inkuno-platform`, the look is `crates/inkuno-ui`, the Markdown editor and its read-only view (`Reader`: Read, Live, Source; used by hoomate too) are `crates/inkuno-markdown`, the read-only HTML viewer (`inkuno view`, tao + wry, no gpui, built when the `viewer` feature is on) is `crates/inkuno-view`, the UniFFI wrapper over the logic for the iPhone app is `crates/inkuno-ffi`, the native iPhone app (SwiftUI, xcodegen, not a Cargo crate) is `ios/`, and the root manifest only lists them. This page is the
+crate `crates/inkuno`, the pure logic is `crates/inkuno-logic`, the outside world is `crates/inkuno-platform`, the look is `crates/inkuno-ui`, the Markdown editor, its read-only view (`Reader`: Read, Live, Source) and the picture viewer (`picture::Picture`), all used by hoomate too, are `crates/inkuno-markdown`, the read-only HTML viewer (`inkuno view`, tao + wry, no gpui, built when the `viewer` feature is on) is `crates/inkuno-view`, the UniFFI wrapper over the logic for the iPhone app is `crates/inkuno-ffi`, the native iPhone app (SwiftUI, xcodegen, not a Cargo crate) is `ios/`, and the root manifest only lists them. This page is the
 map: where things live, which way the dependencies go, and the rules the code keeps.
 
 Inkuno's home is github.com/kolisachint/inkuno.
@@ -108,7 +108,7 @@ A view talks to the shell only through its events (`EditorEvent`, `PaletteEvent`
 | a reusable piece of UI (button, row, menu item, switch…) | `crates/inkuno-ui/src/components/` (one file per piece, named after its v2 class) |
 | the text editor | `inkuno-markdown/src/editor/`: `edit.rs` (changes, undo, the pending guard), `changes.rs` (accept, reject, comment on a pending change), `cursor.rs`, `style.rs`, `table.rs` and `grid.rs` (Markdown tables), `blocks.rs`, `find.rs`, `completion.rs`, `links.rs`, `notes.rs` (which cells of a table carry a comment), `format_bar.rs`, `mouse.rs`, `clipboard.rs`, `input.rs` (IME) |
 | what a keystroke costs | `inkuno-markdown/src/editor/layout.rs` (`reuse` redoes only the damaged lines) then `paint.rs`; the test `layout_reuse_matches_full_layout` checks every reuse against a full layout |
-| a picture opened as a tab (fit, caption, zoom, error box) | `views/image_tab.rs` (`FileKind::Image` in `shell/pane.rs`; opened by `load_note_from_disk` in `shell/notes.rs`); SVG files use `inkuno-markdown/src/viewer.rs`; test `shell/tests/image_tab.rs` |
+| a picture opened as a tab (fit, caption, zoom, error box) | `inkuno-markdown/src/picture.rs` (`Picture`, shared with hoomate; a file or bytes), wrapped by `views/image_tab.rs` for the zoom keys (`FileKind::Image` in `shell/pane.rs`; opened by `load_note_from_disk` in `shell/notes.rs`); SVG files use `inkuno-markdown/src/viewer.rs`; test `shell/tests/image_tab.rs`. On the iPhone the shared parts (`PictureViewer`, `ImageSource`, `ImageFit`, `PageWebView`, `PageContentRules`) are in the package's `FileViewers.swift`; `ImageFileView` and `HTMLPageView` keep the screens |
 | the tree, recent notes, vault search, outline | `views/nav.rs` (state), `shell/sidebar.rs` (drawing) |
 | the command palette | `views/palette.rs`, `shell/palette_open.rs` |
 | a shortcut | `shell/keymap.rs` (`defaults`, `help_sections`), `crates/inkuno-ui/src/keys.rs` (how keys are read and shown) |
