@@ -69,7 +69,7 @@ fn a_picture_opens_from_the_tree_in_a_tab_of_its_own(cx: &mut TestAppContext) {
         assert_eq!(s.pane().file_path(), Some(&root.join("Photo.png")));
     });
     assert_eq!(
-        photo.read_with(cx, |p, _| p.legend()).as_deref(),
+        photo.read_with(cx, |p, cx| p.legend(cx)).as_deref(),
         Some("Photo.png · 640 × 480 px")
     );
     assert!(cx.debug_bounds("image-caption").is_some());
@@ -77,22 +77,22 @@ fn a_picture_opens_from_the_tree_in_a_tab_of_its_own(cx: &mut TestAppContext) {
         cx.debug_bounds("image-said").is_none(),
         "a good picture says nothing"
     );
-    let fit = photo.read_with(cx, |p, _| p.shown()).unwrap();
+    let fit = photo.read_with(cx, |p, cx| p.shown(cx)).unwrap();
     assert!(fit > 0. && fit <= 1., "fitted: {fit}");
 
     // A picture smaller than the pane is shown at its own size: never enlarged.
     open_from_tree(cx, "Small.png");
     let small = image_tab(&shell, cx).unwrap();
-    assert_eq!(small.read_with(cx, |p, _| p.shown()), Some(1.));
+    assert_eq!(small.read_with(cx, |p, cx| p.shown(cx)), Some(1.));
     assert_eq!(
-        small.read_with(cx, |p, _| p.legend()).as_deref(),
+        small.read_with(cx, |p, cx| p.legend(cx)).as_deref(),
         Some("Small.png · 40 × 20 px")
     );
     open_from_tree(cx, "Photo.png");
 
     // Cmd + and Cmd − zoom the picture, not the text of the window.
     let text_size = |cx: &mut gpui::VisualTestContext| shell.read_with(cx, |s, _| s.theme.size);
-    let zoom = |cx: &mut gpui::VisualTestContext| photo.read_with(cx, |p, _| p.shown().unwrap());
+    let zoom = |cx: &mut gpui::VisualTestContext| photo.read_with(cx, |p, cx| p.shown(cx).unwrap());
     let size = text_size(cx);
     let center = cx.debug_bounds("image-tab").unwrap().center();
     cx.simulate_click(center, gpui::Modifiers::none());
@@ -111,7 +111,7 @@ fn a_picture_opens_from_the_tree_in_a_tab_of_its_own(cx: &mut TestAppContext) {
     assert_eq!(zoom(cx), 0.05, "the smallest zoom");
     cx.simulate_keystrokes("secondary-0");
     assert_eq!(
-        photo.read_with(cx, |p, _| p.state().2),
+        photo.read_with(cx, |p, cx| p.state(cx).2),
         None,
         "fitted again"
     );
@@ -141,16 +141,16 @@ fn a_picture_opens_from_the_tree_in_a_tab_of_its_own(cx: &mut TestAppContext) {
         ..Default::default()
     });
     cx.run_until_parked();
-    let pan = photo.read_with(cx, |p, _| p.state().3);
+    let pan = photo.read_with(cx, |p, cx| p.state(cx).3);
     assert!(pan.1 > 0. && pan.0 == 0., "the wheel moves it: {pan:?}");
     cx.simulate_keystrokes("secondary-0");
-    assert_eq!(photo.read_with(cx, |p, _| p.state().3), (0., 0.));
+    assert_eq!(photo.read_with(cx, |p, cx| p.state(cx).3), (0., 0.));
 
     // A file that is no picture gets an error box with its name, and the tab opens all the same.
     open_from_tree(cx, "Cassée.png");
     assert!(cx.debug_bounds("image-said").is_some(), "the box says so");
     let broken = image_tab(&shell, cx).unwrap();
-    assert!(broken.read_with(cx, |p, _| p.state().1), "unreadable");
+    assert!(broken.read_with(cx, |p, cx| p.state(cx).1), "unreadable");
 
     // The tree moves the picture into a folder: its tab follows it. Trashed, the tab closes.
     fs::create_dir(root.join("Pics")).unwrap();
@@ -163,7 +163,7 @@ fn a_picture_opens_from_the_tree_in_a_tab_of_its_own(cx: &mut TestAppContext) {
     shell.read_with(cx, |s, _| assert_eq!(s.pane().file_path(), Some(&moved)));
     assert!(image_tab(&shell, cx).is_some(), "still a picture tab");
     assert_eq!(
-        photo.read_with(cx, |p, _| p.legend()).as_deref(),
+        photo.read_with(cx, |p, cx| p.legend(cx)).as_deref(),
         Some("Photo.png · 640 × 480 px")
     );
     shell.update_in(cx, |s, _, cx| s.trash(&root, &moved, cx));

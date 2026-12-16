@@ -4,12 +4,12 @@ import UIKit
 import WebKit
 import InkunoMarkdown
 
-/// A read-only image of the vault: fitted (never upscaled past its natural size), centered, with a
-/// dimmed caption of the file name and pixel size. Pinch zooms, double-tap toggles, and `•••`
-/// holds Share, Copy image, Show in Files, Rename and Move to Trash. SVG, GIF and WebP render in a
-/// webview (vectors and animation stay correct); anything that decodes to no image shows an error
-/// box instead. Each file type opens in its own screen: Markdown in the note editor, HTML in
-/// `HTMLPageView`, images here.
+/// A read-only image of the vault, drawn by the shared `PictureViewer`: fitted (never upscaled past
+/// its natural size), centered, with a dimmed caption of the file name and pixel size. Pinch zooms,
+/// double-tap toggles, and `•••` holds Share, Copy image, Show in Files, Rename and Move to Trash.
+/// SVG, GIF and WebP render in the shared `PageWebView` (vectors and animation stay correct);
+/// anything that decodes to no image shows an error box instead. Each file type opens in its own
+/// screen: Markdown in the note editor, HTML in `HTMLPageView`, images here.
 struct ImageFileView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.dismiss) private var dismiss
@@ -24,10 +24,6 @@ struct ImageFileView: View {
     /// The file on screen now: a rename moves it.
     @State private var currentURL: URL
     @State private var state: LoadState = .loading
-    /// The pinch zoom, 1 and up; double-tap toggles between 1 and `zoomedScale`.
-    @State private var zoom = 1.0
-    /// The zoom the last pinch ended at: the next pinch multiplies from here.
-    @State private var settledZoom = 1.0
     @State private var showInFiles = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -36,11 +32,6 @@ struct ImageFileView: View {
     @State private var imageRules: WKContentRuleList?
     /// The rules failed to compile: the image shows an error and nothing loads.
     @State private var rulesFailed = false
-
-    /// Double-tap zoom.
-    private static let zoomedScale = 2.5
-    /// Pinch zoom stays between fitted and four times.
-    private static let maxZoom = 4.0
 
     init(url: URL, path: Binding<[Route]>, notice: Binding<InkNotice?> = .constant(nil)) {
         self.url = url
@@ -55,7 +46,8 @@ struct ImageFileView: View {
             case .loading:
                 ProgressView()
             case .raster(let image):
-                rasterViewer(image)
+                PictureViewer(image: image, name: currentURL.lastPathComponent)
+                    .id(currentURL)
             case .web:
                 if let imageRules {
                     // The same rule list as pages, with scripts off: images never need JavaScript.
@@ -171,43 +163,6 @@ struct ImageFileView: View {
         }
     }
 
-    /// The fitted image, centered, with its dimmed caption. Pinch zooms from 1 to 4×; double-tap
-    /// toggles between fitted and 2.5×.
-    private func rasterViewer(_ image: UIImage) -> some View {
-        GeometryReader { geo in
-            ScrollView([.horizontal, .vertical]) {
-                VStack(spacing: 8) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(
-                            width: ImageFit.fitted(
-                                natural: ImageSource.pixelSize(of: image),
-                                in: CGSize(width: geo.size.width, height: geo.size.height - 32)
-                            ).width * zoom,
-                            height: ImageFit.fitted(
-                                natural: ImageSource.pixelSize(of: image),
-                                in: CGSize(width: geo.size.width, height: geo.size.height - 32)
-                            ).height * zoom
-                        )
-                    Text(ImageSource.caption(name: currentURL.lastPathComponent, image: image))
-                        .font(InkType.caption)
-                        .foregroundStyle(InkColor.faint)
-                }
-                .frame(minWidth: geo.size.width, minHeight: geo.size.height)
-            }
-            .gesture(
-                MagnifyGesture()
-                    .onChanged { zoom = min(Self.maxZoom, max(1, settledZoom * $0.magnification)) }
-                    .onEnded { _ in settledZoom = zoom }
-            )
-            .onTapGesture(count: 2) {
-                zoom = zoom == 1 ? Self.zoomedScale : 1
-                settledZoom = zoom
-            }
-        }
-    }
-
     /// The red-tinted box for a file that is no image.
     private func errorBox(message: String) -> some View {
         VStack(spacing: 8) {
@@ -232,8 +187,6 @@ struct ImageFileView: View {
     /// formats decode to an image, anything else is broken. A missing file whose iCloud placeholder
     /// is still downloading asks for a retry once the download starts.
     private func load() {
-        zoom = 1
-        settledZoom = 1
         state = .loading
         do {
             if !FileManager.default.fileExists(atPath: currentURL.path) {
@@ -304,43 +257,13 @@ struct ImageFileView: View {
     }
 }
 
-/// The pure image logic, without file IO, so tests can reach it.
-enum ImageSource {
-    /// Picks the renderer for an image file: SVG, GIF and WebP render in the webview (vectors and
-    /// animation stay correct); raster formats decode to an image; anything else is broken.
+/// The viewer's state for a picture's bytes, from the shared renderer choice.
+extension ImageSource {
     static func state(forExtension ext: String, data: Data) -> ImageFileView.LoadState {
-        switch ext.lowercased() {
-        case "svg", "gif", "webp":
-            return .web
-        default:
-            if let image = UIImage(data: data) {
-                return .raster(image)
-            }
-            return .broken
+        switch kind(forExtension: ext, data: data) {
+        case .raster(let image): return .raster(image)
+        case .web: return .web
+        case .broken: return .broken
         }
-    }
-
-    /// The natural pixel size of a raster image.
-    static func pixelSize(of image: UIImage) -> CGSize {
-        CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-    }
-
-    /// The dimmed caption: the file name and the pixel size.
-    static func caption(name: String, image: UIImage) -> String {
-        let pixels = pixelSize(of: image)
-        return "\(name) · \(Int(pixels.width.rounded()))×\(Int(pixels.height.rounded()))"
-    }
-}
-
-/// Aspect-fit math that never upscales past the natural size.
-enum ImageFit {
-    /// The size a `natural`-pixel image draws at in `bounds` (points): aspect-fit, capped at natural
-    /// size so a small image shows 1:1 instead of stretched. Zero when either size is empty.
-    static func fitted(natural: CGSize, in bounds: CGSize) -> CGSize {
-        guard natural.width > 0, natural.height > 0, bounds.width > 0, bounds.height > 0 else {
-            return .zero
-        }
-        let scale = min(1, min(bounds.width / natural.width, bounds.height / natural.height))
-        return CGSize(width: natural.width * scale, height: natural.height * scale)
     }
 }
