@@ -774,13 +774,20 @@ impl Shell {
             self.zoomed = None;
             group = heir.map_or(0, |heir| if heir > group { heir - 1 } else { heir });
         }
+        // Home opened over the tabs of last time: closing it shows the one that was shown.
+        let back = self.panes[tab].home.as_ref().and_then(|home| home.back);
         self.panes.remove(tab);
+        let back = back.and_then(|id| self.panes.iter().position(|p| p.editor.entity_id() == id));
+        let back = back.map(|t| if t >= tab { t + 1 } else { t });
         let fix = |t: usize| if t > tab { t - 1 } else { t };
         for each in &mut self.groups {
             if let Some(at) = each.tabs.iter().position(|t| *t == tab) {
                 each.tabs.remove(at);
                 if each.shown == tab && !each.tabs.is_empty() {
-                    each.shown = each.tabs[at.min(each.tabs.len() - 1)];
+                    each.shown = match back {
+                        Some(back) if each.tabs.contains(&back) => back,
+                        _ => each.tabs[at.min(each.tabs.len() - 1)],
+                    };
                 }
             }
             each.tabs.iter_mut().for_each(|t| *t = fix(*t));
@@ -853,15 +860,14 @@ impl Shell {
     }
 
     /// Ctrl+W: closes the tab that has input, what it holds saved first; the pane goes with
-    /// its last tab, and the other takes the whole width. The last tab of the last pane stays,
-    /// except a scratch note: closing it leaves a new empty note. A scratch note with text asks
-    /// first what becomes of it (`ask_scratch`).
+    /// its last tab, and the other takes the whole width. The last tab of the window gives way to
+    /// Home; Home alone stays. A scratch note with text asks first what becomes of it (`ask_scratch`).
     pub(super) fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.pane().scratch && !logic::scratch::is_blank(self.pane().editor.read(cx).text()) {
             self.ask_scratch(window, cx);
             return false;
         }
-        if self.panes.len() < 2 && !self.pane().scratch {
+        if self.panes.len() < 2 && self.pane().home.is_some() {
             return false;
         }
         self.close_now(window, cx)
@@ -874,13 +880,19 @@ impl Shell {
             return false;
         }
         self.drop_blank_scratch(cx);
-        if self.panes.len() < 2 {
-            // The window keeps a tab: a new empty note takes the place of the last one.
+        let last = self.panes.len() < 2;
+        if last {
+            // The window keeps a tab: Home takes the place of the last one.
             let tab = self.active;
             self.add_tab(window, cx);
             self.active = tab;
         }
         self.forget_active();
+        // Without a folder there is no Home: the new empty note stays.
+        if last && self.vault.is_some() {
+            self.make_home(cx);
+            self.refresh_tasks(cx);
+        }
         self.focus_pane(self.active, window, cx);
         true
     }
@@ -899,7 +911,7 @@ impl Shell {
 
     /// Closes `tabs` one by one, as Ctrl+W does: a tab whose save fails stays open with its edits
     /// and the others close all the same. Input goes to `keep`, or to the first tab that could not
-    /// close. The window keeps one tab: the last one closed gives way to a new empty note. A
+    /// close. The window keeps one tab: the last one closed gives way to Home. A
     /// closed file is never deleted (only an empty new note leaves nothing behind, as with Ctrl+W).
     pub(super) fn close_tabs(
         &mut self,
@@ -923,8 +935,8 @@ impl Shell {
                 continue;
             };
             self.active = tab;
-            // Already a new empty note, alone in the window: nothing to close.
-            if self.panes.len() == 1 && self.spare_tab(cx) {
+            // Already Home, alone in the window: nothing to close.
+            if self.panes.len() == 1 && self.pane().home.is_some() {
                 continue;
             }
             if !self.leave(cx) {
@@ -932,11 +944,17 @@ impl Shell {
                 continue;
             }
             self.drop_blank_scratch(cx);
-            if self.panes.len() == 1 {
+            let last = self.panes.len() == 1;
+            if last {
                 self.add_tab(window, cx);
                 self.active = find(self, target).unwrap_or(tab);
             }
             self.forget_active();
+            if last && self.vault.is_some() {
+                // The window keeps a tab: Home takes the place of the last one.
+                self.make_home(cx);
+                self.refresh_tasks(cx);
+            }
         }
         let to = failed
             .or(keep)
@@ -1086,20 +1104,35 @@ impl Shell {
 
     /// The tab of `group` that the saved layout marks as shown (`*`). A comparison has no note, so it
     /// is not saved: while one is shown, the note it compares is marked if it is a tab of the group,
-    /// else the nearest tab that holds a note (the left one on a tie). `None` when no tab is saved.
+    /// else the nearest tab that holds a note (the left one on a tie). Home is not saved either: the
+    /// tab it came over is marked, else the nearest one. `None` when no tab is saved.
     fn saved_shown(&self, group: &Group) -> Option<usize> {
         let shown = group.shown;
-        let Some(compare) = self.panes[shown].compare.as_ref() else {
-            return Some(shown);
-        };
         let saved = |tab: &usize| self.panes[*tab].displayed_path().is_some();
-        if let Some(tab) = group
-            .tabs
-            .iter()
-            .copied()
-            .find(|tab| self.panes[*tab].path.as_ref() == Some(&compare.note) && saved(tab))
-        {
-            return Some(tab);
+        if let Some(home) = self.panes[shown].home.as_ref() {
+            // Home is not saved (it always opens first): the tab it came over is marked instead.
+            let back = home.back.and_then(|id| {
+                group
+                    .tabs
+                    .iter()
+                    .copied()
+                    .find(|tab| self.panes[*tab].editor.entity_id() == id && saved(tab))
+            });
+            if back.is_some() {
+                return back;
+            }
+        } else {
+            let Some(compare) = self.panes[shown].compare.as_ref() else {
+                return Some(shown);
+            };
+            if let Some(tab) = group
+                .tabs
+                .iter()
+                .copied()
+                .find(|tab| self.panes[*tab].path.as_ref() == Some(&compare.note) && saved(tab))
+            {
+                return Some(tab);
+            }
         }
         let at = group.tabs.iter().position(|tab| *tab == shown)?;
         group

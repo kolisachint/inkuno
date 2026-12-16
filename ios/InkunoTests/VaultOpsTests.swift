@@ -4,7 +4,7 @@ import XCTest
 @testable import Inkuno
 import InkunoMarkdown
 
-/// Rename, move, duplicate and copy-link, plus the nameTaken refusals.
+/// Rename, move, duplicate, copy-link and new folder, plus the nameTaken and badName refusals.
 @MainActor
 final class VaultOpsTests: XCTestCase {
     private var root: URL!
@@ -151,5 +151,128 @@ final class VaultOpsTests: XCTestCase {
         let plan = store.relinkPlan(from: note, current: note, to: root.appendingPathComponent("Final.md"))
         XCTAssertTrue(plan.refused)
         XCTAssertTrue(plan.rewrites.isEmpty)
+    }
+
+    // MARK: New folder — refuses taken and bad names, numbers the default name
+
+    func testCreateFolderMakesTheFolder() throws {
+        let made = try store.createFolder(named: "Ideas", in: root)
+
+        XCTAssertEqual(made.lastPathComponent, "Ideas")
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Ideas").path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+    }
+
+    func testCreateFolderInASubfolder() throws {
+        let parent = try store.createFolder(named: "Projects", in: root)
+
+        let made = try store.createFolder(named: "Inkuno", in: parent)
+
+        XCTAssertEqual(store.relativePath(of: made), "Projects/Inkuno")
+    }
+
+    func testCreateFolderRefusesTakenNames() throws {
+        _ = try touch("Ideas/Plan.md", "keep\n")
+
+        for name in ["Ideas", "ideas"] {
+            XCTAssertThrowsError(try store.createFolder(named: name, in: root), name) { error in
+                guard case VaultError.nameTaken = error else { return XCTFail("expected nameTaken, got \(error)") }
+            }
+        }
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Ideas/Plan.md"), encoding: .utf8), "keep\n")
+    }
+
+    func testCreateFolderRefusesAFileOfThatName() throws {
+        _ = try touch("Notes", "a file\n")
+
+        XCTAssertThrowsError(try store.createFolder(named: "Notes", in: root)) { error in
+            guard case VaultError.nameTaken = error else { return XCTFail("expected nameTaken, got \(error)") }
+        }
+    }
+
+    func testCreateFolderRefusesBadNames() throws {
+        for name in ["a/b", "a\\b", "a:b", "", "   ", "..."] {
+            XCTAssertThrowsError(try store.createFolder(named: name, in: root), name) { error in
+                guard case VaultError.badName = error else { return XCTFail("expected badName, got \(error)") }
+            }
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [], "nothing was made")
+    }
+
+    func testNewFolderNameNumbersTakenNames() throws {
+        XCTAssertEqual(store.newFolderName(in: root), "New folder")
+        try store.createFolder(named: store.newFolderName(in: root), in: root)
+
+        XCTAssertEqual(store.newFolderName(in: root), "New folder 2")
+        try store.createFolder(named: store.newFolderName(in: root), in: root)
+
+        XCTAssertEqual(store.newFolderName(in: root), "New folder 3")
+    }
+
+    // MARK: Rename from the name sheet — `.md` kept, links follow, bad names and pending links refused
+
+    func testRenameRelinkingKeepsMdAndRewritesLinks() throws {
+        let note = try touch("Draft.md", "# Draft\n")
+        let linking = try touch("Journal.md", "See [[Draft]].\n")
+
+        let renamed = try store.renameRelinking(at: note, to: "Final")
+
+        XCTAssertEqual(renamed.lastPathComponent, "Final.md")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: note.path))
+        XCTAssertEqual(try store.readNote(at: linking), "See [[Final]].\n")
+    }
+
+    func testRenameRelinkingWithTheSameNameChangesNothing() throws {
+        let note = try touch("Draft.md", "a\n")
+
+        XCTAssertEqual(try store.renameRelinking(at: note, to: "Draft"), note)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path))
+    }
+
+    func testRenameChangesOnlyTheCase() throws {
+        let note = try touch("draft.md", "a\n")
+
+        let renamed = try store.renameRelinking(at: note, to: "Draft")
+
+        XCTAssertEqual(renamed.lastPathComponent, "Draft.md")
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        XCTAssertTrue(names.contains("Draft.md"))
+        XCTAssertFalse(names.contains("draft.md"))
+        XCTAssertEqual(try String(contentsOf: renamed, encoding: .utf8), "a\n")
+    }
+
+    func testRenameRelinkingRefusesBadNames() throws {
+        let note = try touch("Draft.md", "a\n")
+
+        XCTAssertThrowsError(try store.renameRelinking(at: note, to: "a/b")) { error in
+            guard case VaultError.badName = error else { return XCTFail("expected badName, got \(error)") }
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path))
+    }
+
+    func testRenameRelinkingRenamesAFolder() throws {
+        let folder = try store.createFolder(named: "Old", in: root)
+        _ = try touch("Old/Plan.md", "a\n")
+
+        let renamed = try store.renameRelinking(at: folder, to: "New")
+
+        XCTAssertEqual(renamed.lastPathComponent, "New")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("New/Plan.md").path))
+    }
+
+    func testRenameRelinkingRefusesALinkInAPendingChange() throws {
+        let note = try touch("Draft.md", "# Draft\n")
+        _ = try touch("Journal.md", "a\nb\n")
+        let entry = PendingEntry(id: 1, author: "assistant", at: 2, old: "", new: "see [[Draft]]\n",
+                                 before: "a\n", after: "b\n", orphanSince: nil)
+        let sidecar = root.appendingPathComponent(".inkuno/pending/Journal.md.json")
+        try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(sidecarRender(entries: [entry]).utf8).write(to: sidecar)
+
+        XCTAssertThrowsError(try store.renameRelinking(at: note, to: "Final")) { error in
+            guard case VaultError.linkPending = error else { return XCTFail("expected linkPending, got \(error)") }
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path), "refused: the note keeps its name")
     }
 }

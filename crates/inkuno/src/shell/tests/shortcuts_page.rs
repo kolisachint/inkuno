@@ -104,3 +104,16 @@ fn shortcuts_page_is_in_english_with_every_section() {
     // The interface is English-only now (`src/lang.rs` shims `inkuno-logic`): no French fallback.
     assert_eq!(crate::lang::tr("Notes", "Remarques"), "Notes");
 }
+
+/// F2 renames in the tree and, from the note, renames the note: the two meet nowhere, so the
+/// Shortcuts page and `inkuno keys` report no clash for either.
+#[test]
+fn f2_renames_without_a_clash() {
+    let defaults = defaults();
+    for action in ["nav::RenameNote", "nav::Rename"] {
+        assert!(
+            keys::clashes(&defaults, &defaults, action, "f2").is_empty(),
+            "{action} clashes on F2"
+        );
+    }
+}

@@ -80,7 +80,7 @@ fn the_trash_says_so_and_can_be_undone(cx: &mut TestAppContext) {
     shell.update(cx, |s, cx| s.trash(&root, &note, cx));
     assert!(!note.exists() && root.join(".inkuno/trash/Plan.md").is_file());
     assert!(shell.read_with(cx, |s, _| {
-        s.told(Tone::Done, "Moved to the trash: « Plan.md »")
+        s.told(Tone::Done, "Moved « Plan.md » to Trash")
     }));
     // « Annuler » is on the message: a click puts the note back in its folder.
     cx.run_until_parked();
@@ -94,7 +94,7 @@ fn the_trash_says_so_and_can_be_undone(cx: &mut TestAppContext) {
     assert!(!root.join(".inkuno/trash/Plan.md").exists());
     assert!(
         shell.read_with(cx, |s, _| s.told(Tone::Done, "Put back: « Plan.md »")
-            && !s.told(Tone::Done, "Moved to the trash"))
+            && !s.told(Tone::Done, "to Trash"))
     );
     // Trashed, then a note takes its name: the undo refuses, nothing is overwritten, both stay.
     shell.update(cx, |s, cx| s.trash(&root, &note, cx));

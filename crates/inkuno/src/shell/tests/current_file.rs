@@ -185,6 +185,8 @@ fn the_current_file_follows_panes_and_restart(cx: &mut TestAppContext) {
     let (again, cx2) = cx.add_window_view(|window, cx| {
         Shell::new(Some(root.clone()), recent, saved_panes(), window, cx)
     });
+    cx2.run_until_parked();
+    leave_home(&again, cx2);
     current(cx2, "Foreign.svg");
     assert_eq!(again.read_with(cx2, |s, _| s.panes_state()), state);
     again.update_in(cx2, |s, window, cx| s.focus_group(1, window, cx));

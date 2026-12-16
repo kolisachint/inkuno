@@ -37,30 +37,96 @@ impl Shell {
         );
     }
 
-    /// Moves everything that was dragged into the folder `dir`.
+    /// Moves everything that was dragged into the folder `dir`. One item says where it went, with
+    /// an « Undo »; several say how many moved.
     pub(super) fn move_all(&mut self, from: &[PathBuf], dir: &Path, cx: &mut Context<Self>) {
-        from.iter().for_each(|path| self.move_into(path, dir, cx));
+        if let [one] = from {
+            self.move_into(one, dir, cx);
+        } else {
+            let moved = from
+                .iter()
+                .filter(|path| self.move_quietly(path, dir, cx).is_some())
+                .count();
+            if moved > 0 {
+                let text = format!(
+                    "{} {moved} {} « {} »",
+                    tr("Moved", "Déplacé"),
+                    tr("items to", "éléments vers"),
+                    self.folder_name(dir)
+                );
+                self.say(Tone::Done, text, cx);
+            }
+        }
         self.nav.marked.clear();
     }
 
-    /// Moves the note or folder `from` into the folder `dir`.
+    /// Moves the note or folder `from` into the folder `dir`, and says so with an « Undo ».
     pub(super) fn move_into(&mut self, from: &Path, dir: &Path, cx: &mut Context<Self>) {
+        if let Some(to) = self.move_quietly(from, dir, cx) {
+            let name = from.file_name().unwrap_or_default().to_string_lossy();
+            let text = format!(
+                "{} « {name} » {} « {} »",
+                tr("Moved", "Déplacé"),
+                tr("to", "vers"),
+                self.folder_name(dir)
+            );
+            self.say_undoable(
+                Tone::Done,
+                text,
+                Some(Undo::Move(to, from.to_path_buf())),
+                cx,
+            );
+        }
+    }
+
+    /// Moves the note or folder `from` into the folder `dir`: where it is now, if it moved.
+    fn move_quietly(&mut self, from: &Path, dir: &Path, cx: &mut Context<Self>) -> Option<PathBuf> {
         // Already in this folder, or folder dropped into itself: nothing to do.
         if from.parent() == Some(dir) || dir.starts_with(from) {
-            return;
+            return None;
         }
-        let Some(name) = from.file_name() else {
-            return;
-        };
-        let to = dir.join(name);
+        let to = dir.join(from.file_name()?);
         self.flush(cx);
         match vault::rename(from, &to) {
             Ok(()) => {
                 self.nav.open.insert(dir.to_path_buf());
                 self.relocate(from, &to, false, cx);
+                Some(to)
             }
-            Err(e) => self.fail(tr("Not moved", "Déplacement impossible"), from, e, cx),
+            Err(e) => {
+                self.fail(tr("Not moved", "Déplacement impossible"), from, e, cx);
+                None
+            }
         }
+    }
+
+    /// « Undo » of a move: `now` goes back to `was`, where it came from. Nothing is overwritten.
+    pub(super) fn move_back(&mut self, now: &Path, was: &Path, cx: &mut Context<Self>) {
+        self.flush(cx);
+        let made = was.parent().map_or(Ok(()), std::fs::create_dir_all);
+        match made.and_then(|()| vault::rename(now, was)) {
+            Ok(()) => {
+                self.relocate(now, was, false, cx);
+                self.say(
+                    Tone::Done,
+                    format!(
+                        "{} « {} »",
+                        tr("Put back:", "Remis en place :"),
+                        was.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    cx,
+                );
+            }
+            Err(e) => self.fail(tr("Not put back", "Remise en place impossible"), now, e, cx),
+        }
+    }
+
+    /// How a folder is named in a message: its own name (the vault's folder name for the root).
+    fn folder_name(&self, dir: &Path) -> String {
+        dir.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// `from` became `to` on disk: everything the app knows about it follows.
@@ -147,10 +213,11 @@ impl Shell {
         self.say_undoable(
             Tone::Done,
             format!(
-                "{} « {name} »",
-                tr("Moved to the trash:", "Mis à la corbeille :")
+                "{} « {name} » {}",
+                tr("Moved", "Déplacé"),
+                tr("to Trash", "à la corbeille")
             ),
-            Some((trashed, path.to_path_buf())),
+            Some(Undo::Trash(trashed, path.to_path_buf())),
             cx,
         );
         let gone = |p: &PathBuf| p.starts_with(path);

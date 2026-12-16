@@ -105,6 +105,7 @@ These choices are kept in a file named `settings`, in the [configuration folder]
 The Files page of the Settings tab shows the vault folder, the scratch folder, the trash and the saved versions.
 
 - **Scratch folder**: with a vault open, it is the vault's `.inkuno/scratch`. With no vault open, **Choose…** picks another folder for the scratch notes, **Reset** goes back to the default. The new folder is used the next time Inkuno starts; the notes already written stay in the old one. It gets the vault's layout (`.inkuno/trash`, `.inkuno/revisions`).
+- **Open Trash** lists what is in the trash, to put an item back (the `trash` list of the palette).
 - **Empty the trash…** and **Purge versions…** delete for good, after a question that says how many items or versions go. The default answer is **Cancel**. See [the trash](navigation.md#the-trash) and [versions](writing.md#versions).
 
 ## Changing a shortcut

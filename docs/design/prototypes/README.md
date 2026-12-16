@@ -19,7 +19,7 @@ Ground rules for every version:
 | v3 | 2026-11-22 | `v3.html` | https://claude.ai/artifact/JM2rwBkZdjCzSuN3fhQTpM (the v1/v2 link keeps showing v2) |
 | v3-ios | 2026-11-23 | `v3-ios.html` | https://claude.ai/artifact/68n8SgCXhVCDZft9GCEbgh |
 | v4-ios | 2026-11-26 | `v4-ios.html` | https://claude.ai/artifact/6nNK2eL2oJ3vEFquVjaHPB |
-| v5 (merged) | 2026-12-15 | `../prototype/inkuno-v5.html` | not published |
+| v5 (merged) | 2026-12-15 | `../prototype/inkuno-v5.1.html` | not published |
 
 The artifact link always shows the newest version; older versions stay in this folder and in the
 artifact's own version history.
@@ -314,7 +314,7 @@ Built on v3-ios. The switch "Show built app (v1)" shows what ships today. v4 pro
 
 ## v5: desktop V4.2 and iPhone V2.3 in one file (2026-12-14)
 
-`../prototype/inkuno-v5.html` (first added here as `merged-desktop-v4.2-ios-v2.3.html`) shows `v4.2-desktop.html` and `v2.3-ios.html` side by side in the
+`../prototype/inkuno-v5.1.html` (first added here as `merged-desktop-v4.2-ios-v2.3.html`) shows `v4.2-desktop.html` and `v2.3-ios.html` side by side in the
 hoomate v2 prototype format, as the target look for Inkuno on both platforms.
 
 - Both prototypes run in the page itself, with no inner frames: their CSS is scoped to `#inkDk` and

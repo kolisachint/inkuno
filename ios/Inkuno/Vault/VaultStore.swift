@@ -13,6 +13,10 @@ enum VaultError: LocalizedError {
     case bookmark(String)
     /// The note is not in the notes folder (a scratch note), so it has no `Attachments/` folder.
     case outsideVault
+    /// A name holds `/`, `\` or `:`, or nothing is left of it once cleaned, so it cannot name a file or folder.
+    case badName(String)
+    /// A note that links here has a pending change on that link, so a rename would leave it behind.
+    case linkPending
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +32,10 @@ enum VaultError: LocalizedError {
             return "The notes folder could not be remembered: \(reason)"
         case .outsideVault:
             return "Pictures can be added to notes in your notes folder. Move this note there first."
+        case .badName:
+            return "A name cannot be empty or contain “/”, “\\” or “:”."
+        case .linkPending:
+            return "A note that links here has a pending change on that link: accept or reject it first."
         }
     }
 }

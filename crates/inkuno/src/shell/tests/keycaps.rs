@@ -217,7 +217,7 @@ fn keycaps_in_menu(cx: &mut TestAppContext) {
         for label in [
             tr("Open", "Ouvrir"),
             tr("Rename", "Renommer"),
-            tr("Move to the trash", "Mettre à la corbeille"),
+            tr("Move to Trash", "Mettre à la corbeille"),
             tr("Duplicate", "Dupliquer"),
         ] {
             let Some(entry) = cx.debug_bounds(leak(format!("menu-entry-{label}"))) else {

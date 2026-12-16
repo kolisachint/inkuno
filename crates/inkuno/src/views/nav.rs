@@ -47,7 +47,8 @@ actions!(
         CopyPath,
         CopyRelative,
         Reveal,
-        MoveTo
+        MoveTo,
+        RenameNote
     ]
 );
 

@@ -39,7 +39,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+Shift+C` | Copy the code block, else the note |
 | `Ctrl+click` | Open a \[\[link\]\], \#tag or URL |
 | `Ctrl+,` | Settings: appearance, editor, files, shortcuts, about |
-|  | Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also on an empty pane) |
+|  | Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also at launch, and when every tab is closed) |
 |  | Tasks: every open task of the vault, picked by a filter such as today \| overdue, p1 or \#Work; saved filters |
 | `F1` / `Ctrl+/` | This shortcuts page (also F1): every shortcut, changed here |
 | `Ctrl+Q` | Save and quit; stay open if saving fails |
@@ -69,7 +69,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+W` | Save and close the focused tab; keep it open if saving fails |
 |  | Close the other tabs of the pane, each saved first; one that fails to save stays open |
 |  | Close all the tabs of the pane; the other panes keep theirs |
-|  | Close all files, in every pane, without deleting any; the window is left on a new empty note |
+|  | Close all files, in every pane, without deleting any; the window is left on Home |
 | Right click on a tab | Close it, close the other tabs, or all the tabs of its pane |
 | `Ctrl+Shift+T` | Reopen the last closed tab |
 | `Ctrl+Tab` | Next tab |
@@ -110,6 +110,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 |  | Copy the path of the note |
 |  | Copy the relative path of the note |
 |  | Show in the file manager |
+| `F2` | Rename the note… |
 |  | Move the note to a folder… |
 |  | Icon of the note… |
 |  | Show the note's folder as a list |

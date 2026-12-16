@@ -709,7 +709,7 @@ impl Shell {
             }
             if tree && !many {
                 groups[1].push((tr("New note here", "Nouvelle note ici"), Do::NewNote));
-                groups[1].push((tr("New folder", "Nouveau dossier"), Do::NewFolder));
+                groups[1].push((tr("New folder here", "Nouveau dossier ici"), Do::NewFolder));
             }
             if !is_dir || many {
                 groups[2].push((tr("Copy the [[link]]", "Copier le [[lien]]"), Do::CopyLink));
@@ -736,7 +736,7 @@ impl Shell {
                     groups[3].push((tr("Move to…", "Déplacer vers…"), Do::MoveTo));
                     groups[3].push((tr("Icon…", "Icône…"), Do::Icon));
                 }
-                groups[3].push((tr("Move to the trash", "Mettre à la corbeille"), Do::Trash));
+                groups[3].push((tr("Move to Trash", "Mettre à la corbeille"), Do::Trash));
             }
         }
         groups.retain(|g| !g.is_empty());
