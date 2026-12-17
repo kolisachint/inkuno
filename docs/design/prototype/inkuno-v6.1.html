@@ -851,6 +851,7 @@ html.show-labels [data-v6]::after{content:attr(data-v6);position:absolute;top:-2
 #inkIp .phone.kb #pages{bottom:262px}
 #inkIp .page{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;background:var(--ground);padding-bottom:48px;transition:transform .32s cubic-bezier(.2,.8,.2,1);scrollbar-width:none}
 #inkIp .page::-webkit-scrollbar{display:none}
+#inkIp .page{isolation:isolate}/* v6.1: each page is its own layer, so an older page's sticky bar never shows over the note */
 #inkIp .page.enter,#inkIp .page.leave{transform:translateX(100%)}
 #inkIp .page.leave{transition-duration:.28s}
 #inkIp .nav{position:sticky;top:0;z-index:5;height:98px;padding:54px 6px 0;display:flex;align-items:center;justify-content:space-between;background:var(--ground)}
@@ -1350,7 +1351,7 @@ html.show-labels [data-v6]::after{content:attr(data-v6);position:absolute;top:-2
  <aside class="side" id="side"></aside>
  <section class="main" id="main">
   <div class="band" id="band"></div>
-  <div class="strip" id="strip"></div>
+  <div class="strip" id="strip" role="button" aria-label="Show the tab line"></div>
   <div class="panes" id="panes"></div>
  </section>
  <aside class="rpanel" id="rpanel" aria-label="Right panel"></aside>
@@ -3062,6 +3063,7 @@ document.addEventListener("keydown",e=>{
 
 /* ---------- Title band reveal and window size ---------- */
 $("#strip").addEventListener("mouseenter",()=>$("#band").classList.add("peek"));
+$("#strip").addEventListener("click",()=>$("#band").classList.add("peek"));
 $("#strip").addEventListener("mouseleave",()=>setTimeout(()=>{if(!$("#band").matches(":hover"))$("#band").classList.remove("peek")},160));
 $("#band").addEventListener("mouseleave",()=>$("#band").classList.remove("peek"));
 let wide=app.getBoundingClientRect().width>=1000;
@@ -3660,7 +3662,7 @@ function locMenu(el){
   const b=box(el),items=[];
   if(pth===null){items.push({t:"Daily notes",i:"today",fn:()=>openNote("today")})}
   else if(pth==="Scratch"){liveNotes().filter(n=>n.scratch).forEach(n=>items.push({t:n.title,i:"note",fn:()=>tabGo(n.id)}));items.push({sep:1},{t:"Notes",i:"folder",fn:()=>H.crumb({dataset:{path:""}})})}
-  else{const parts=pth.split("/").filter(Boolean);items.push({t:"Notes",i:"folder",fn:()=>H.crumb({dataset:{path:""}})});parts.forEach((p,k)=>items.push({t:"  ".repeat(k+1)+p,i:"folder",fn:()=>H.crumb({dataset:{path:parts.slice(0,k+1).join("/")}})}));
+  else{const parts=pth.split("/").filter(Boolean);items.push({t:"Notes",i:"folder",fn:()=>H.crumb({dataset:{path:""}})});parts.forEach((p,k)=>items.push({t:p,ind:k+1,i:"folder",fn:()=>H.crumb({dataset:{path:parts.slice(0,k+1).join("/")}})}));
     if(t.k==="note")items.push({sep:1},...liveNotes().filter(n=>!n.scratch&&(n.folder||"")===pth&&n.id!==t.id).slice(0,6).map(n=>({t:n.title,i:"note",fn:()=>tabGo(n.id)})))}
   openMenu({x:b.x+b.w/2,y:b.y},items);
 }
@@ -3770,7 +3772,7 @@ function bindPal(){
 let menuAt=0;
 function openMenu(p,items){
   const L=$("#menuLayer");
-  L.innerHTML=`<div class="mscrim" data-a="closeMenu"></div><div class="ctx" id="ctx" role="menu">${items.map((it,i)=>it.sep?'<div class="csep"></div>':`<button class="ci${it.d?" danger":""}" data-m="${i}" role="menuitem">${it.i?ic(it.i):""}<span>${esc(it.t)}</span>${chip(it.chip)}</button>`).join("")}</div>`;
+  L.innerHTML=`<div class="mscrim" data-a="closeMenu"></div><div class="ctx" id="ctx" role="menu">${items.map((it,i)=>it.sep?'<div class="csep"></div>':`<button class="ci${it.d?" danger":""}" data-m="${i}" role="menuitem"${it.ind?` style="padding-left:${14+it.ind*16}px"`:""}>${it.i?ic(it.i):""}<span>${esc(it.t)}</span>${chip(it.chip)}</button>`).join("")}</div>`;
   menuAt=Date.now();
   const c=$("#ctx"),w=250,h=c.offsetHeight;
   const x=Math.min(Math.max(12,p.x-w/2),390-w-12); let y=p.y+8; if(y+h>800) y=Math.max(60,p.y-h-8);
