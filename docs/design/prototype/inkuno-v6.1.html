@@ -991,6 +991,8 @@ html.show-labels [data-v6]::after{content:attr(data-v6);position:absolute;top:-2
 #inkIp .k{flex:1;height:40px;border-radius:6px;background:var(--key);box-shadow:0 1px 0 rgba(0,0,0,.25);font-size:19px;color:var(--ink);min-width:0}
 #inkIp .k.fn{flex:1.5;background:var(--key-fn);font-size:14px}
 #inkIp .k.sp{flex:5}
+#inkIp .k{text-align:center;padding:0;display:grid;place-items:center}
+#inkIp .phone.kb #pill{display:none}
 #inkIp #toast{position:absolute;left:14px;right:14px;bottom:96px;z-index:80;background:var(--toast);color:var(--toast-ink);border-radius:12px;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:var(--shadow-menu);opacity:0;transform:translateY(12px);transition:opacity .2s,transform .2s;pointer-events:none}
 #inkIp #toast.on{opacity:1;transform:none;pointer-events:auto}
 #inkIp #toast span{flex:1;line-height:1.35}
@@ -1297,6 +1299,7 @@ html.show-labels [data-v6]::after{content:attr(data-v6);position:absolute;top:-2
 #inkIp .ntop{position:sticky;top:0;z-index:5;height:54px;background:linear-gradient(var(--ground) 80%,transparent);display:flex;justify-content:flex-end;align-items:flex-end;padding:0 14px 0}
 #inkIp .fexit{opacity:0;pointer-events:none;transition:opacity .2s;color:var(--accent);font-weight:600;font-size:15px;min-height:32px;padding:0 12px;border-radius:999px;background:var(--selected)}
 #inkIp .phone.fpeek .fexit{opacity:1;pointer-events:auto}
+#inkIp .fexit{position:absolute;top:56px;left:50%;transform:translateX(-50%);box-shadow:var(--shadow-menu)}
 #inkIp #nbar{position:absolute;left:14px;right:14px;bottom:26px;z-index:20;display:none;transition:transform .25s ease,opacity .2s ease}
 #inkIp #nbar.on{display:block}
 #inkIp .nbin{height:56px;display:flex;align-items:center;gap:2px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--sheet) 82%,transparent);backdrop-filter:saturate(170%) blur(22px);-webkit-backdrop-filter:saturate(170%) blur(22px);border:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.10)}
@@ -4117,7 +4120,7 @@ phone.addEventListener("click",e=>{
   if(b&&cur().k==="note"){const at=+b.dataset.at;setLive(S.live&&S.live.id===cur().id&&S.live.at===at?null:at)}
 });
 phone.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches('[role="button"]')){e.preventDefault();e.target.click()}});
-phone.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if($("#menuLayer").innerHTML){e.preventDefault();e.stopPropagation();closeMenu()}else if(S.sheet){e.preventDefault();e.stopPropagation();closeSheet()}});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!(phone.contains(e.target)||e.target===document.body))return;if($("#menuLayer").innerHTML){e.preventDefault();e.stopPropagation();closeMenu()}else if(S.sheet){e.preventDefault();e.stopPropagation();closeSheet()}});
 const KBDROWS=["qwertyuiop","asdfghjkl","zxcvbnm"];
 $("#kbd").innerHTML=`<div class="acc">${[["slash","slash","/"],["hash","hash","#"],["bullet","ul","-"],["task","task",""],["indent","indent",""],["outdent","outdent",""],["undo","undo",""]].map(([k,i,l])=>`<button data-a="acc" data-k="${k}" aria-label="${k}">${l?`<span>${l}</span>`:ic(i)}</button>`).join("")}<span class="sp"></span><button class="adone" data-a="acc" data-k="hide" data-v6="10">Done</button></div>
 <div class="keys">${KBDROWS.map((r,i)=>`<div class="krow">${i===2?'<button class="k fn" data-a="key">⇧</button>':""}${[...r].map(c=>`<button class="k" data-a="key">${c}</button>`).join("")}${i===2?'<button class="k fn" data-a="key">⌫</button>':""}</div>`).join("")}<div class="krow"><button class="k fn" data-a="key">123</button><button class="k sp" data-a="key">space</button><button class="k fn" data-a="key">return</button></div></div>`;
