@@ -4117,6 +4117,7 @@ phone.addEventListener("click",e=>{
   if(b&&cur().k==="note"){const at=+b.dataset.at;setLive(S.live&&S.live.id===cur().id&&S.live.at===at?null:at)}
 });
 phone.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches('[role="button"]')){e.preventDefault();e.target.click()}});
+phone.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if($("#menuLayer").innerHTML){e.preventDefault();e.stopPropagation();closeMenu()}else if(S.sheet){e.preventDefault();e.stopPropagation();closeSheet()}});
 const KBDROWS=["qwertyuiop","asdfghjkl","zxcvbnm"];
 $("#kbd").innerHTML=`<div class="acc">${[["slash","slash","/"],["hash","hash","#"],["bullet","ul","-"],["task","task",""],["indent","indent",""],["outdent","outdent",""],["undo","undo",""]].map(([k,i,l])=>`<button data-a="acc" data-k="${k}" aria-label="${k}">${l?`<span>${l}</span>`:ic(i)}</button>`).join("")}<span class="sp"></span><button class="adone" data-a="acc" data-k="hide" data-v6="10">Done</button></div>
 <div class="keys">${KBDROWS.map((r,i)=>`<div class="krow">${i===2?'<button class="k fn" data-a="key">⇧</button>':""}${[...r].map(c=>`<button class="k" data-a="key">${c}</button>`).join("")}${i===2?'<button class="k fn" data-a="key">⌫</button>':""}</div>`).join("")}<div class="krow"><button class="k fn" data-a="key">123</button><button class="k sp" data-a="key">space</button><button class="k fn" data-a="key">return</button></div></div>`;
