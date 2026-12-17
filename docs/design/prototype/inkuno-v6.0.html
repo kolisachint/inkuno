@@ -621,9 +621,9 @@ html.show-labels [data-v6]::after{content:attr(data-v6);position:absolute;top:-2
 #inkDk .sect .shint{margin-left:8px;font-weight:400;color:var(--faint);font-size:11.5px}
 #inkDk #side .flash{animation:v6flash 1.2s ease}
 @keyframes v6flash{0%,40%{background:var(--sel)}100%{background:transparent}}
-#inkDk .tab.home{flex:none;width:32px;padding:0;justify-content:center;color:var(--soft)}
-#inkDk .tab.home svg{width:16px;height:16px}
-#inkDk .tab.home.on{color:var(--accent)}
+#inkDk .tab.thome{flex:none;width:32px;padding:0;justify-content:center;color:var(--soft)}
+#inkDk .tab.thome svg{width:16px;height:16px}
+#inkDk .tab.thome.on{color:var(--accent)}
 #inkDk .crumbs{flex:none;height:38px;display:flex;align-items:center;gap:6px;padding:0 12px 0 8px;border-bottom:1px solid var(--line);font:13px/1 var(--sans);color:var(--soft);min-width:0}
 #inkDk .crumbs .hnav{display:flex;gap:2px;flex:none}
 #inkDk .crumbs .hnav .ib{width:26px;height:26px}
@@ -2004,7 +2004,7 @@ function tabMenu(x,y,pi,ti){
     {t:"Close other tabs",run:()=>closeOtherTabs(pi,ti)},
     {t:"Close all tabs in this pane",run:()=>closeTabsInPane(pi)}]);
 }
-const tabHTML=(t,on,pi,ti)=>t.k==="home"?`<div class="tab home${on?" on":""}" role="tab" tabindex="0" aria-selected="${on}" aria-label="Home" data-tp="${pi}" data-ti="${ti}" title="Home" data-v6="5">${ic("home")}</div>`:`<div class="tab${on?" on":""}${t.preview?" prev":""}${t.dirty?" dirty":""}" role="tab" tabindex="0" aria-selected="${on}" data-tp="${pi}" data-ti="${ti}" title="${esc(tabPath(t))}"><span class="tt">${esc(tabTitle(t))}</span><span class="x" data-close="${pi}:${ti}" role="button" aria-label="Close tab">${ic("x")}<i class="udot"></i></span></div>`;
+const tabHTML=(t,on,pi,ti)=>t.k==="home"?`<div class="tab thome${on?" on":""}" role="tab" tabindex="0" aria-selected="${on}" aria-label="Home" data-tp="${pi}" data-ti="${ti}" title="Home" data-v6="5">${ic("home")}</div>`:`<div class="tab${on?" on":""}${t.preview?" prev":""}${t.dirty?" dirty":""}" role="tab" tabindex="0" aria-selected="${on}" data-tp="${pi}" data-ti="${ti}" title="${esc(tabPath(t))}"><span class="tt">${esc(tabTitle(t))}</span><span class="x" data-close="${pi}:${ti}" role="button" aria-label="Close tab">${ic("x")}<i class="udot"></i></span></div>`;
 function renderBand(){
   $("#band").innerHTML=`<div class="blights"><i></i><i></i><i></i></div><button class="ib bopen" data-act="side" aria-label="Show sidebar" title="Show sidebar (${MOD}B)">${ic("sidebar")}</button>`
     +S.panes.map((p,pi)=>`<div class="ptabs${pi===S.focus?"":" dim"}" data-ptabs="${pi}">${p.tabs.map((t,ti)=>tabHTML(t,p.act===t,pi,ti)).join("")}</div>`).join("")
