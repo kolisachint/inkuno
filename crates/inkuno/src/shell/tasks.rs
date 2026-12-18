@@ -107,6 +107,19 @@ impl Shell {
         task_view::open_count(&self.tasks.notes)
     }
 
+    /// The open tasks due today or overdue (the default filter's first list, as Home's card shows):
+    /// the badge of the sidebar's Tasks row.
+    pub(super) fn due_task_count(&self) -> usize {
+        crate::logic::tasks::parse_filter(crate::logic::tasks::DEFAULT_FILTER)
+            .ok()
+            .and_then(|filter| {
+                task_view::run(&filter, self.tasks.notes.as_slice(), today())
+                    .into_iter()
+                    .next()
+            })
+            .map_or(0, |group| group.rows.len())
+    }
+
     /// Ticks (or unticks) the box of the task `title`, indexed at `line`, of the note at `path`. A note
     /// open in a tab takes the change as one undo step and is saved; any other note is written on disk,
     /// unless another program wrote it meanwhile (then nothing is written and the user is told).

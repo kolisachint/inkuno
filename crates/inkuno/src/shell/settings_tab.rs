@@ -37,7 +37,7 @@ impl Section {
         Section::About,
     ];
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Section::Appearance => tr("Appearance", "Apparence"),
             Section::Editor => tr("Editor", "Éditeur"),
@@ -285,6 +285,9 @@ impl Shell {
         }
         if let Some(home) = self.pane().home.as_ref() {
             return Some(home.focus.clone());
+        }
+        if let Some(page) = self.pane().folder.as_ref() {
+            return Some(page.focus.clone());
         }
         let page = self.pane().settings.as_ref()?;
         match (page.section, self.help.find.as_ref()) {

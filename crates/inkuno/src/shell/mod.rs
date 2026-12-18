@@ -8,7 +8,9 @@ mod changes;
 mod comments;
 mod config;
 mod files;
+mod folder_tab;
 mod help;
+mod history;
 mod home;
 pub(crate) mod keymap;
 mod library;
@@ -21,6 +23,7 @@ mod pane;
 mod render;
 mod review;
 mod revisions;
+mod right_dock;
 mod scratch;
 mod settings;
 mod settings_tab;
@@ -154,6 +157,8 @@ struct Shell {
     menu_focus: FocusHandle,
     /// Scroll of the open menu's entries: a long menu scrolls, and the entry the keys choose stays in view.
     menu_scroll: gpui::ScrollHandle,
+    /// The address menu of a tab (v6.2), while it is open.
+    addr_menu: Option<history::AddrMenu>,
     /// Open notes, most recent first.
     recent: Vec<PathBuf>,
     /// The vault's tasks, for Home, the Tasks tab and the sidebar's count (`tasks.rs`).
@@ -297,6 +302,7 @@ impl Shell {
             focus: cx.focus_handle(),
             menu_focus: cx.focus_handle(),
             menu_scroll: gpui::ScrollHandle::new(),
+            addr_menu: None,
             nav,
             palette: None,
             vault: None,

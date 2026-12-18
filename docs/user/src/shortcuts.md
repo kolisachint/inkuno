@@ -93,7 +93,11 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+Shift+O` | Outline: show or hide the headings of the note in the right panel (also in the palette, as Outline of the note) |
 |  | Right panel: show or hide it, on the view it showed last (its switcher picks Outline, Review, Versions or Assistant) |
 | `Ctrl+B` | Sidebar: show or hide the side panel |
-| `F9` | Focus mode: the note alone, edge to edge, no bars or panels; F9 or Esc goes back |
+| `F9` / `Ctrl+.` | Focus mode: the note alone, edge to edge, no bars or panels (also F9); point at the top for the tabs; Esc goes back |
+| `Ctrl+[` | Back: the page the pane showed before (a note, a folder, Home, Tasks) |
+| `Ctrl+]` | Forward: the page left by Back |
+| `Ctrl+L` | Go to: the address of the tab; type a note, a place or a command (the palette) |
+|  | Notes: every folder and note of the vault on one page, the scratch notes under them (also the Notes row of the sidebar) |
 | `Ctrl+Shift+S` | Title bar: show or hide the bar the app draws (its buttons come back with it) |
 | `Arrows` | Select and preview |
 | `Enter` / `Esc` | Open the note / back to the note |

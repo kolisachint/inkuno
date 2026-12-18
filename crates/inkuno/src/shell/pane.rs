@@ -109,6 +109,8 @@ pub(super) struct Pane {
     pub(super) home: Option<super::home::HomeTab>,
     /// The Tasks tab (`tasks_tab.rs`): a filter over the vault's tasks, in place of the note.
     pub(super) tasks: Option<super::tasks_tab::TasksTab>,
+    /// The folder page this tab shows (v6.2), the Notes page at the vault's root.
+    pub(super) folder: Option<super::folder_tab::FolderTab>,
 }
 
 /// A pane of the window: its tabs, left to right (indices in `Shell::panes`), and the one it shows.
@@ -119,6 +121,8 @@ pub(super) struct Group {
     /// into view, so that it is scrolled to once and the wheel stays free afterwards.
     pub(super) scroll: gpui::ScrollHandle,
     pub(super) seen: Option<usize>,
+    /// Where Back and Forward go in this pane (v6.2): the pages it showed, as they were shown.
+    pub(super) hist: super::history::History,
 }
 
 impl Group {
@@ -128,6 +132,7 @@ impl Group {
             shown: tab,
             scroll: Default::default(),
             seen: None,
+            hist: Default::default(),
         }
     }
 }
@@ -266,6 +271,7 @@ impl Shell {
             settings: None,
             home: None,
             tasks: None,
+            folder: None,
         }
     }
 
@@ -328,6 +334,10 @@ impl Shell {
                 .is_some_and(|page| page.focus.is_focused(window))
             || pane
                 .tasks
+                .as_ref()
+                .is_some_and(|page| page.focus.is_focused(window))
+            || pane
+                .folder
                 .as_ref()
                 .is_some_and(|page| page.focus.is_focused(window))
             || pane
@@ -683,6 +693,7 @@ impl Shell {
             || pane.settings.is_some()
             || pane.home.is_some()
             || pane.tasks.is_some()
+            || pane.folder.is_some()
         {
             return false;
         }

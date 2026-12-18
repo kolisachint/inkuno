@@ -48,6 +48,9 @@ impl Shell {
         if pane.tasks.is_some() {
             return tr("Tasks", "Tâches").to_string();
         }
+        if let Some(page) = &pane.folder {
+            return folder_tab::folder_label(&page.dir, self.vault.as_deref());
+        }
         if let Some(listing) = &pane.listing {
             return match nav::tag_of(&listing.of) {
                 Some(tag) => format!("#{tag}"),
@@ -235,9 +238,12 @@ impl Shell {
         let tabs = self.groups[group].tabs.clone();
         // The bar is drawn for every pane while the band is shown, one tab or many (v2 #3); with the
         // title bar hidden only the peeked band draws it (the strip is the pane's top row until then).
-        if self.focus_mode || !(self.band_shown() || peek) {
+        // In focus mode the band is only the peeked one: pointing at the top of the window brings it in.
+        if (self.focus_mode && !peek) || !(self.band_shown() || peek) {
             return None;
         }
+        // What the pane shows now goes in its history (Back, Forward).
+        self.record_spot(group);
         let row = 28.;
         let shown = self.groups[group].shown;
         // Brought into view once when it changes, so the wheel stays free afterwards. gpui scrolls with
@@ -296,6 +302,7 @@ impl Shell {
             .map(|(at, (&tab, label))| {
                 let pane = &self.panes[tab];
                 let (on, over) = (tab == shown, hovered == Some(tab));
+                let home = pane.home.is_some();
                 let (wash, dim) = self.tab_cue(tab);
                 // The cross shows on the shown tab too, in an 18 px box.
                 let box_px = 18.;
@@ -338,47 +345,29 @@ impl Shell {
                     (false, true) => slot.child(div().size(t.px(6.)).rounded_full().bg(t.accent)),
                     (false, false) => slot,
                 };
-                div()
-                    .id(("tab", tab))
-                    .debug_selector(move || format!("tab-{tab}"))
-                    .relative()
-                    .flex_none()
-                    .max_w(t.px(200.))
-                    .when_some(folder, |d, dir| {
-                        d.tooltip(ui::widgets::tip(dir, String::new(), t))
-                    })
-                    .h(t.px(row))
-                    .pl(t.px(10.))
-                    .pr(t.px(6.))
-                    .rounded(t.large())
-                    .flex()
-                    .items_center()
-                    .gap(t.px(6.))
-                    .cursor_pointer()
-                    .text_color(if on || over { t.text } else { t.soft })
-                    // The tab shown sits on a flat panel fill — no pill, no shadow, no underline —
-                    // the others are bare text that the pointer tints, on a flat hover. Quiet's
-                    // shown tab is a neutral wash of the text (the sidebar's selected row).
-                    .when(wash, |d| d.bg(t.text.opacity(0.072)))
-                    .when(!on, |d| d.hover(|s| s.bg(t.hover)))
-                    // Quiet: the pane not in focus is dimmed as a whole.
-                    .when(dim < 1., |d| d.opacity(dim))
-                    // A preview is marked by a dot, a scratch note by its word after the title; in
-                    // Quiet, by italics.
-                    .child({
-                        // The title is cut first; the marker after it keeps its whole word (C07).
-                        let (title, rest) = self.caption_parts(tab, &label);
-                        div()
-                            .flex()
-                            .min_w_0()
-                            .when(self.tab_italic(tab), |d| d.italic())
-                            .child(div().min_w_0().truncate().child(title))
-                            .when(!rest.is_empty(), |d| {
-                                d.child(div().flex_none().whitespace_nowrap().child(rest))
-                            })
-                    })
-                    .child(slot)
-                    .when(aim == Some(at), |d| d.child(line().left_0()))
+                // v6.2: the shown tab is the pane's address; Home, not shown, is its icon alone (32 px).
+                let cell = match (on, home) {
+                    (true, _) => self.render_addr(tab, group, cx),
+                    (false, true) => div()
+                        .id(("tab", tab))
+                        .debug_selector(move || format!("tab-{tab}"))
+                        .flex_none()
+                        .w(t.px(32.))
+                        .h(t.px(row))
+                        .rounded(t.large())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover))
+                        .when(dim < 1., |d| d.opacity(dim))
+                        .tooltip(ui::widgets::tip(tr("Home", "Accueil"), String::new(), t))
+                        .child(svg().path("i-home.svg").size(t.px(16.)).text_color(t.soft)),
+                    (false, false) => {
+                        self.plain_tab(tab, &label, wash, dim, over, slot, folder, cx)
+                    }
+                };
+                cell.when(aim == Some(at), |d| d.child(line().left_0()))
                     .when(aim == Some(count) && at + 1 == count, |d| {
                         d.child(line().right_0())
                     })
@@ -418,10 +407,12 @@ impl Shell {
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| this.focus_pane(tab, window, cx)),
                     )
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _, window, cx| this.close_tab(tab, window, cx)),
-                    )
+                    .when(!home, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Middle,
+                            cx.listener(move |this, _, window, cx| this.close_tab(tab, window, cx)),
+                        )
+                    })
                     // Right click: what to close, this tab, the others or the whole pane.
                     .on_mouse_down(
                         MouseButton::Right,
@@ -438,13 +429,16 @@ impl Shell {
                             );
                         }),
                     )
-            });
+            })
+            .collect::<Vec<_>>();
         // The window buttons sit over the top right corner: the right pane's bar stops before them,
         // so that no tab scrolls under them.
         // The band's right end keeps clear of the window buttons (client) or the right-panel toggle.
         let corner = group == self.corner_group() && (self.band_shown() || peek);
         // Where the sidebar is hidden, past the toggle (and the lights): see `strip_edge`.
         let pad = edge;
+        let room = self.band_room(group);
+        let roomy = room >= 480.;
         Some(
             div()
                 .id(if peek {
@@ -496,6 +490,7 @@ impl Shell {
                         this.place_tab(dragged.tab, pane::Place::Bar(group, at), window, cx);
                     }
                 }))
+                .when(room >= 300., |d| d.child(self.render_hnav(group, cx)))
                 .child(
                     div()
                         .id(("tabs-row", group))
@@ -517,8 +512,133 @@ impl Shell {
                                 .h_full()
                                 .when(client, |d| d.map(crate::ui::widgets::drag_window)),
                         ),
-                ),
+                )
+                // After the tabs (v6.2): a new scratch note, and, in the corner pane, focus mode. A band too
+                // narrow for them keeps its room for the tabs: both stay in the palette and on their keys.
+                .when(roomy, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(t.px(2.))
+                            .px(t.px(4.))
+                            .child(
+                                ui::components::icon_button::band_button(
+                                    ("band-new", group),
+                                    "plus.svg",
+                                    false,
+                                    t,
+                                )
+                                .debug_selector(move || format!("band-new-{group}"))
+                                .tooltip(ui::widgets::tip(
+                                    tr("New scratch note", "Nouveau brouillon"),
+                                    keys::of(cx, &crate::actions::NewScratch),
+                                    t,
+                                ))
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Box::new(crate::actions::NewScratch), cx)
+                                }),
+                            )
+                            .when(corner, |d| {
+                                d.child(
+                                    ui::components::icon_button::band_button(
+                                        "band-focus",
+                                        "expand.svg",
+                                        self.focus_mode,
+                                        t,
+                                    )
+                                    .debug_selector(|| "band-focus".into())
+                                    .tooltip(ui::widgets::tip(
+                                        tr(
+                                            "Focus mode: only the text",
+                                            "Mode focus : le texte seul",
+                                        ),
+                                        keys::of(cx, &crate::actions::ToggleFocus),
+                                        t,
+                                    ))
+                                    .on_click(
+                                        |_, window, cx| {
+                                            window.dispatch_action(
+                                                Box::new(crate::actions::ToggleFocus),
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                            }),
+                    )
+                }),
         )
+    }
+
+    /// The width of band `group`, in unscaled pixels, to decide what it has room for (v6.2): from 480 the
+    /// new-note and focus buttons and an address of its full 160 px; from 300 Back and Forward. A narrower
+    /// band keeps that room for the tabs and for a place to grab the window. Unmeasured, it counts as wide.
+    pub(super) fn band_room(&self, group: usize) -> f32 {
+        let width = f32::from(self.group_width(group));
+        if width <= 0. {
+            return f32::MAX;
+        }
+        width / self.theme.ui.max(0.1)
+    }
+
+    /// A tab of the band that is not shown (nor Home): its title, then its dot or cross, on a hover wash.
+    #[allow(clippy::too_many_arguments)]
+    fn plain_tab(
+        &self,
+        tab: usize,
+        label: &str,
+        wash: bool,
+        dim: f32,
+        over: bool,
+        slot: Div,
+        folder: Option<String>,
+        _cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let t = self.theme;
+        let row = 28.;
+        let on = false;
+        div()
+            .id(("tab", tab))
+            .debug_selector(move || format!("tab-{tab}"))
+            .relative()
+            .flex_none()
+            .max_w(t.px(200.))
+            .when_some(folder, |d, dir| {
+                d.tooltip(ui::widgets::tip(dir, String::new(), t))
+            })
+            .h(t.px(row))
+            .pl(t.px(10.))
+            .pr(t.px(6.))
+            .rounded(t.large())
+            .flex()
+            .items_center()
+            .gap(t.px(6.))
+            .cursor_pointer()
+            .text_color(if on || over { t.text } else { t.soft })
+            // The tab shown sits on a flat panel fill — no pill, no shadow, no underline —
+            // the others are bare text that the pointer tints, on a flat hover. Quiet's
+            // shown tab is a neutral wash of the text (the sidebar's selected row).
+            .when(wash, |d| d.bg(t.text.opacity(0.072)))
+            .when(!on, |d| d.hover(|s| s.bg(t.hover)))
+            // Quiet: the pane not in focus is dimmed as a whole.
+            .when(dim < 1., |d| d.opacity(dim))
+            // A preview is marked by a dot, a scratch note by its word after the title; in
+            // Quiet, by italics.
+            .child({
+                // The title is cut first; the marker after it keeps its whole word (C07).
+                let (title, rest) = self.caption_parts(tab, label);
+                div()
+                    .flex()
+                    .min_w_0()
+                    .when(self.tab_italic(tab), |d| d.italic())
+                    .child(div().min_w_0().truncate().child(title))
+                    .when(!rest.is_empty(), |d| {
+                        d.child(div().flex_none().whitespace_nowrap().child(rest))
+                    })
+            })
+            .child(slot)
     }
 
     /// Title bar hidden: the 12 px strip at the top of a pane. Pointing at it peeks the band over the note

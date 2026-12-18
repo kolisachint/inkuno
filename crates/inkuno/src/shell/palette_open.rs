@@ -152,7 +152,14 @@ impl Shell {
                 PaletteEvent::Create(name) => this.open_wiki(name, window, cx),
                 PaletteEvent::ChangeVault => this.choose_vault(window, cx),
                 PaletteEvent::Help => this.open_settings(Section::Shortcuts, window, cx),
-                PaletteEvent::Settings => this.open_settings(Section::Appearance, window, cx),
+                PaletteEvent::Place(place) => match place {
+                    crate::views::palette::Place::Home => this.open_home(window, cx),
+                    crate::views::palette::Place::Daily => this.open_today(window, cx),
+                    crate::views::palette::Place::Tasks => this.open_tasks(None, window, cx),
+                    crate::views::palette::Place::Settings => {
+                        this.open_settings(Section::Appearance, window, cx)
+                    }
+                },
                 PaletteEvent::NewFolder => this.new_folder(window, cx),
                 PaletteEvent::Setting(setting) => this.choose_setting(*setting, window, cx),
                 PaletteEvent::Review => this.open_review(window, cx),

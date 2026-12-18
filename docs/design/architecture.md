@@ -63,6 +63,9 @@ each, all `impl Shell`:
 | `notes.rs` | opening, previewing, creating, saving notes; links and wikilinks; a rename rewrites the links to it |
 | `library.rs` | the vault: choosing, scanning, watching, icons, backup, trash; the window's door for `inkuno show` (`listen`) |
 | `sidebar.rs`, `files.rs`, `menu.rs`, `listing.rs` | the side panel, file operations, the context menu, list pages |
+| `right_dock.rs` | the right dock: its tools stacked, the switcher, the toggle and the dock itself (the left panel's sections share `render_stack`) |
+| `history.rs` | each pane's Back and Forward history, the address tab (the folder and the page) and its path menu |
+| `folder_tab.rs` | the Notes page and a folder's page: its folders, notes and scratch notes |
 | `palette_open.rs` | every way the palette opens: notes, commands, comments, places |
 | `help.rs`, `keymap.rs` | the help panel; the default shortcuts and their sections |
 | `review.rs` | the Review view of the right dock (`app-ui.md` §23): the feed of the note's comments and pending changes, its cards, replies, Resolve, Accept and Reject; the feed's order and locations are pure (`inkuno-logic/src/review.rs`) |

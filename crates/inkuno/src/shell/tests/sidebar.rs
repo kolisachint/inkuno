@@ -128,15 +128,18 @@ fn quiet_sidebar<'a>(
 }
 
 #[gpui::test]
-fn quiet_lists_search_today_notes_tree_scratch_and_settings_from_the_top(cx: &mut TestAppContext) {
+fn quiet_lists_places_folders_tree_scratch_and_settings_from_the_top(cx: &mut TestAppContext) {
     let (root, _shell, cx, _config) = quiet_sidebar(cx, "sidebar-quiet-order");
     let top = |cx: &mut gpui::VisualTestContext, id: &'static str| {
         cx.debug_bounds(id)
             .unwrap_or_else(|| panic!("{id} is drawn"))
     };
+    // v6.2: the four places of the iPhone tab bar, in its order, then the Folders heading and the tree.
     let ids = [
+        "nav-home",
+        "nav-notes-page",
+        "nav-tasks",
         "nav-search",
-        "nav-today",
         "nav-notes",
         "nav-row-Note",
         "tool-fold-scratch",
@@ -147,9 +150,15 @@ fn quiet_lists_search_today_notes_tree_scratch_and_settings_from_the_top(cx: &mu
         rows.windows(2).all(|w| w[0].origin.y < w[1].origin.y),
         "the sidebar's order from the top: {rows:?}"
     );
-    // The rows of the sidebar are 30 px high; the search row is one of them.
-    assert_eq!(rows[0].size.height, px(30.));
-    assert_eq!(rows[5].size.height, px(30.));
+    // The rows of the sidebar are 30 px high; the places are some of them.
+    for (n, row) in rows[..4].iter().enumerate() {
+        assert_eq!(row.size.height, px(30.), "{}", ids[n]);
+    }
+    assert_eq!(rows[7].size.height, px(30.));
+    // The Today row went in v6.2: the daily note is on Home and in Search.
+    assert!(cx.debug_bounds("nav-today").is_none());
+    // No task is due, so Tasks has no badge.
+    assert!(cx.debug_bounds("nav-tasks-due").is_none());
     let _ = fs::remove_dir_all(root);
 }
 
@@ -175,22 +184,75 @@ fn quiet_scratch_header_folds_its_section(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn quiet_today_row_opens_the_daily_note(cx: &mut TestAppContext) {
-    let (root, shell, cx, _config) = quiet_sidebar(cx, "sidebar-quiet-today");
+fn quiet_notes_row_opens_the_notes_page(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = quiet_sidebar(cx, "sidebar-quiet-notes");
+    fs::create_dir_all(root.join("Projects")).unwrap();
+    fs::write(root.join("Projects/Plan.md"), "# Plan\n").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    settle(cx);
     let at = cx
-        .debug_bounds("nav-today")
-        .expect("the today row is drawn")
+        .debug_bounds("nav-notes-page")
+        .expect("the Notes row is drawn")
         .center();
     cx.simulate_click(at, gpui::Modifiers::none());
     settle(cx);
-    // The daily note is named after the date, as the empty page's Today card names it.
-    let path = shell
-        .read_with(cx, |s, _| s.pane().path.clone())
-        .expect("a note is open");
-    let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-    assert!(path.starts_with(&root), "{path:?}");
-    assert_eq!(stem.len(), 10, "{stem}");
-    assert_eq!(stem.matches('-').count(), 2, "{stem}");
+    // A Notes page of the vault's root, in a tab: its folder, then its note.
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.pane().folder.as_ref().map(|f| f.dir.clone())),
+        Some(root.clone())
+    );
+    assert!(
+        cx.debug_bounds("folder-page").is_some(),
+        "the page is drawn"
+    );
+    let folder = cx
+        .debug_bounds("folder-dir-0")
+        .expect("the Projects folder is listed");
+    assert!(cx.debug_bounds("folder-note-0").is_some(), "Note is listed");
+    // The row of the page in front is the selected one.
+    assert!(cx.debug_bounds("nav-current-place").is_some());
+    // A click on the folder shows it on the same page, in the same tab.
+    let tabs = shell.read_with(cx, |s, _| s.panes.len());
+    cx.simulate_click(folder.center(), gpui::Modifiers::none());
+    settle(cx);
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.pane().folder.as_ref().map(|f| f.dir.clone())),
+        Some(root.join("Projects"))
+    );
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.panes.len()),
+        tabs,
+        "the same tab"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[gpui::test]
+fn quiet_tasks_row_counts_the_tasks_due(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = quiet_sidebar(cx, "sidebar-quiet-tasks");
+    fs::write(
+        root.join("Errands.md"),
+        "# Errands\n\n- [ ] Pay the bill due:2020-01-02\n- [ ] Call the bank due:2020-01-03\n- [ ] Some day\n- [x] Done due:2020-01-01\n",
+    )
+    .unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    settle(cx);
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.due_task_count()),
+        2,
+        "two are overdue"
+    );
+    let badge = cx
+        .debug_bounds("nav-tasks-due")
+        .expect("Tasks shows how many are due");
+    let row = cx.debug_bounds("nav-tasks").unwrap();
+    assert!(row.contains(&badge.center()), "the badge sits in its row");
+    cx.simulate_click(row.center(), gpui::Modifiers::none());
+    settle(cx);
+    assert!(
+        shell.read_with(cx, |s, _| s.pane().tasks.is_some()),
+        "Tasks opens"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

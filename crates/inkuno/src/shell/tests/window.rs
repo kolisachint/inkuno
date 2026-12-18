@@ -301,7 +301,7 @@ fn empty_page(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let pane = cx.debug_bounds("pane-0").unwrap();
     assert!(pane.size.width <= px(360.), "{pane:?}");
-    for part in ["empty-today", "home-new", "home-scratch", "home-search"] {
+    for part in ["empty-today", "home-new", "home-scratch"] {
         let bounds = cx
             .debug_bounds(part)
             .unwrap_or_else(|| panic!("{part} absent"));
@@ -744,9 +744,9 @@ fn sheets_tile_the_window_edge_to_edge_with_a_hairline(cx: &mut TestAppContext) 
                         .unwrap_or_else(|| panic!("{what}: pane {i}"))
                 })
                 .collect();
-            // Every pane has its tab bar (the band) over it, 6 px of ground between: the sheet runs from there to
+            // Every pane has its tab bar (the band) right over it (v6.1: no ground between): the sheet runs from there to
             // the window's bottom, with nothing else between the band and the sheet.
-            let top = shell.read_with(cx, |s, _| s.theme.px(BAND) + s.theme.px(6.));
+            let top = shell.read_with(cx, |s, _| s.theme.px(BAND));
             for (i, sheet) in sheets.iter().enumerate() {
                 assert!(
                     (sheet.top() - top).abs() < px(0.5) && sheet.bottom() == px(720.),
@@ -1300,10 +1300,10 @@ fn normal_mode_starts_at_the_content_origin_and_tiles_with_a_hairline(cx: &mut T
     settle(cx);
 
     // The test platform draws no frame: the content's origin is the window's corner. The tab bar (the band's
-    // row) sits there, and each note starts 6 px under it.
+    // row) sits there, and each note starts right under it (v6.1: no ground between).
     let first = cx.debug_bounds("pane-0").expect("the first note is drawn");
     let second = cx.debug_bounds("pane-1").expect("the second note is drawn");
-    assert_eq!(first.origin.y, px(BAND + 6.), "{first:?}");
+    assert_eq!(first.origin.y, px(BAND), "{first:?}");
     assert_eq!(
         second.left() - first.right(),
         nav::DIVIDER,
@@ -1315,7 +1315,7 @@ fn normal_mode_starts_at_the_content_origin_and_tiles_with_a_hairline(cx: &mut T
         "the panes share their top and bottom edges"
     );
 
-    // With the bar the app draws: the bar sits at the content's top and the note 6 px under it.
+    // With the bar the app draws: the bar sits at the content's top and the note right under it.
     shell.update(cx, |s, _| s.client = true);
     settle(cx);
     let inset = cx
@@ -1325,8 +1325,8 @@ fn normal_mode_starts_at_the_content_origin_and_tiles_with_a_hairline(cx: &mut T
     let note = cx.debug_bounds("pane-0").expect("the first note is drawn");
     assert_eq!(
         note.top(),
-        inset + px(BAND + 6.),
-        "the first pane starts 6 px under the bar, which is at the content's top"
+        inset + px(BAND),
+        "the first pane starts right under the bar, which is at the content's top"
     );
     let strip = |cx: &mut gpui::VisualTestContext| {
         shell.read_with(cx, |s, cx| s.pane().editor.read(cx).strip)

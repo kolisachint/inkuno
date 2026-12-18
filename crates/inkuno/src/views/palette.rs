@@ -67,10 +67,6 @@ fn help_label() -> &'static str {
     tr("Keyboard shortcuts, about", "Raccourcis clavier, à propos")
 }
 
-fn settings_label() -> &'static str {
-    tr("Settings", "Réglages")
-}
-
 /// Appearance setting offered by the palette.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Setting {
@@ -127,13 +123,13 @@ pub struct Entry {
 
 pub enum PaletteEvent {
     Open(PathBuf),
+    /// Go to a place of the app: Home, the daily note, Tasks, Settings.
+    Place(Place),
     /// An app command: the name of its action.
     Run(&'static str),
     Create(String),
     ChangeVault,
     Help,
-    /// The Settings tab, on its first page.
-    Settings,
     NewFolder,
     Setting(Setting),
     /// The chosen lines of the note, as a list or as text.
@@ -157,13 +153,14 @@ pub enum PaletteEvent {
 
 #[derive(Clone, Copy)]
 enum Item {
+    /// A place of the app to go to (v6.2): listed first, filtered by the query.
+    Place(Place),
     Note(usize),
     /// Note whose text, not name, matches the search.
     Text(usize),
     Create,
     Vault,
     Help,
-    Settings,
     Folder,
     Review,
     Trash,
@@ -507,16 +504,21 @@ impl Palette {
             return;
         }
         items.truncate(8);
+        // The places come first (v6.2 "Search or go to"), those whose name the query matches.
+        if !q.starts_with('#') {
+            let places: Vec<Item> = Place::ALL
+                .into_iter()
+                .filter(|place| place.matches(&q))
+                .map(Item::Place)
+                .collect();
+            items.splice(0..0, places);
+        }
         // Without typing anything, on a table or a diagram: what can be done there, under the recent notes.
         if q.is_empty() && self.context != "Note" {
             items.extend((0..self.here.min(self.commands.len()).min(6)).map(Item::Command));
         }
         let exact = self.names.contains(&q);
-        for (label, item) in [
-            (vault_label(), Item::Vault),
-            (help_label(), Item::Help),
-            (settings_label(), Item::Settings),
-        ] {
+        for (label, item) in [(vault_label(), Item::Vault), (help_label(), Item::Help)] {
             if command(&q, label) {
                 items.push(item);
             }
@@ -619,13 +621,13 @@ impl Palette {
             return cx.emit(PaletteEvent::Submit(self.query.text.trim().to_string()));
         }
         cx.emit(match self.items.get(index) {
+            Some(&Item::Place(place)) => PaletteEvent::Place(place),
             Some(Item::Note(i) | Item::Text(i)) => {
                 PaletteEvent::Open(self.entries[*i].path.clone())
             }
             Some(Item::Create) => PaletteEvent::Create(self.query.text.trim().to_string()),
             Some(Item::Vault) => PaletteEvent::ChangeVault,
             Some(Item::Help) => PaletteEvent::Help,
-            Some(Item::Settings) => PaletteEvent::Settings,
             Some(Item::Folder) => PaletteEvent::NewFolder,
             Some(&Item::Restyle(style)) => PaletteEvent::Restyle(style),
             Some(&Item::Grid(op)) => PaletteEvent::Grid(op),
@@ -845,13 +847,13 @@ impl Render for Palette {
                     hit = rank::snippet_line(&e.body, &e.lower, &word);
                     (e.name.clone(), snippet(&e.body, &e.lower, &word))
                 }
+                &Item::Place(place) => (place.label().to_string(), place.keys(cx)),
                 Item::Create => (
                     format!("{} « {} »", tr("Create", "Créer"), self.query.text.trim()),
                     tr("new note", "nouvelle note").into(),
                 ),
                 Item::Vault => (vault_label().to_string(), crate::ui::keys::of(cx, &crate::actions::OpenVault)),
                 Item::Help => (help_label().to_string(), crate::ui::keys::of(cx, &crate::actions::ToggleHelp)),
-                Item::Settings => (settings_label().to_string(), crate::ui::keys::of(cx, &crate::actions::OpenSettings)),
                 Item::Folder => (folder_label().to_string(), crate::ui::keys::of(cx, &crate::views::nav::NewFolder)),
                 Item::Review => (review_label().to_string(), String::new()),
                 &Item::Restyle(style) => (list_label(style).to_string(), String::new()),
@@ -865,7 +867,7 @@ impl Render for Palette {
             // Where the detail is a shortcut, not a description.
             let shortcut = matches!(
                 item,
-                Item::Vault | Item::Help | Item::Settings | Item::Folder | Item::Grid(_)
+                Item::Vault | Item::Help | Item::Folder | Item::Grid(_) | Item::Place(_)
             );
             let note = matches!(item, Item::Note(_));
             let age = match item {
@@ -875,7 +877,28 @@ impl Render for Palette {
             let soft = |d: gpui::Div| d.text_size(t.px(12.)).text_color(t.soft);
             // A full-text match is two lines: the name, then the matching line with the word marked.
             let two = hit.is_some();
-            list_row(i == self.selected, t)
+            // The places carry the heading "Go to"; the notes after them their own, so the two read apart.
+            let after_place = i > 0 && matches!(self.items.get(i - 1), Some(Item::Place(_)));
+            let heading = match item {
+                Item::Place(_) if i == 0 => Some(tr("Go to", "Aller à")),
+                Item::Note(_) | Item::Text(_) if after_place => Some(if self.query.text.trim().is_empty() {
+                    tr("Recent notes", "Notes récentes")
+                } else {
+                    tr("Notes", "Notes")
+                }),
+                _ => None,
+            };
+            let heading = heading.map(|title| {
+                div()
+                    .debug_selector(move || format!("palette-heading-{i}"))
+                    .px(t.px(10.))
+                    .pt(t.px(if i == 0 { 2. } else { 8. }))
+                    .pb(t.px(4.))
+                    .text_size(t.px(11.5))
+                    .text_color(t.soft)
+                    .child(title)
+            });
+            let row = list_row(i == self.selected, t)
                 .debug_selector(move || format!("palette-item-{i}"))
                 .h(t.px(if two { 48. } else { ROW }))
                 .flex()
@@ -945,7 +968,8 @@ impl Render for Palette {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| this.confirm(i, cx)),
-                )
+                );
+            div().flex().flex_col().children(heading).child(row)
         });
 
         // The keys of the main palette, under the list; an input field and an empty list have none to show.
@@ -1137,7 +1161,19 @@ impl Render for Palette {
 
 #[cfg(test)]
 mod tests {
-    use super::{command, offered};
+    use super::{Place, command, offered};
+
+    #[test]
+    fn a_place_is_found_by_the_start_of_its_name() {
+        assert!(Place::ALL.iter().all(|p| p.matches("")));
+        assert!(Place::Home.matches("ho"));
+        assert!(Place::Daily.matches("today"));
+        assert!(Place::Daily.matches("Daily"));
+        assert!(Place::Tasks.matches("task"));
+        // A word inside the name does not bring a place up over a note of that name.
+        assert!(!Place::Daily.matches("note"));
+        assert!(!Place::Settings.matches("ting"));
+    }
 
     #[test]
     fn finds_commands_by_words() {
@@ -1163,5 +1199,55 @@ mod tests {
             "Versions of the note"
         ));
         assert!(!offered("history", "nav::ShowScratch", "Scratch notes"));
+    }
+}
+
+/// A place of the app the palette goes to (v6.2): listed first, under the heading "Go to".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Home,
+    Daily,
+    Tasks,
+    Settings,
+}
+
+impl Place {
+    pub const ALL: [Place; 4] = [Place::Home, Place::Daily, Place::Tasks, Place::Settings];
+
+    /// Its name in the list.
+    pub fn label(self) -> &'static str {
+        match self {
+            Place::Home => tr("Home", "Accueil"),
+            Place::Daily => tr("Daily note", "Note du jour"),
+            Place::Tasks => tr("Tasks", "Tâches"),
+            Place::Settings => tr("Settings", "Réglages"),
+        }
+    }
+
+    /// Whether the query names it: the start of its name, or of another word for it ("today" for the
+    /// daily note). A word inside the name does not count, so "note" still picks a note called Note first.
+    pub fn matches(self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        // Its name in the language shown, and the English words for it, which work in both languages.
+        let other: &[&str] = match self {
+            Place::Home => &["home"],
+            Place::Daily => &["daily note", "today", "aujourd'hui"],
+            Place::Tasks => &["tasks"],
+            Place::Settings => &["settings", "preferences"],
+        };
+        self.label().to_lowercase().starts_with(&q) || other.iter().any(|name| name.starts_with(&q))
+    }
+
+    /// Its shortcut, where it has one.
+    fn keys(self, cx: &App) -> String {
+        match self {
+            Place::Home => crate::ui::keys::of(cx, &crate::actions::ShowHome),
+            Place::Daily => String::new(),
+            Place::Tasks => crate::ui::keys::of(cx, &crate::actions::ShowTasks),
+            Place::Settings => crate::ui::keys::of(cx, &crate::actions::OpenSettings),
+        }
     }
 }

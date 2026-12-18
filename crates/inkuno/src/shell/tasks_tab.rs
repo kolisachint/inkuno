@@ -141,9 +141,19 @@ impl Shell {
             Ok(filter) => {
                 let groups = task_view::run(filter, self.tasks.notes.as_slice(), today);
                 let n: usize = groups.iter().map(|g| g.rows.len()).sum();
+                // What the filter shows out of all the open tasks: `3 of 12 open tasks`.
+                let all = self.open_task_count();
                 (
                     Some(groups),
-                    format!("{n} {}", tr("open tasks", "tâches ouvertes")),
+                    format!(
+                        "{n} {} {all} {}",
+                        tr("of", "sur"),
+                        if all == 1 {
+                            tr("open task", "tâche ouverte")
+                        } else {
+                            tr("open tasks", "tâches ouvertes")
+                        }
+                    ),
                 )
             }
             Err(e) => (None, e.message.clone()),
@@ -178,6 +188,7 @@ impl Shell {
             .text_size(t.px(12.))
             .child(
                 div()
+                    .debug_selector(|| "tasks-hint".into())
                     .min_w_0()
                     .truncate()
                     .text_color(if parsed.is_ok() { t.soft } else { t.dim })

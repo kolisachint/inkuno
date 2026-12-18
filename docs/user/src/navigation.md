@@ -13,9 +13,9 @@ The [palette](first-steps.md#find-anything-the-palette) (`Ctrl + P`) finds and c
 
 The sidebar sits on the window background, beside the note, without a border. From top to bottom:
 
-- **Search** (`Ctrl + P`) and **Today**, the day's note, as rows.
-- **Notes**: the vault as a tree of folders and notes. The displayed file is highlighted. Its keys are in [Keys in the sidebar](#keys-in-the-sidebar) and [The tree](#the-tree).
-- **Scratch**: a section at the bottom, folded or open, that lists the scratch notes not yet filed. See [Scratch notes](writing.md#scratch-notes).
+- **Home**, **Notes**, **Tasks** and **Search**, as rows. The row of the page in front is marked with an accent bar. **Notes** opens the page of every folder and note (see [The Notes page](#the-notes-page)). **Tasks** shows a badge with the number of tasks due today or overdue; its tooltip also gives the open tasks of the vault. **Search** (`Ctrl + P`) opens the palette.
+- **Folders**: the vault as a tree of folders and notes. The displayed file is highlighted. Its keys are in [Keys in the sidebar](#keys-in-the-sidebar) and [The tree](#the-tree).
+- **Scratch**: a section at the bottom, folded or open, that lists the scratch notes not yet filed (its heading says *not filed yet*). See [Scratch notes](writing.md#scratch-notes).
 - **Settings** at the foot, `Ctrl + ,`: the settings tab, with Appearance, Editor, Files, Shortcuts and About. See [Settings and appearance](settings.md).
 
 Everything else is in the palette: the trash (`trash`), backup (`back up`), the theme (`theme`) and this help (`shortcuts`).
@@ -37,8 +37,12 @@ The right panel holds what is about the open note. Its switcher, an icon for eac
 One view shows at a time, at the same width. `Ctrl + Alt + 1` shows the outline. The button of the band shows or hides the panel, and the same key as the view you show hides it again.
 
 - **Pending changes** from the Assistant or from an agent show in the note itself, with Accept and Reject on each change. They are kept beside the note, not in the file. See [Agents](agents.md#pending-changes).
-- **Focus mode**: `F9`, or `› focus mode` in the palette, leaves the note alone, edge to edge: no sidebar, no right panel, no tab strip, no title band. `F9` again, or `Esc` in the note, brings back the layout as it was.
+- **Focus mode**: `Ctrl + .`, `F9`, the expand button at the right of the tab band, or `› focus mode` in the palette, leaves the note alone, edge to edge: no sidebar, no right panel, no tab strip, no title band. Point at the top edge and the tab band slides in. The same key, or `Esc` in the note, brings back the layout as it was.
 - **Title band**: `Ctrl + Shift + S` hides the band, with its window buttons; a band hidden shows again when the pointer touches its top edge. On macOS the key hides the system bar and its three window buttons, and shows them again; focus mode hides them too. On Windows the system draws the bar, so the key changes nothing there. The choice is kept at the next start.
+
+## The Notes page
+
+The **Notes** row of the sidebar, or `Notes` in the palette, opens a page of the vault in a tab: its folders, then its notes, newest first, and at the root the scratch notes that are not filed yet. A click on a folder shows that folder on the same page; a click on a note opens it. **New note** and **New folder** at the top make one in the folder shown. The address of the tab names the folder, and its first part opens the folders above.
 
 ## Keys in the sidebar
 
