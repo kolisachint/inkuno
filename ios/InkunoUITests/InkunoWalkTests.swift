@@ -1,6 +1,8 @@
 import XCTest
 
-/// End-to-end walk of the v1 screens on a seeded vault. Each test copies `Fixtures/vault` to a fresh
+/// End-to-end walk of the v1 screens on a seeded vault, through the v6.2 navigation: the tab bar (`tab-home`,
+/// `tab-notes`, `tab-tasks`, `tab-search`), the open-notes button and sheet, and the note bar (`note-back`,
+/// `note-folder`, `note-options`). Each test copies `Fixtures/vault` to a fresh
 /// folder under /tmp, opens it with the DEBUG launch argument `-InkunoVaultPath`, and sets the theme with
 /// the app's own setting (`-inkuno.theme`). Every step asserts the elements it relies on and attaches a
 /// screenshot named `NN-screen-light` or `NN-screen-dark` (see export-screenshots.sh).
@@ -36,22 +38,24 @@ final class InkunoWalkTests: XCTestCase {
         let vault = try makeVaultCopy()
         let app = launchApp(arguments: ["-InkunoVaultPath", vault.path], theme: .light)
 
-        // 01 Home: the Today screen, with the daily note card, the due tasks, the dock, and the tasks and settings buttons.
-        expect(app.navigationBars["Today"], "home title")
+        // 01 Home: the daily note card, the due tasks, New note in the toolbar, and the tab bar with the open-notes
+        // button beside it.
+        expect(app.navigationBars["Home"], "home title")
         expect(app.buttons["home.today"], "home daily note card")
-        expect(app.buttons["home.dock.search"], "home dock search")
-        expect(app.buttons["home.dock.newNote"], "home dock new note")
-        expect(app.buttons["Settings"], "home settings button")
+        expect(app.buttons["home.newNote"], "home new note")
+        expect(app.buttons["tab-home"], "tab bar Home")
+        expect(app.buttons["tab-search"], "tab bar Search")
+        expect(app.buttons["open-notes"], "open-notes button")
         shot("01-home")
+        shotElement("01b-tab-bar", app.otherElements["tab-bar"])
 
-        // 01b Tasks: the checklist button opens the Tasks screen with the default filter.
-        app.buttons["home.tasks"].tap()
+        // Tasks: the Tasks tab, with the default filter.
+        app.buttons["tab-tasks"].tap()
         expect(app.navigationBars["Tasks"], "tasks title")
         expect(app.textFields["tasks.filter"], "tasks filter field")
-        goBack(app)
 
-        // 02 Tree: the root of the vault, with folders then notes.
-        allNotesChip(app).tap()
+        // 02 Tree: the Notes tab, the root of the vault, with folders then notes.
+        app.buttons["tab-notes"].tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
         // The fixture notes push the Inbox row below the fold, and the lazy list has not built it yet: scroll to it first.
@@ -60,7 +64,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 03 A folder: pushed from the root, with its notes. The tree was scrolled down to Inbox: back up to Ideas.
         scrollToRow(app, "Ideas").tap()
-        expect(app.navigationBars["Ideas"], "folder title")
+        expect(element(app, "folder-title"), "folder title with its path menu")
         expect(app.staticTexts["Garden"], "folder shows Garden")
         shot("03-folder")
         goBack(app)
@@ -69,7 +73,17 @@ final class InkunoWalkTests: XCTestCase {
         let editor = openNote(app, "Inbox", "note editor")
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '1 pending change'")).firstMatch
         expect(pill, "pending pill for the one change")
+        expect(element(app, "note-folder"), "note bar folder button")
         shot("04-note")
+        shotElement("04b-note-bar", app.otherElements["note-bar"])
+
+        // 04c Open notes: the button in the note bar opens the sheet, Home first, then the notes opened so far.
+        app.buttons["open-notes"].tap()
+        expect(app.buttons["open-notes.done"], "open-notes sheet Done")
+        expect(app.buttons["open-note-card"].firstMatch, "an open-note card")
+        shot("04c-open-notes")
+        app.buttons["open-notes.done"].tap()
+        expect(app.textViews["editor.text"], "the note again after the open-notes sheet")
 
         // 05 Pending: the pill opens the review sheet; accepting the change writes it to the note and the pill goes.
         pill.tap()
@@ -86,14 +100,14 @@ final class InkunoWalkTests: XCTestCase {
         // The tap lands past the end of the first line, "# Inbox": plain text with no link, tag, day or comment,
         // so it never opens a note the fixture links to (line 3) or a tag (line 6), whatever the width.
         editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.03)).tap()
-        expect(app.navigationBars["Inbox"], "the Inbox note is still open after the caret tap")
+        expect(app.textViews["editor.text"], "the Inbox note is still open after the caret tap")
         shot("06-caret")
 
         // ponytail: the slash sheet (07) is not walked: it opens only from the keyboard accessory bar's "/",
         // which does not show here (hardware keyboard, and the editor takes no focus from a tap). Unverified.
 
-        // 08 to 11 Panel: each segment, then close.
-        app.buttons["Panel"].tap()
+        // 08 to 11 Panel: the note options open it (Outline, comments, versions); each segment, then close.
+        openPanel(app)
         let segments = app.segmentedControls.firstMatch
         expect(segments.buttons["Outline"], "panel Outline segment")
         expect(named(app, "Today"), "outline lists the Today heading")
@@ -121,12 +135,13 @@ final class InkunoWalkTests: XCTestCase {
         // 12 Project Plan: the outline of a note with a table and a code fence; tapping a heading scrolls.
         goBack(app)
         openNote(app, "Project Plan", "Project Plan editor")
-        app.buttons["Panel"].tap()
+        openPanel(app)
         expect(named(app, "Schedule"), "outline lists Schedule")
         expect(named(app, "Snippet"), "outline lists Snippet")
         shot("12-panel-outline-project")
         named(app, "Schedule").tap()
-        expect(app.buttons["Panel"], "panel closed after a heading tap")
+        XCTAssertTrue(app.segmentedControls.firstMatch.waitForNonExistence(timeout: 5), "panel closed after a heading tap")
+        expect(app.textViews["editor.text"], "the note after the heading tap")
         shot("13-note-project")
 
         // 13b Chart: a note with an embedded picture (fitted, captioned) and a remote caption.
@@ -160,10 +175,10 @@ final class InkunoWalkTests: XCTestCase {
         }
         goBack(app)
 
-        // 14 Palette: search a name from home.
-        goBack(app)
+        // 14 Palette: search a name from Home. The tab bar's Search opens it with the field focused.
+        app.buttons["tab-home"].tap()
         expect(app.buttons["home.today"], "back on home")
-        app.buttons["home.dock.search"].tap()
+        app.buttons["tab-search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
@@ -192,7 +207,9 @@ final class InkunoWalkTests: XCTestCase {
         app.launch()
         appearance = .dark
         expect(app.buttons["home.today"], "home after the relaunch in Dark")
-        app.buttons["Settings"].tap()
+        // Settings is under More at the bottom of the Notes tab.
+        app.buttons["tab-notes"].tap()
+        scrollToRow(app, "Settings").tap()
         expect(app.navigationBars["Settings"], "settings title")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Dark"].isSelected, "Dark is the saved theme")
         shot("17-settings")
@@ -208,31 +225,35 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.buttons["Restore"], "trash Restore button")
         shot("18-trash")
 
-        // 19 Back to home in Dark.
+        // 19 Back to home in Dark: Trash and Settings pop back to the Notes tab; Home is its own tab.
         goBack(app)
         goBack(app)
+        expect(app.navigationBars["Notes"], "the Notes tab again")
+        app.buttons["tab-home"].tap()
         expect(app.buttons["home.today"], "home again")
         shot("19-home")
 
-        // 20 Blank note: leaving a blank new note drops it, and the Notes tile count follows.
-        let notesTile = allNotesChip(app)
-        let notesLabel = notesTile.label
-        app.buttons["home.dock.newNote"].tap()
+        // 20 Blank note: leaving a blank new note drops it, and the count of notes under More follows.
+        app.buttons["tab-notes"].tap()
+        let notesLabel = notesCount(app).label
+        app.buttons["folder.newNote"].tap()
         expect(app.textViews["editor.text"], "new note editor")
         // The note must finish loading, or leaving drops nothing and the count sticks.
-        let panel = app.buttons["Panel"]
+        let options = expect(element(app, "note-options"), "note options of the new note")
         let loaded = Date().addingTimeInterval(10)
-        while !panel.isEnabled, Date() < loaded {
+        while !options.isEnabled, Date() < loaded {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertTrue(panel.isEnabled, "the new note loaded before leaving")
+        XCTAssertTrue(options.isEnabled, "the new note loaded before leaving")
         goBack(app)
         // The pop, the leave's discard and the recount all land after the tap: poll for the count.
         let settled = Date().addingTimeInterval(10)
-        while allNotesChip(app).label != notesLabel, Date() < settled {
+        while notesCount(app).label != notesLabel, Date() < settled {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertEqual(allNotesChip(app).label, notesLabel, "the dropped blank note leaves the count")
+        XCTAssertEqual(notesCount(app).label, notesLabel, "the dropped blank note leaves the count")
+        app.buttons["tab-home"].tap()
+        expect(app.buttons["home.today"], "home after the blank note")
         shot("20-home")
     }
 
@@ -247,14 +268,14 @@ final class InkunoWalkTests: XCTestCase {
         expect(labelContaining(app, "Renew the passport"), "home lists the overdue passport task")
         shot("30-home")
 
-        // 30b Home scrolled: the Folders chips and the Recent notes sit below the due list.
-        scrollToRow(app, "Folders")
+        // 30b Home scrolled: the Recent notes sit below the due list.
+        scrollToRow(app, "Recent")
         expect(app.staticTexts["Recent"], "home Recent section")
         shot("30b-home-scrolled")
 
-        // 31 Tasks: the checklist button opens the default filter, "today | overdue". The list may still be
-        // settling from the scroll, which can drop the tap.
-        tap(app.buttons["home.tasks"], until: app.navigationBars["Tasks"])
+        // 31 Tasks: the Tasks tab opens the default filter, "today | overdue". The list may still be settling from
+        // the scroll, which can drop the tap.
+        tap(app.buttons["tab-tasks"], until: app.navigationBars["Tasks"])
         expect(app.navigationBars["Tasks"], "tasks title")
         let filter = expect(app.textFields["tasks.filter"], "tasks filter field")
         expect(labelContaining(app, "Renew the passport"), "tasks lists the overdue passport task")
@@ -263,7 +284,8 @@ final class InkunoWalkTests: XCTestCase {
         // 31b Tasks with p1: the filter keeps the p1 tasks and drops the p2 one.
         app.buttons["Clear filter"].tap()
         filter.tap()
-        filter.typeText("p1")
+        // Return puts the keyboard down, and the tab bar, which steps aside while it is up, comes back.
+        filter.typeText("p1\n")
         expect(labelContaining(app, "Renew the passport"), "p1 keeps the p1 task")
         XCTAssertTrue(labelContaining(app, "Pay the car insurance").waitForNonExistence(timeout: 5),
                       "p1 drops the p2 task")
@@ -274,11 +296,11 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.navigationBars["Filter syntax"], "filter syntax sheet")
         shot("31c-tasks-help")
         app.buttons["Done"].tap()
-        goBack(app)
-        expect(app.buttons["home.tasks"], "back on home from tasks")
+        app.buttons["tab-home"].tap()
+        expect(app.buttons["home.today"], "back on home from tasks")
 
         // 32 Nested blocks: quotes, alerts, lists and table cells, shot from the top down.
-        allNotesChip(app).tap()
+        app.buttons["tab-notes"].tap()
         let nested = openNote(app, "Nested")
         shot("32-nested-1")
         for page in 2...5 {
@@ -327,9 +349,15 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
     }
 
-    /// The "All notes" chip of Home's folders, with its count in its label ("All notes 3").
-    private func allNotesChip(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'All notes'")).firstMatch
+    /// The count of notes under More at the bottom of the Notes tab ("12 notes in vault"), scrolled to.
+    private func notesCount(_ app: XCUIApplication) -> XCUIElement {
+        let count = app.staticTexts["notes.count"]
+        var swipes = 0
+        while !count.exists, swipes < 12 {
+            app.swipeUp()
+            swipes += 1
+        }
+        return expect(count, "the count of notes under More")
     }
 
     /// The main screens in Dark, from the start (the app's theme setting, not the system's).
@@ -340,7 +368,7 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.buttons["home.today"], "home write card")
         shot("01-home")
 
-        allNotesChip(app).tap()
+        app.buttons["tab-notes"].tap()
         // The Inbox row sits below the fold with the fixture notes: scroll the tree to it.
         scrollToRow(app, "Inbox")
         shot("02-tree")
@@ -356,14 +384,15 @@ final class InkunoWalkTests: XCTestCase {
 
         openNote(app, "Project Plan", "Project Plan editor")
         shot("04-note-project")
-        app.buttons["Panel"].tap()
+        openPanel(app)
         expect(named(app, "Schedule"), "outline lists Schedule")
         shot("05-panel-outline")
         app.buttons["Done"].tap()
         goBack(app)
-        goBack(app)
+        app.buttons["tab-home"].tap()
+        expect(app.buttons["home.today"], "home before the palette in Dark")
 
-        app.buttons["home.dock.search"].tap()
+        app.buttons["tab-search"].tap()
         let search = expect(app.searchFields.firstMatch, "palette search field")
         search.tap()
         search.typeText("Garden")
@@ -390,12 +419,11 @@ final class InkunoWalkTests: XCTestCase {
         shot("30-home")
 
         // Home has just come back from two pops: a tap while the last one still animates can be dropped.
-        tap(app.buttons["home.tasks"], until: app.navigationBars["Tasks"])
+        tap(app.buttons["tab-tasks"], until: app.navigationBars["Tasks"])
         expect(app.navigationBars["Tasks"], "tasks title in Dark")
         shot("31-tasks")
-        goBack(app)
 
-        allNotesChip(app).tap()
+        app.buttons["tab-notes"].tap()
         openNote(app, "Nested")
         shot("32-nested-1")
         goBack(app)
@@ -549,11 +577,60 @@ final class InkunoWalkTests: XCTestCase {
         }
     }
 
-    /// The leading back button of the navigation bar.
+    /// Back: on a note, the note bar's Back (the note has no top bar); elsewhere the leading back button of the
+    /// navigation bar.
     private func goBack(_ app: XCUIApplication) {
+        if app.textViews["editor.text"].exists {
+            if revealNoteBar(app) {
+                app.buttons["note-back"].tap()
+            } else {
+                // The bar stays away while the keyboard is up: the edge swipe goes back as well.
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+            }
+            return
+        }
         let back = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(back.waitForExistence(timeout: 5), "back button")
         back.tap()
+    }
+
+    /// Brings the note bar back: it hides while the keyboard is up (the keyboard's Done puts it down) and after a
+    /// scroll down (a scroll up shows it). True once its Back is on screen.
+    @discardableResult
+    private func revealNoteBar(_ app: XCUIApplication) -> Bool {
+        let back = app.buttons["note-back"]
+        if back.exists && back.isHittable { return true }
+        // A figure's source ends with its own Done; the keyboard with the accessory bar's Done.
+        for id in ["figure.done", "editor.done"] {
+            let done = app.buttons[id]
+            if done.exists && done.isHittable { done.tap() }
+        }
+        if back.waitForExistence(timeout: 2) { return true }
+        let editor = app.textViews["editor.text"]
+        for _ in 0..<3 where editor.exists {
+            editor.swipeDown()
+            if back.waitForExistence(timeout: 1.5) { return true }
+        }
+        return back.exists
+    }
+
+    /// Opens the note's panel from the note options: "Outline, comments, versions".
+    private func openPanel(_ app: XCUIApplication) {
+        revealNoteBar(app)
+        let options = expect(element(app, "note-options"), "note options button")
+        // The options wait for the note to load.
+        let loaded = Date().addingTimeInterval(10)
+        while !options.isEnabled, Date() < loaded {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        options.tap()
+        expect(app.buttons["Outline, comments, versions"], "note options Outline, comments, versions").tap()
+    }
+
+    /// Any element with this accessibility identifier.
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
     /// Opens a note from the tree, scrolling to its row, and returns its editor once the editor shows.
@@ -601,6 +678,18 @@ final class InkunoWalkTests: XCTestCase {
     /// Attaches the whole screen. `name` is "NN-screen"; the appearance is added, so the name ends in -light or -dark.
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "\(name)-\(appearance.rawValue)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Attaches one element (a bar), named as `shot` names its pictures; the whole screen when the element is not found.
+    private func shotElement(_ name: String, _ element: XCUIElement) {
+        guard element.waitForExistence(timeout: 3) else {
+            shot(name)
+            return
+        }
+        let attachment = XCTAttachment(screenshot: element.screenshot())
         attachment.name = "\(name)-\(appearance.rawValue)"
         attachment.lifetime = .keepAlways
         add(attachment)
