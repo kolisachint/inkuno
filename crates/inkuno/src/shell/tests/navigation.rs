@@ -212,7 +212,10 @@ fn back_stays_in_its_pane_and_the_path_menu_gives_the_keyboard_back(cx: &mut Tes
     frames(cx);
     let (one, two) = shell.read_with(cx, |s, _| {
         let id = s.pane().editor.entity_id();
-        (s.spot_ok(0, &Spot::Tab(id)), s.spot_ok(1, &Spot::Tab(id)))
+        (
+            s.spot_ok(0, &Spot::Tab(id, Some(ideas.clone()))),
+            s.spot_ok(1, &Spot::Tab(id, Some(ideas.clone()))),
+        )
     });
     assert!(!one, "a tab of the other pane is not a place to go back to");
     assert!(two, "the pane that has the tab can go to it");
@@ -238,6 +241,81 @@ fn back_stays_in_its_pane_and_the_path_menu_gives_the_keyboard_back(cx: &mut Tes
             .is_focused(window)),
         "the note has the keyboard again"
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[gpui::test]
+fn a_note_named_as_typed_comes_before_the_places(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "nav-exact");
+    make_vault(&root);
+    fs::write(root.join("Tasks.md"), "# Tasks\n\nMy list.\n").unwrap();
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    let notes = root.join("Notes.md");
+    shell.update_in(cx, |s, window, cx| s.open(&notes, window, cx));
+    frames(cx);
+    // "tasks" names the note Tasks exactly: Enter opens it, not the Tasks page.
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input("tasks");
+    cx.simulate_keystrokes("enter");
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(root.join("Tasks.md")));
+    assert!(shell.read_with(cx, |s, _| s.pane().tasks.is_none()));
+    // With nothing typed, Enter opens a recent note, not Home.
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_keystrokes("enter");
+    frames(cx);
+    assert!(
+        shell.read_with(cx, |s, _| s.pane().home.is_none()),
+        "not Home"
+    );
+    assert!(shown_path(&shell, cx).is_some(), "a note");
+    // The Notes page is in the palette too, by its command.
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input("notes: every");
+    cx.simulate_keystrokes("enter");
+    frames(cx);
+    assert!(
+        shell.read_with(cx, |s, _| s.pane().folder.is_some()),
+        "the Notes page opens"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[gpui::test]
+fn back_goes_through_the_notes_browsed_in_the_preview_tab(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "nav-preview");
+    make_vault(&root);
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    let (plan, ideas) = (
+        root.join("Projects/Inkuno/Plan.md"),
+        root.join("Projects/Inkuno/Ideas.md"),
+    );
+    let notes = root.join("Notes.md");
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&notes, window, cx));
+    frames(cx);
+    // Browsed from the tree, which keeps the keyboard: the notes share the preview tab.
+    shell.update_in(cx, |s, window, cx| window.focus(&s.nav.focus, cx));
+    shell.update_in(cx, |s, window, cx| s.preview_note(&plan, window, cx));
+    frames(cx);
+    shell.update_in(cx, |s, window, cx| s.preview_note(&ideas, window, cx));
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(ideas.clone()));
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.groups[0]
+            .tabs
+            .iter()
+            .filter(|&&t| s.panes[t].preview)
+            .count()),
+        1,
+        "one preview tab took both notes"
+    );
+    // What Ctrl+[ and the band's arrow run (the tree is hidden here, so a key would reach nothing).
+    shell.update_in(cx, |s, window, cx| s.go_history(false, window, cx));
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(plan));
+    shell.update_in(cx, |s, window, cx| s.go_history(true, window, cx));
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(ideas));
     let _ = fs::remove_dir_all(root);
 }
 

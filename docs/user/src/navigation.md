@@ -42,7 +42,7 @@ One view shows at a time, at the same width. `Ctrl + Alt + 1` shows the outline.
 
 ## The Notes page
 
-The **Notes** row of the sidebar, or `Notes` in the palette, opens a page of the vault in a tab: its folders, then its notes, newest first, and at the root the scratch notes that are not filed yet. A click on a folder shows that folder on the same page; a click on a note opens it. **New note** and **New folder** at the top make one in the folder shown. The address of the tab names the folder, and its first part opens the folders above.
+The **Notes** row of the sidebar, or the **Notes: every folder and note** command in the palette (type `notes`), opens a page of the vault in a tab: its folders, then its notes, newest first, and at the root the scratch notes that are not filed yet. A click on a folder shows that folder on the same page; a click on a note opens it. **New note** and **New folder** at the top make one in the folder shown. The address of the tab names the folder, and its first part opens the folders above.
 
 ## Keys in the sidebar
 

@@ -64,6 +64,7 @@ each, all `impl Shell`:
 | `library.rs` | the vault: choosing, scanning, watching, icons, backup, trash; the window's door for `inkuno show` (`listen`) |
 | `sidebar.rs`, `files.rs`, `menu.rs`, `listing.rs` | the side panel, file operations, the context menu, list pages |
 | `right_dock.rs` | the right dock: its tools stacked, the switcher, the toggle and the dock itself (the left panel's sections share `render_stack`) |
+| `sidebar_quiet.rs` | the quiet sidebar of v6.2: its top (Home, Notes, Tasks, Search, the Folders header), its foot and sections, the band's sidebar and title-bar buttons |
 | `history.rs` | each pane's Back and Forward history, the address tab (the folder and the page) and its path menu |
 | `folder_tab.rs` | the Notes page and a folder's page: its folders, notes and scratch notes |
 | `palette_open.rs` | every way the palette opens: notes, commands, comments, places |

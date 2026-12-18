@@ -12,11 +12,12 @@ use gpui::{Action, Animation, AnimationExt, MouseDownEvent, SharedString, point}
 /// How many pages a pane remembers each way.
 const KEPT: usize = 60;
 
-/// A page a pane showed: a tab (followed by its editor, which keeps its identity when tabs move), or a
-/// folder page (kept by its folder: the folder tab shows one at a time).
+/// A page a pane showed: a tab (followed by its editor, which keeps its identity when tabs move) with the
+/// note it showed, or a folder page (kept by its folder: the folder tab shows one at a time). The note
+/// counts because one tab can show several in turn: the preview tab takes each note browsed.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Spot {
-    Tab(gpui::EntityId),
+    Tab(gpui::EntityId, Option<PathBuf>),
     Folder(PathBuf),
 }
 
@@ -121,7 +122,7 @@ impl Shell {
         let pane = &self.panes[tab];
         match &pane.folder {
             Some(page) => Spot::Folder(page.dir.clone()),
-            None => Spot::Tab(pane.editor.entity_id()),
+            None => Spot::Tab(pane.editor.entity_id(), pane.path.clone()),
         }
     }
 
@@ -135,10 +136,19 @@ impl Shell {
     }
 
     /// Whether pane `group`'s history can still go to `spot`: its tab is open in that pane (a tab moved
-    /// to another pane is that pane's now), or its folder is in the vault.
+    /// to another pane is that pane's now), or the tab went on to another note and its note is still in
+    /// the vault (a note browsed in the preview tab), or its folder is in the vault.
     pub(super) fn spot_ok(&self, group: usize, spot: &Spot) -> bool {
         match spot {
-            Spot::Tab(id) => self.tab_in_group(group, *id).is_some(),
+            Spot::Tab(id, path) => match self.tab_in_group(group, *id) {
+                Some(tab) => {
+                    self.panes[tab].path == *path
+                        || path
+                            .as_ref()
+                            .is_some_and(|p| self.notes.iter().any(|n| n.path == *p))
+                }
+                None => false,
+            },
             Spot::Folder(dir) => {
                 self.vault.as_deref() == Some(dir.as_path()) || self.dirs.contains(dir)
             }
@@ -176,9 +186,16 @@ impl Shell {
             return self.say(Tone::Info, text, cx);
         };
         match spot {
-            Spot::Tab(id) => {
+            Spot::Tab(id, path) => {
                 if let Some(tab) = self.tab_in_group(group, id) {
                     self.focus_pane(tab, window, cx);
+                    // The tab shows another note now (the preview tab): it shows that one again.
+                    if let Some(path) = path.filter(|p| self.panes[tab].path.as_ref() != Some(p)) {
+                        match self.panes[tab].preview {
+                            true => self.preview_note(&path, window, cx),
+                            false => self.open(&path, window, cx),
+                        }
+                    }
                 }
             }
             Spot::Folder(dir) => self.open_folder_page(Some(dir), window, cx),

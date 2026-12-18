@@ -58,6 +58,9 @@ pub(super) fn folder_view(dir: &Path, notes: &[Note], dirs: &[PathBuf]) -> Folde
     }
 }
 
+/// A scratch note as the Notes page lists it: its file, its date, its title and its first line.
+pub(super) type ScratchRow = (PathBuf, SystemTime, String, String);
+
 /// How a folder is named on its page and in the address: the vault's root is "Notes".
 pub(super) fn folder_label(dir: &Path, root: Option<&Path>) -> String {
     match root {
@@ -67,6 +70,29 @@ pub(super) fn folder_label(dir: &Path, root: Option<&Path>) -> String {
 }
 
 impl Shell {
+    /// The scratch notes, newest first, as the Notes page lists them. They are read from disk again
+    /// only when they changed (`scratch_rev`), not each time the page is drawn.
+    fn scratch_seen(&self) -> std::rc::Rc<Vec<ScratchRow>> {
+        if let Some((rev, rows)) = &*self.scratch_seen.borrow()
+            && *rev == self.scratch_rev
+        {
+            return rows.clone();
+        }
+        let mut found: Vec<ScratchRow> = platform::scratch::list()
+            .into_iter()
+            .filter_map(|p| {
+                let mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                let (title, line) = (logic::scratch::title(&text), recall::first_line(&text));
+                Some((p, mtime, title, line))
+            })
+            .collect();
+        found.sort_by_key(|n| std::cmp::Reverse(n.1));
+        let rows = std::rc::Rc::new(found);
+        *self.scratch_seen.borrow_mut() = Some((self.scratch_rev, rows.clone()));
+        rows
+    }
+
     /// Shows the folder page of `dir` (`None`: the vault's root, the Notes page) in the active pane. The
     /// pane's folder tab takes the new page in place; without one, a tab opens after Home (or first).
     /// Input goes to the page.
@@ -76,6 +102,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The scratch notes are read again each time the page is opened: their text may have changed.
+        *self.scratch_seen.borrow_mut() = None;
         let Some(root) = self.vault.clone() else {
             return;
         };
@@ -336,29 +364,21 @@ impl Shell {
             let mut scratch = card(t)
                 .debug_selector(|| "folder-scratch".into())
                 .child(head);
-            let mut found: Vec<(PathBuf, SystemTime)> = platform::scratch::list()
-                .into_iter()
-                .filter_map(|p| {
-                    let mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
-                    Some((p, mtime))
-                })
-                .collect();
-            found.sort_by_key(|n| std::cmp::Reverse(n.1));
+            let found = self.scratch_seen();
             if found.is_empty() {
                 scratch = scratch.child(card_note(
                     t,
                     tr("No scratch notes.", "Aucun brouillon.").to_string(),
                 ));
             }
-            for (i, (path, mtime)) in found.into_iter().take(12).enumerate() {
-                let text = std::fs::read_to_string(&path).unwrap_or_default();
+            for (i, (path, mtime, title, line)) in found.iter().take(12).enumerate() {
                 let to = path.clone();
                 scratch = scratch.child(
                     row(
                         format!("folder-scratch-{i}").into(),
-                        logic::scratch::title(&text),
-                        age(mtime),
-                        Some(recall::first_line(&text)),
+                        title.clone(),
+                        age(*mtime),
+                        Some(line.clone()),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.open(&to, window, cx))),
                 );

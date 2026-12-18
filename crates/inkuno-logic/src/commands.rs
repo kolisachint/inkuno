@@ -442,6 +442,33 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
         ("app::ShowHome", tr("Home", "Accueil"), "note.svg", Go),
         ("app::ShowTasks", tr("Tasks", "Tâches"), "list-task.svg", Go),
         (
+            "app::ShowNotes",
+            tr(
+                "Notes: every folder and note of the vault",
+                "Notes : chaque dossier et note du coffre",
+            ),
+            "folder.svg",
+            Go,
+        ),
+        (
+            "app::GoBack",
+            tr(
+                "Back: the page shown before",
+                "Retour : la page montrée avant",
+            ),
+            "chevron-left.svg",
+            Go,
+        ),
+        (
+            "app::GoForward",
+            tr(
+                "Forward: the page left with Back",
+                "Avancer : la page quittée par Retour",
+            ),
+            "chevron-right.svg",
+            Go,
+        ),
+        (
             "app::ToggleAssistant",
             tr("Assistant", "Assistant"),
             "assistant.svg",
@@ -864,5 +891,13 @@ mod tests {
             all.iter().all(|(action, ..)| seen.insert(*action)),
             "an action twice"
         );
+    }
+
+    #[test]
+    fn the_catalog_offers_the_notes_page_and_back_and_forward() {
+        let all = catalog();
+        for name in ["app::ShowNotes", "app::GoBack", "app::GoForward"] {
+            assert!(all.iter().any(|(n, ..)| *n == name), "{name}");
+        }
     }
 }

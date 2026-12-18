@@ -504,20 +504,28 @@ impl Palette {
             return;
         }
         items.truncate(8);
-        // The places come first (v6.2 "Search or go to"), those whose name the query matches.
+        let exact = self.names.contains(&q);
+        // The places come first (v6.2 "Search or go to"), those whose name the query matches; a note
+        // named exactly as typed stays above them.
         if !q.starts_with('#') {
             let places: Vec<Item> = Place::ALL
                 .into_iter()
                 .filter(|place| place.matches(&q))
                 .map(Item::Place)
                 .collect();
-            items.splice(0..0, places);
+            let at = match exact {
+                true => items
+                    .iter()
+                    .position(|i| matches!(i, Item::Note(n) if self.names[*n] == q))
+                    .map_or(0, |at| at + 1),
+                false => 0,
+            };
+            items.splice(at..at, places);
         }
         // Without typing anything, on a table or a diagram: what can be done there, under the recent notes.
         if q.is_empty() && self.context != "Note" {
             items.extend((0..self.here.min(self.commands.len()).min(6)).map(Item::Command));
         }
-        let exact = self.names.contains(&q);
         for (label, item) in [(vault_label(), Item::Vault), (help_label(), Item::Help)] {
             if command(&q, label) {
                 items.push(item);
@@ -562,6 +570,8 @@ impl Palette {
                     || matches!(
                         name,
                         "app::OpenVault"
+                            | "app::ShowHome"
+                            | "app::ShowTasks"
                             | "app::ToggleHelp"
                             | "app::OpenSettings"
                             | "nav::NewFolder"
@@ -598,8 +608,15 @@ impl Palette {
         if !q.is_empty() && !q.starts_with('#') && !exact {
             items.push(Item::Create);
         }
+        // With nothing typed, Enter still opens the note opened last, as before the places were listed.
+        self.selected = match q.is_empty() {
+            true => items
+                .iter()
+                .position(|i| matches!(i, Item::Note(_)))
+                .unwrap_or(0),
+            false => 0,
+        };
         self.items = items;
-        self.selected = 0;
     }
 
     fn step(&mut self, by: usize, cx: &mut Context<Self>) {

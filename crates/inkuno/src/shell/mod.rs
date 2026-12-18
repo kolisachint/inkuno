@@ -28,6 +28,7 @@ mod scratch;
 mod settings;
 mod settings_tab;
 mod sidebar;
+mod sidebar_quiet;
 mod tabs;
 mod tasks;
 mod tasks_tab;
@@ -210,6 +211,9 @@ struct Shell {
     scratch_ask: Option<Entity<Editor>>,
     /// Counts the changes of the scratch notes: the Scratch panel's rows are read again when it moves.
     scratch_rev: u64,
+    /// The Notes page's scratch rows (path, date, title, first line), read from disk once per
+    /// `scratch_rev`: the page is drawn often, the scratch notes change seldom.
+    scratch_seen: std::cell::RefCell<Option<(u64, std::rc::Rc<Vec<folder_tab::ScratchRow>>)>>,
     /// The Versions panel's list: the versions of the active tab's note, read from disk
     /// (`versions.rs`), and whether it must be read again (a save, a proposal, the panel shown).
     versions: Option<versions::Versions>,
@@ -341,6 +345,7 @@ impl Shell {
             lights_hidden: None,
             scratch_ask: None,
             scratch_rev: 0,
+            scratch_seen: Default::default(),
             versions: None,
             versions_stale: true,
             versions_rev: 0,

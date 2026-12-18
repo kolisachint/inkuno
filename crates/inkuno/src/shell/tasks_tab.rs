@@ -140,8 +140,15 @@ impl Shell {
         let (count, status) = match &parsed {
             Ok(filter) => {
                 let groups = task_view::run(filter, self.tasks.notes.as_slice(), today);
-                let n: usize = groups.iter().map(|g| g.rows.len()).sum();
-                // What the filter shows out of all the open tasks: `3 of 12 open tasks`.
+                // What the filter shows out of all the open tasks: `3 of 12 open tasks`. A task in two
+                // lists counts once, and a done one is not among the open ones.
+                let n = groups
+                    .iter()
+                    .flat_map(|g| &g.rows)
+                    .filter(|row| !row.task.done)
+                    .map(|row| (row.note, row.task.line))
+                    .collect::<std::collections::HashSet<_>>()
+                    .len();
                 let all = self.open_task_count();
                 (
                     Some(groups),
