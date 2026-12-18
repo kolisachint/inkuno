@@ -79,6 +79,11 @@ struct HomeView: View {
             openPalette()
         }
         .toolbar {
+            // The prototype has no bar title: a blank principal item hides the "Home" above, which stays for Back and
+            // the accessibility of the bar.
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     newNote()

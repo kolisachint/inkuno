@@ -5,8 +5,9 @@ import InkunoMarkdown
 
 /// One folder of the vault: the Notes tab's first page (the root) or a folder pushed from it: folders, then notes,
 /// and at the root the Scratch section (new scratch note, then the scratch notes, newest first), then More (Trash and
-/// Settings) and the count of notes. A folder under the root has its name as a big title with a ▾ that opens its path
-/// (prototype v6.2 row 9). An empty folder shows "This folder is empty. Tap the options button to add a note or a folder."
+/// Settings) and the count of notes. The root and a folder under it have their name as a big serif title in the list
+/// (prototype v6.3), a folder's with a ▾ that opens its path (prototype v6.2 row 9); the section labels are in sentence
+/// case. Each note's row has the start of its text under its title. An empty folder shows "This folder is empty. Tap the options button to add a note or a folder."
 /// The compose button adds a note here; the options menu (sliders) adds a note or a folder here, and renames, moves or
 /// trashes the folder on screen (not the root).
 /// Long-press a row for its context menu (`FileItemMenu`): New note here and New folder here (folders), Rename, Move,
@@ -34,6 +35,12 @@ struct TreeView: View {
     @State private var trashCount = 0
     /// At the root: every note of the vault, for the line at the bottom. Nil until counted.
     @State private var noteCount: Int?
+    /// The start of each note's text in the folder on screen, for the preview line of its row (`loadExcerpts`).
+    @State private var excerpts: [URL: String] = [:]
+    /// The excerpt of each note as last read, by its file and modification date: a note not changed since is not read again.
+    @State private var excerptCache: [ExcerptKey: String] = [:]
+    /// The run of `loadExcerpts` on screen; a newer run cancels it.
+    @State private var excerptTask: Task<Void, Never>?
 
     private var isRoot: Bool {
         folder == vault.vaultURL
@@ -60,20 +67,19 @@ struct TreeView: View {
         .scrollContentBackground(.hidden)
         .background(InkColor.ground)
         .navigationTitle(isRoot ? "Notes" : folder.lastPathComponent)
-        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: folder) { reload() }
         .task(id: folder) { await countNotes() }
+        .onDisappear { excerptTask?.cancel() }
         // The pull-down reloads the folder and opens the palette, as on Home.
         .refreshable {
             reload()
             openPalette()
         }
         .toolbar {
-            if !isRoot {
-                // The folder's name is the big title in the list (`folderTitle`); the bar keeps it only for Back.
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1)
-                }
+            // The big title is in the list (`rootTitle`, `folderTitle`); the bar keeps its name only for Back.
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -102,16 +108,33 @@ struct TreeView: View {
         .inkTabBar()
     }
 
-    /// The first row of the list, for a tap on Notes in the tab bar: a row's id is its file (the `ForEach` ids), and
-    /// New scratch has its own.
+    /// The first row of the list, for a tap on Notes in the tab bar: the title row, which is always the first (`titleRow`).
     private var topRow: AnyHashable {
-        if let first = folders.first ?? notes.first {
-            return AnyHashable(first.url)
-        }
-        return AnyHashable(Self.newScratchID)
+        AnyHashable(Self.titleRowID)
     }
 
+    private static let titleRowID = "tree.title"
     private static let newScratchID = "tree.newScratch"
+
+    /// The big title at the top of the list: the root's "Notes", or the folder's name (`folderTitle`).
+    @ViewBuilder
+    private var titleRow: some View {
+        if isRoot {
+            rootTitle
+        } else {
+            folderTitle
+        }
+    }
+
+    /// The big title of the root: the serif "Notes" of the prototype's header (v6.3), in the list's first row.
+    private var rootTitle: some View {
+        Text("Notes")
+            .font(InkType.serif(34, style: .largeTitle))
+            .tracking(-0.68)
+            .foregroundStyle(InkColor.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
 
     /// The big title of a folder under the root: its name with a ▾, which opens its path (prototype v6.2 `locMenu`).
     private var folderTitle: some View {
@@ -120,7 +143,8 @@ struct TreeView: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(folder.lastPathComponent)
-                    .font(InkType.scaled(34, weight: .bold, style: .largeTitle))
+                    .font(InkType.serif(34, style: .largeTitle))
+                    .tracking(-0.68)
                     .foregroundStyle(InkColor.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -132,16 +156,16 @@ struct TreeView: View {
         }
         .accessibilityLabel("\(folder.lastPathComponent): show the path")
         .accessibilityIdentifier("folder-title")
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var list: some View {
         List {
-            if !isRoot {
-                Section {
-                    folderTitle
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                }
+            Section {
+                titleRow
+                    .id(Self.titleRowID)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             if !folders.isEmpty {
                 Section {
@@ -154,7 +178,7 @@ struct TreeView: View {
                         }
                     }
                 } header: {
-                    InkSectionTitle("Folders")
+                    InkSectionTitle("Folders", uppercase: false)
                 }
             }
             if !notes.isEmpty {
@@ -176,7 +200,7 @@ struct TreeView: View {
                             }
                         } else {
                             NavigationLink(value: Route.note(entry.url)) {
-                                NoteRow(entry: entry)
+                                NoteRow(entry: entry, snippet: excerpts[entry.url].flatMap { $0.isEmpty ? nil : $0 })
                             }
                             .contextMenu {
                                 FileItemMenu(isFolder: false) { perform($0, on: entry.url) }
@@ -184,7 +208,7 @@ struct TreeView: View {
                         }
                     }
                 } header: {
-                    InkSectionTitle("Notes")
+                    InkSectionTitle("Notes", uppercase: false)
                 }
             }
             if isRoot {
@@ -194,7 +218,7 @@ struct TreeView: View {
                     } label: {
                         Label("New scratch", systemImage: "pencil.and.scribble")
                             .font(InkType.rowTitle)
-                            .foregroundStyle(InkColor.ink)
+                            .foregroundStyle(InkColor.accent)
                     }
                     .id(Self.newScratchID)
                     ForEach(scratches) { scratch in
@@ -210,7 +234,7 @@ struct TreeView: View {
                         }
                     }
                 } header: {
-                    InkSectionTitle("Scratch")
+                    InkSectionTitle("Scratch", uppercase: false)
                 }
                 moreSection
             }
@@ -267,7 +291,7 @@ struct TreeView: View {
             }
             .accessibilityIdentifier("notes.settings")
         } header: {
-            InkSectionTitle("More")
+            InkSectionTitle("More", uppercase: false)
         } footer: {
             if let noteCount {
                 Text("\(countLabel(n: UInt64(clamping: noteCount), one: "note", many: "notes")) in \(vault.displayName)")
@@ -475,6 +499,8 @@ struct TreeView: View {
             scratches = isRoot ? scratchItems() : []
             trashCount = isRoot ? vault.trashItemCount() : 0
             error = nil
+            // After `entries`, so the previews are read for the rows on screen (also after a pull or a file action).
+            reloadExcerpts()
         } catch {
             entries = []
             childCounts = [:]
@@ -488,6 +514,46 @@ struct TreeView: View {
         guard isRoot else { return }
         noteCount = (try? await vault.walkInBackground())?.notes.count
     }
+
+    /// Starts the previews of the folder on screen, cancelling a run still going, so an older run never lands after a newer.
+    private func reloadExcerpts() {
+        excerptTask?.cancel()
+        let listed = entries
+        excerptTask = Task { await loadExcerpts(listed) }
+    }
+
+    /// Reads the start of each note's text in `listed` off the main thread, one at a time, for the preview line of its
+    /// row: the first 4 KB, or the whole note when those hold no text line. A note not changed since it was read is not
+    /// read again. A note still in iCloud is left out.
+    private func loadExcerpts(_ listed: [VaultEntry]) async {
+        var found: [URL: String] = [:]
+        var cache: [ExcerptKey: String] = [:]
+        for entry in listed where entry.kind == .note && !entry.notDownloaded {
+            guard !Task.isCancelled else { return }
+            let key = entry.modified.map { ExcerptKey(url: entry.url, modified: $0) }
+            if let key, let cached = excerptCache[key] {
+                found[entry.url] = cached
+                cache[key] = cached
+                continue
+            }
+            guard let head = try? await vault.readNotePrefixInBackground(at: entry.url, limit: Self.excerptBytes) else {
+                continue
+            }
+            var excerpt = NoteExcerpt.of(head.text)
+            if excerpt.isEmpty, !head.complete, let text = try? await vault.readNoteInBackground(at: entry.url) {
+                excerpt = NoteExcerpt.of(text)
+            }
+            guard !Task.isCancelled else { return }
+            found[entry.url] = excerpt
+            if let key { cache[key] = excerpt }
+        }
+        guard !Task.isCancelled else { return }
+        excerpts = found
+        excerptCache = cache
+    }
+
+    /// The bytes of a note read for its preview line.
+    private static let excerptBytes = 4096
 
     /// The scratch folder of the open vault (`ScratchStore.folder(forVault:)`).
     private var scratchFolder: URL {
@@ -547,6 +613,12 @@ struct TreeView: View {
         }
         .frame(minHeight: InkMetrics.rowMinHeight)
     }
+}
+
+/// A note's file and modification date, the key of its preview line in `TreeView.excerptCache`.
+private struct ExcerptKey: Hashable {
+    let url: URL
+    let modified: Date
 }
 
 /// A scratch note in the Scratch section: its file, its title (first line) and its last change.

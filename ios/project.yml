@@ -129,6 +129,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.inkuno.InkunoTests
+        GENERATE_INFOPLIST_FILE: YES
         # The tests run inside the app, which links the Markdown package: linking it here too would
         # copy it (Xcode refuses). They import its modules from the build folder; this path finds the
         # module map of the C layer that InkunoCore imports.
@@ -151,6 +152,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.inkuno.InkunoUITests
+        GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Inkuno
 
 schemes:

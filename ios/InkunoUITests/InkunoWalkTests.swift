@@ -58,6 +58,8 @@ final class InkunoWalkTests: XCTestCase {
         app.buttons["tab-notes"].tap()
         expect(app.navigationBars["Notes"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
+        // 02a The top of the Notes root, before any scroll: the serif title, then the Folders and Notes cards.
+        shot("02a-notes-top")
         // The fixture notes push the Inbox row below the fold, and the lazy list has not built it yet: scroll to it first.
         scrollToRow(app, "Inbox")
         shot("02-tree")

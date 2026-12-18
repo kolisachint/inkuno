@@ -42,7 +42,7 @@ struct InkTabBar: View {
             HStack(spacing: 0) {
                 place(.home, title: "Home", symbol: "house")
                 place(.notes, title: "Notes", symbol: "folder")
-                place(.tasks, title: "Tasks", symbol: "checklist")
+                place(.tasks, title: "Tasks", symbol: "checkmark.square")
                 placeButton(title: "Search", symbol: "magnifyingglass", selected: false, id: "tab-search") {
                     nav.requestSearch()
                 }

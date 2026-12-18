@@ -190,7 +190,8 @@ final class Navigator {
                 stacks[tab] = []
             }
         } else {
-            stacks[tab] = Self.reachable(stacks[tab])
+            // A note renamed since its route was pushed is followed to its new file, so the tab comes back on it.
+            stacks[tab] = Self.reachable(stacks[tab].map { $0.following(renamed) })
             self.tab = tab
         }
     }
@@ -266,9 +267,11 @@ final class Navigator {
 
     /// The note at `old` is now at `new`: the open notes and the palette follow it.
     func noteRenamed(from old: URL, to new: URL) {
-        // A chain of renames keeps the route's first URL as the key.
-        let routeURL = renamed.first { $0.value == old }?.key ?? old
-        renamed[routeURL] = new
+        // Every URL a route may hold for the note now leads to `new`, so a chain of renames ends at the newest name.
+        for (key, value) in renamed where value == old {
+            renamed[key] = new
+        }
+        renamed[old] = new
         openNotes.renamed(from: old, to: new)
     }
 
@@ -300,6 +303,15 @@ final class Navigator {
 }
 
 extension Route {
+    /// The route with its note moved to the URL `renamed` gives it (`Navigator.renamed`); other routes unchanged.
+    func following(_ renamed: [URL: URL]) -> Route {
+        switch self {
+        case .note(let url): return .note(renamed[url] ?? url)
+        case .linked(let url, let line): return .linked(renamed[url] ?? url, line: line)
+        default: return self
+        }
+    }
+
     /// The file or folder the route shows, if any.
     var fileURL: URL? {
         switch self {

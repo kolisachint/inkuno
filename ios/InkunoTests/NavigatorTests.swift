@@ -252,6 +252,35 @@ final class NavigatorTests: XCTestCase {
         XCTAssertEqual(nav.currentNote, file("eins.md"))
     }
 
+    func testARenamedNoteStaysOnTheStackAcrossATabSwitch() throws {
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.note(file("one.md")))
+        try FileManager.default.moveItem(at: file("one.md"), to: file("uno.md"))
+        nav.noteRenamed(from: file("one.md"), to: file("uno.md"))
+        nav.select(.home)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.note(file("uno.md"))])
+    }
+
+    func testADoubleRenameStaysOnTheStackAcrossTabSwitches() throws {
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.note(file("one.md")))
+        try FileManager.default.moveItem(at: file("one.md"), to: file("uno.md"))
+        nav.noteRenamed(from: file("one.md"), to: file("uno.md"))
+        nav.select(.home)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.note(file("uno.md"))])
+        // The second rename comes from the note on top, whose route now holds the first new name.
+        try FileManager.default.moveItem(at: file("uno.md"), to: file("eins.md"))
+        nav.noteRenamed(from: file("uno.md"), to: file("eins.md"))
+        nav.select(.tasks)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.note(file("eins.md"))])
+        XCTAssertEqual(nav.currentNote, file("eins.md"))
+    }
+
     func testAnotherVaultStartsOver() {
         let nav = Navigator()
         nav.noteOpened(file("one.md"))

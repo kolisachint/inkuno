@@ -40,6 +40,10 @@ struct TasksView: View {
         .navigationTitle("Tasks")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // The prototype has no bar title: a blank principal item hides the "Tasks" above, which stays for Back.
+            ToolbarItem(placement: .principal) {
+                Color.clear.frame(width: 1, height: 1)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showHelp = true

@@ -69,7 +69,10 @@ cd ios && xcodegen generate && open Inkuno.xcodeproj
 ```
 
 Run on the iPhone 17 Pro simulator (⌘R); ⌘U runs the tests, `NavigatorTests` among them. The UI walk uses the
-vault in `ios/InkunoUITests/Fixtures/vault` and saves its screens with `ios/InkunoUITests/export-screenshots.sh`.
+vault in `ios/InkunoUITests/Fixtures/vault` and saves its screens with `ios/InkunoUITests/export-screenshots.sh`
+(`INKUNO_SIM="iPhone 17"` picks another simulator). On a Mac without WebKitGTK, take the prototype shots in a
+browser: click the iPhone view, call `inkunoProto.theme('Light')` and `inkunoProto.shot('iphone', NAME)`, and
+screenshot `#inkIp`.
 Compare them with the iPhone prototype shots (`proto-v6-shots.py --app iphone`).
 
 ## Screen names
@@ -142,3 +145,6 @@ the pull request what a downstream app gets. On a Mac, the iPhone app build (bel
   vault.
 - iPhone: no swipe from the right edge to go forward, and open notes are not kept after the app closes (Changes
   row 20 in v6.3).
+- iPhone, checked on the iPhone 17 simulator: the toolbar buttons sit in the system's glass capsules and Back is
+  a round button with no "Notes" label (iOS 26); the prototype draws bare icons. List rows are taller than the
+  prototype's, and the Notes and folder titles sit a little lower, under the system bar.
