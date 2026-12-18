@@ -36,6 +36,13 @@ impl History {
         if self.here.as_ref() == Some(&spot) {
             return;
         }
+        // A new note saved for the first time is the same page, now with its file.
+        if let (Some(Spot::Tab(was, None)), Spot::Tab(id, Some(_))) = (&self.here, &spot)
+            && was == id
+        {
+            self.here = Some(spot);
+            return;
+        }
         if let Some(was) = self.here.replace(spot) {
             self.back.push(was);
             if self.back.len() > KEPT {
@@ -67,10 +74,27 @@ impl History {
         Some(spot)
     }
 
-    /// Whether a step that way has somewhere to go (the band's arrow is enabled).
+    /// Whether a step that way has somewhere to go (the band's arrow is enabled). The nearest pages are
+    /// looked at first: they are the ones a step takes, and the likeliest to be there still.
     pub(super) fn can(&self, forward: bool, ok: impl Fn(&Spot) -> bool) -> bool {
         let from = if forward { &self.fwd } else { &self.back };
-        from.iter().any(ok)
+        from.iter().rev().any(ok)
+    }
+
+    /// A note or folder moved or renamed (`shift` gives each old path its new one): the pages kept
+    /// follow it, so Back still finds them.
+    pub(super) fn follow(&mut self, shift: impl Fn(&PathBuf) -> PathBuf) {
+        let moved = |spot: &mut Spot| match spot {
+            Spot::Tab(_, Some(path)) | Spot::Folder(path) => *path = shift(path),
+            Spot::Tab(_, None) => {}
+        };
+        self.back
+            .iter_mut()
+            .chain(self.fwd.iter_mut())
+            .for_each(moved);
+        if let Some(here) = &mut self.here {
+            moved(here);
+        }
     }
 }
 
@@ -143,9 +167,13 @@ impl Shell {
             Spot::Tab(id, path) => match self.tab_in_group(group, *id) {
                 Some(tab) => {
                     self.panes[tab].path == *path
-                        || path
-                            .as_ref()
-                            .is_some_and(|p| self.notes.iter().any(|n| n.path == *p))
+                        || path.as_ref().is_some_and(|p| {
+                            // A note shown in another pane is that pane's: this one does not take it.
+                            let here = self
+                                .pane_showing(p)
+                                .is_none_or(|t| self.group_of(t) == group);
+                            here && self.notes.iter().any(|n| n.path == *p)
+                        })
                 }
                 None => false,
             },
@@ -189,7 +217,8 @@ impl Shell {
             Spot::Tab(id, path) => {
                 if let Some(tab) = self.tab_in_group(group, id) {
                     self.focus_pane(tab, window, cx);
-                    // The tab shows another note now (the preview tab): it shows that one again.
+                    // The tab shows another note now (the preview tab): it shows that one again, in
+                    // this pane (`spot_ok` let no other pane's note through).
                     if let Some(path) = path.filter(|p| self.panes[tab].path.as_ref() != Some(p)) {
                         match self.panes[tab].preview {
                             true => self.preview_note(&path, window, cx),
@@ -201,7 +230,6 @@ impl Shell {
             Spot::Folder(dir) => self.open_folder_page(Some(dir), window, cx),
         }
         // The step itself is not a new page: what the pane shows now is the history's `here`.
-        let group = self.group();
         let now = self.spot_of(self.groups[group].shown);
         self.groups[group].hist.here = Some(now);
         cx.notify();
@@ -399,7 +427,15 @@ impl Shell {
 
     /// Runs an entry of the address menu.
     fn addr_go(&mut self, item: AddrItem, window: &mut Window, cx: &mut Context<Self>) {
-        self.addr_menu = None;
+        // A heading or a separator does nothing: the menu stays open.
+        if matches!(item, AddrItem::Head(_) | AddrItem::Sep) {
+            return;
+        }
+        match &item {
+            // The tree only shows the folder: the keyboard goes back where it was.
+            AddrItem::Reveal(_) => self.close_addr_menu(window, cx),
+            _ => self.addr_menu = None,
+        }
         match item {
             AddrItem::Folder(dir, _, _) => self.open_folder_page(Some(dir), window, cx),
             AddrItem::Note(path, _, _) => self.open(&path, window, cx),

@@ -320,6 +320,37 @@ fn back_goes_through_the_notes_browsed_in_the_preview_tab(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn back_follows_a_renamed_note_and_a_first_save_is_one_page(cx: &mut TestAppContext) {
+    use crate::shell::history::{History, Spot};
+    let (root, shell, cx, _config) = start(cx, "nav-rename");
+    make_vault(&root);
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    let (plan, notes) = (root.join("Projects/Inkuno/Plan.md"), root.join("Notes.md"));
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&plan, window, cx));
+    frames(cx);
+    shell.update_in(cx, |s, window, cx| s.open(&notes, window, cx));
+    frames(cx);
+    // Plan is renamed Roadmap while Notes is in front: Back still goes to it, under its new name.
+    let roadmap = root.join("Projects/Inkuno/Roadmap.md");
+    fs::rename(&plan, &roadmap).unwrap();
+    shell.update(cx, |s, cx| s.relocate(&plan, &roadmap, false, cx));
+    frames(cx);
+    cx.dispatch_action(GoBack);
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(roadmap));
+
+    // A note saved for the first time is the page it was: no step back to it without its file.
+    let id = shell.read_with(cx, |s, _| s.pane().editor.entity_id());
+    let mut hist = History::default();
+    hist.record(Spot::Folder(root.clone()));
+    hist.record(Spot::Tab(id, None));
+    hist.record(Spot::Tab(id, Some(notes.clone())));
+    assert_eq!(hist.back, vec![Spot::Folder(root.clone())]);
+    assert_eq!(hist.here, Some(Spot::Tab(id, Some(notes))));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[gpui::test]
 fn the_notes_page_lists_folders_notes_and_scratch_and_makes_a_note_there(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "nav-notes-page");
     make_vault(&root);

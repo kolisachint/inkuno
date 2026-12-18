@@ -58,6 +58,9 @@ pub(super) fn folder_view(dir: &Path, notes: &[Note], dirs: &[PathBuf]) -> Folde
     }
 }
 
+/// How many scratch notes the Notes page lists, newest first.
+const SCRATCH_SHOWN: usize = 12;
+
 /// A scratch note as the Notes page lists it: its file, its date, its title and its first line.
 pub(super) type ScratchRow = (PathBuf, SystemTime, String, String);
 
@@ -78,17 +81,25 @@ impl Shell {
         {
             return rows.clone();
         }
-        let mut found: Vec<ScratchRow> = platform::scratch::list()
+        let mut found: Vec<(PathBuf, SystemTime)> = platform::scratch::list()
             .into_iter()
             .filter_map(|p| {
                 let mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok()?;
-                let text = std::fs::read_to_string(&p).unwrap_or_default();
-                let (title, line) = (logic::scratch::title(&text), recall::first_line(&text));
-                Some((p, mtime, title, line))
+                Some((p, mtime))
             })
             .collect();
         found.sort_by_key(|n| std::cmp::Reverse(n.1));
-        let rows = std::rc::Rc::new(found);
+        // Only the notes the page lists are read.
+        let read: Vec<ScratchRow> = found
+            .into_iter()
+            .take(SCRATCH_SHOWN)
+            .map(|(p, mtime)| {
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                let (title, line) = (logic::scratch::title(&text), recall::first_line(&text));
+                (p, mtime, title, line)
+            })
+            .collect();
+        let rows = std::rc::Rc::new(read);
         *self.scratch_seen.borrow_mut() = Some((self.scratch_rev, rows.clone()));
         rows
     }
@@ -371,7 +382,7 @@ impl Shell {
                     tr("No scratch notes.", "Aucun brouillon.").to_string(),
                 ));
             }
-            for (i, (path, mtime, title, line)) in found.iter().take(12).enumerate() {
+            for (i, (path, mtime, title, line)) in found.iter().enumerate() {
                 let to = path.clone();
                 scratch = scratch.child(
                     row(

@@ -168,6 +168,10 @@ impl Shell {
             self.save_icons(cx);
         }
         self.nav.open = self.nav.open.iter().map(shift).collect();
+        // Back and Forward follow the move.
+        for group in &mut self.groups {
+            group.hist.follow(shift);
+        }
         self.each_pane(|this| {
             if let Some(file) = &mut this.pane_mut().file {
                 file.path = shift(&file.path);
