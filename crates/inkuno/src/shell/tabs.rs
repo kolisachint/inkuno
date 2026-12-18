@@ -239,11 +239,12 @@ impl Shell {
         // The bar is drawn for every pane while the band is shown, one tab or many (v2 #3); with the
         // title bar hidden only the peeked band draws it (the strip is the pane's top row until then).
         // In focus mode the band is only the peeked one: pointing at the top of the window brings it in.
+        // What the pane shows now goes in its history (Back, Forward), with the band shown or not: a page
+        // seen while the title bar is hidden or in focus mode is one Back returns to as well.
+        self.record_spot(group);
         if (self.focus_mode && !peek) || !(self.band_shown() || peek) {
             return None;
         }
-        // What the pane shows now goes in its history (Back, Forward).
-        self.record_spot(group);
         let row = 28.;
         let shown = self.groups[group].shown;
         // Brought into view once when it changes, so the wheel stays free afterwards. gpui scrolls with

@@ -82,6 +82,28 @@ fn back_and_forward_walk_the_pages_the_pane_showed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn back_remembers_the_pages_seen_with_the_title_bar_hidden(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "nav-history-hidden");
+    make_vault(&root);
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    let (plan, notes) = (root.join("Projects/Inkuno/Plan.md"), root.join("Notes.md"));
+    // No band drawn: the history still notes each page the pane shows.
+    shell.update(cx, |s, _| s.nav.title_bar = false);
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&plan, window, cx));
+    frames(cx);
+    shell.update_in(cx, |s, window, cx| s.open(&notes, window, cx));
+    frames(cx);
+    cx.dispatch_action(ShowTasks);
+    frames(cx);
+    cx.dispatch_action(GoBack);
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(notes.clone()));
+    cx.dispatch_action(GoBack);
+    frames(cx);
+    assert_eq!(shown_path(&shell, cx), Some(plan));
+}
+
+#[gpui::test]
 fn the_address_names_the_folder_and_its_menu_goes_up_the_path(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "nav-address");
     make_vault(&root);
