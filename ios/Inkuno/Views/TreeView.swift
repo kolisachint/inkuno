@@ -1,15 +1,19 @@
 import SwiftUI
 import UIKit
+import InkunoCore
 import InkunoMarkdown
 
-/// One folder of the vault, pushed from Home or from another folder: folders, then notes,
-/// and at the root the Scratch section (new scratch note, then the scratch notes, newest first).
-/// An empty folder shows "This folder is empty. Tap ··· to add a note or a folder."
-/// The ··· menu adds a note or a folder here, and renames, moves or trashes the folder on screen (not the root).
+/// One folder of the vault: the Notes tab's first page (the root) or a folder pushed from it: folders, then notes,
+/// and at the root the Scratch section (new scratch note, then the scratch notes, newest first), then More (Trash and
+/// Settings) and the count of notes. A folder under the root has its name as a big title with a ▾ that opens its path
+/// (prototype v6.2 row 9). An empty folder shows "This folder is empty. Tap the options button to add a note or a folder."
+/// The compose button adds a note here; the options menu (sliders) adds a note or a folder here, and renames, moves or
+/// trashes the folder on screen (not the root).
 /// Long-press a row for its context menu (`FileItemMenu`): New note here and New folder here (folders), Rename, Move,
 /// Duplicate (notes), Copy link (notes), Move to Trash. Renaming refuses a taken name, so nothing is overwritten.
 struct TreeView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(Navigator.self) private var nav
     let folder: URL
     @Binding var path: [Route]
     /// Opens the palette (search and commands), as the pull-down does on Home (see `RootView`).
@@ -26,6 +30,10 @@ struct TreeView: View {
     /// The name sheet or move sheet on screen (`fileActions`).
     @State private var fileAction: FileAction?
     @State private var scratches: [ScratchItem] = []
+    /// At the root: the items in the Trash, for the More section.
+    @State private var trashCount = 0
+    /// At the root: every note of the vault, for the line at the bottom. Nil until counted.
+    @State private var noteCount: Int?
 
     private var isRoot: Bool {
         folder == vault.vaultURL
@@ -40,7 +48,101 @@ struct TreeView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                // A tap on Notes in the tab bar while the root shows: back to the top.
+                .onChange(of: nav.topRequest) { _, request in
+                    guard isRoot, request?.tab == .notes else { return }
+                    withAnimation { proxy.scrollTo(topRow, anchor: .top) }
+                }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(InkColor.ground)
+        .navigationTitle(isRoot ? "Notes" : folder.lastPathComponent)
+        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+        .task(id: folder) { reload() }
+        .task(id: folder) { await countNotes() }
+        // The pull-down reloads the folder and opens the palette, as on Home.
+        .refreshable {
+            reload()
+            openPalette()
+        }
+        .toolbar {
+            if !isRoot {
+                // The folder's name is the big title in the list (`folderTitle`); the bar keeps it only for Back.
+                ToolbarItem(placement: .principal) {
+                    Color.clear.frame(width: 1, height: 1)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    newNote()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .accessibilityLabel("New note here")
+                .accessibilityIdentifier("folder.newNote")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    folderMenu
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel("Folder options")
+                .accessibilityIdentifier("folder.options")
+            }
+        }
+        .fileActions($fileAction, notice: $notice, onDone: fileActionDone)
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
+            reload()
+            Task { await countNotes() }
+        }
+        .inkTabBar()
+    }
+
+    /// The first row of the list, for a tap on Notes in the tab bar: a row's id is its file (the `ForEach` ids), and
+    /// New scratch has its own.
+    private var topRow: AnyHashable {
+        if let first = folders.first ?? notes.first {
+            return AnyHashable(first.url)
+        }
+        return AnyHashable(Self.newScratchID)
+    }
+
+    private static let newScratchID = "tree.newScratch"
+
+    /// The big title of a folder under the root: its name with a ▾, which opens its path (prototype v6.2 `locMenu`).
+    private var folderTitle: some View {
+        Menu {
+            FolderPathItems(folder: folder)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(folder.lastPathComponent)
+                    .font(InkType.scaled(34, weight: .bold, style: .largeTitle))
+                    .foregroundStyle(InkColor.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Image(systemName: "chevron.down")
+                    .font(InkType.scaled(17, weight: .semibold))
+                    .foregroundStyle(InkColor.soft)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityLabel("\(folder.lastPathComponent): show the path")
+        .accessibilityIdentifier("folder-title")
+    }
+
+    private var list: some View {
         List {
+            if !isRoot {
+                Section {
+                    folderTitle
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+            }
             if !folders.isEmpty {
                 Section {
                     ForEach(folders) { entry in
@@ -59,9 +161,7 @@ struct TreeView: View {
                 Section {
                     ForEach(notes) { entry in
                         if entry.kind == .page {
-                            NavigationLink {
-                                HTMLPageView(url: entry.url, path: $path, notice: $notice)
-                            } label: {
+                            NavigationLink(value: Route.page(entry.url)) {
                                 pageRow(entry)
                             }
                         } else if entry.kind == .image {
@@ -71,9 +171,7 @@ struct TreeView: View {
                                 imageRow(entry)
                             }
                         } else if entry.isConflictCopy {
-                            NavigationLink {
-                                ConflictSheet(conflictURL: entry.url, path: $path, notice: $notice)
-                            } label: {
+                            NavigationLink(value: Route.conflict(entry.url)) {
                                 conflictRow(entry)
                             }
                         } else {
@@ -98,6 +196,7 @@ struct TreeView: View {
                             .font(InkType.rowTitle)
                             .foregroundStyle(InkColor.ink)
                     }
+                    .id(Self.newScratchID)
                     ForEach(scratches) { scratch in
                         NavigationLink(value: Route.note(scratch.url)) {
                             scratchRow(scratch)
@@ -113,10 +212,11 @@ struct TreeView: View {
                 } header: {
                     InkSectionTitle("Scratch")
                 }
+                moreSection
             }
             if !isRoot, entries.isEmpty, error == nil {
                 Section {
-                    Text("This folder is empty. Tap ··· to add a note or a folder.")
+                    Text("This folder is empty. Tap the options button to add a note or a folder.")
                         .font(InkType.body)
                         .foregroundStyle(InkColor.soft)
                         .multilineTextAlignment(.center)
@@ -131,38 +231,52 @@ struct TreeView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(InkColor.ground)
-        .navigationTitle(isRoot ? "Notes" : folder.lastPathComponent)
-        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
-        .task(id: folder) { reload() }
-        // The pull-down reloads the folder and opens the palette, as on Home.
-        .refreshable {
-            reload()
-            openPalette()
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    newNote()
-                } label: {
-                    Image(systemName: "plus")
+    }
+
+    /// At the root: Trash with its count, and Settings (prototype v6.2 Notes "More"), then the count of notes.
+    private var moreSection: some View {
+        Section {
+            NavigationLink(value: Route.trash) {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash")
+                        .frame(width: InkMetrics.markerIconSize)
+                        .foregroundStyle(InkColor.icon)
+                    Text("Trash")
+                        .font(InkType.rowTitle)
+                        .foregroundStyle(InkColor.ink)
+                    Spacer(minLength: 8)
+                    if trashCount > 0 {
+                        Text("\(trashCount)")
+                            .font(InkType.caption)
+                            .foregroundStyle(InkColor.faint)
+                    }
                 }
-                .accessibilityLabel("New note")
+                .frame(minHeight: InkMetrics.rowMinHeight)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    folderMenu
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+            .accessibilityIdentifier("notes.trash")
+            NavigationLink(value: Route.settings) {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape")
+                        .frame(width: InkMetrics.markerIconSize)
+                        .foregroundStyle(InkColor.icon)
+                    Text("Settings")
+                        .font(InkType.rowTitle)
+                        .foregroundStyle(InkColor.ink)
                 }
-                .accessibilityLabel("More")
+                .frame(minHeight: InkMetrics.rowMinHeight)
             }
-        }
-        .fileActions($fileAction, notice: $notice, onDone: fileActionDone)
-        .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
-            reload()
+            .accessibilityIdentifier("notes.settings")
+        } header: {
+            InkSectionTitle("More")
+        } footer: {
+            if let noteCount {
+                Text("\(countLabel(n: UInt64(clamping: noteCount), one: "note", many: "notes")) in \(vault.displayName)")
+                    .font(InkType.caption)
+                    .foregroundStyle(InkColor.faint)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("notes.count")
+            }
         }
     }
 
@@ -359,6 +473,7 @@ struct TreeView: View {
                 }
             )
             scratches = isRoot ? scratchItems() : []
+            trashCount = isRoot ? vault.trashItemCount() : 0
             error = nil
         } catch {
             entries = []
@@ -366,6 +481,12 @@ struct TreeView: View {
             pageTitles = [:]
             self.error = error.localizedDescription
         }
+    }
+
+    /// At the root: counts every note of the vault, off the main thread, for the line under More.
+    private func countNotes() async {
+        guard isRoot else { return }
+        noteCount = (try? await vault.walkInBackground())?.notes.count
     }
 
     /// The scratch folder of the open vault (`ScratchStore.folder(forVault:)`).

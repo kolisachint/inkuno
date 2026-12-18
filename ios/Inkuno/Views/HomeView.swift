@@ -2,11 +2,12 @@ import InkunoCore
 import SwiftUI
 import InkunoMarkdown
 
-/// The stack root, titled Today: the daily note with its task progress, today's and overdue tasks from all notes,
-/// folders, recent notes, and a bottom dock with Search and New note in thumb reach. No tab bar. The file tree and
-/// the Tasks screen are push navigation.
+/// The Home tab's first page (prototype v6.2): the daily note with its task progress, today's and overdue tasks from
+/// all notes, recent notes, and notes from a month ago. New note is in the toolbar; Search, Notes and Tasks are in the
+/// tab bar at the bottom.
 struct HomeView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(Navigator.self) private var nav
     @Binding var path: [Route]
     /// Opens the command palette, remembering the note on top (if any) for its This-note commands.
     var openPalette: () -> Void
@@ -14,9 +15,7 @@ struct HomeView: View {
     @State private var today = DayISO.of(.now)
     @State private var daily: DailyNote?
     @State private var dueTasks: [FoundTask] = []
-    @State private var folders: [FolderRow] = []
     @State private var recentNotes: [RecentNote] = []
-    @State private var noteCount = 0
     @State private var recall: [RecalledNote] = []
     @State private var notice: InkNotice?
     @State private var error: String?
@@ -29,13 +28,6 @@ struct HomeView: View {
         let modified: Date?
         let tasks: [TaskItem]
         let excerpt: String
-    }
-
-    private struct FolderRow: Identifiable, Sendable {
-        let url: URL
-        let name: String
-        let count: Int
-        var id: String { url.path }
     }
 
     /// A row of Recent: a note (by when it was changed) or an HTML page opened in the app (by when it was opened).
@@ -51,33 +43,30 @@ struct HomeView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                eyebrow
-                dailyCard
-                dueSection
-                foldersSection
-                recentSection
-                if !recall.isEmpty {
-                    recallSection
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    eyebrow
+                        .id(Self.topID)
+                    dailyCard
+                    dueSection
+                    recentSection
+                    if !recall.isEmpty {
+                        recallSection
+                    }
                 }
-                // The pull hint stays (prototype :644). The pull-down opens the palette on Home and in Notes only.
-                Text("Pull down on Home or Notes to search and run commands")
-                    .font(InkType.caption)
-                    .foregroundStyle(InkColor.soft)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, InkMetrics.cardMarginH + 8)
-                    .padding(.top, 8)
-                    .padding(.bottom, 8)
+                .padding(.bottom, 16)
             }
-            // Room under the content for the dock.
-            .padding(.bottom, 104)
+            // A tap on Home in the tab bar while Home shows: back to the top.
+            .onChange(of: nav.topRequest) { _, request in
+                guard request?.tab == .home else { return }
+                withAnimation { proxy.scrollTo(Self.topID, anchor: .top) }
+            }
         }
         .background(InkColor.ground)
         // The big title is the serif one in the content, under the date eyebrow (the prototype's Home header); the
         // navigation bar keeps the small title.
-        .navigationTitle("Today")
+        .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             // A pull settles the conflict copies a sync left, reads again the notes another device changed, in the
@@ -92,25 +81,15 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    path.append(.tasks)
+                    newNote()
                 } label: {
-                    Image(systemName: "checklist")
+                    Image(systemName: "square.and.pencil")
                 }
-                .accessibilityLabel("Tasks")
-                .accessibilityIdentifier("home.tasks")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    path.append(.settings)
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("Settings")
+                .accessibilityLabel("New note")
+                .accessibilityIdentifier("home.newNote")
             }
         }
-        .overlay(alignment: .bottom) {
-            dock
-        }
+        .inkTabBar()
         .inkNotice($notice)
         .fileActions($fileAction, notice: $notice)
         .task { await reload() }
@@ -128,6 +107,9 @@ struct HomeView: View {
             Text(error ?? "")
         }
     }
+
+    /// The scroll position of the top of Home, for a tap on Home in the tab bar.
+    private static let topID = "home.top"
 
     // MARK: Pure helpers (tested)
 
@@ -180,7 +162,7 @@ struct HomeView: View {
 
     // MARK: Parts
 
-    /// The header: the date eyebrow in the accent colour, above the big serif "Today" title, as the prototype's `.hhead`
+    /// The header: the date eyebrow in the accent colour, above the big serif "Home" title, as the prototype's `.hhead`
     /// sets them (13 pt SemiBold eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in, 18 pt above the card).
     private var eyebrow: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -188,7 +170,7 @@ struct HomeView: View {
                 .font(InkType.scaled(13, weight: .semibold))
                 .foregroundStyle(InkColor.accent)
                 .accessibilityIdentifier("home.eyebrow")
-            Text("Today")
+            Text("Home")
                 .font(InkType.serif(38, style: .largeTitle))
                 .tracking(-0.76)
                 .foregroundStyle(InkColor.ink)
@@ -315,8 +297,9 @@ struct HomeView: View {
     private var dueSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHead("Today and overdue", count: dueTasks.count) {
-                Button("All tasks") {
-                    path.append(.tasks)
+                // The Tasks tab (prototype v6.2 Home: "Open Tasks").
+                Button("Open Tasks") {
+                    nav.select(.tasks)
                 }
                 .font(InkType.scaled(15))
                 .foregroundStyle(InkColor.accent)
@@ -332,52 +315,6 @@ struct HomeView: View {
             )
         }
         .padding(.bottom, InkMetrics.listGap)
-    }
-
-    private var foldersSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHead("Folders")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if let root = vault.vaultURL {
-                        folderChip("All notes", count: noteCount, systemImage: "doc.text") {
-                            path.append(.tree(root))
-                        }
-                    }
-                    ForEach(folders) { folder in
-                        folderChip(folder.name, count: folder.count, systemImage: "folder") {
-                            path.append(.tree(folder.url))
-                        }
-                    }
-                }
-                .padding(.horizontal, InkMetrics.listMarginH)
-            }
-        }
-        .padding(.bottom, InkMetrics.listGap)
-    }
-
-    /// A folder as the prototype's `.fchip`: a 44 pt pill with a hairline, its icon in the accent, its name in 15 pt
-    /// Medium and its count in faint digits.
-    private func folderChip(_ title: String, count: Int, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(InkType.scaled(17))
-                    .foregroundStyle(InkColor.accent)
-                Text(title)
-                    .font(InkType.scaled(15, weight: .medium))
-                    .foregroundStyle(InkColor.ink)
-                Text("\(count)")
-                    .font(InkType.scaled(15))
-                    .monospacedDigit()
-                    .foregroundStyle(InkColor.faint)
-            }
-            .padding(.horizontal, 15)
-            .frame(minHeight: 44)
-            .background(InkColor.sheet, in: Capsule())
-            .overlay(Capsule().strokeBorder(InkColor.hairline, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     /// The notes changed last and the pages opened last, as the prototype's `.nlist`: a card with a hairline border and
@@ -504,48 +441,6 @@ struct HomeView: View {
         }
     }
 
-    /// The bottom dock: Search (opens the palette) and New note, in thumb reach.
-    private var dock: some View {
-        HStack(spacing: 10) {
-            Button {
-                openPalette()
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass")
-                        .font(InkType.scaled(18))
-                    Text("Search notes")
-                        .font(InkType.body)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(InkColor.soft)
-                .padding(.horizontal, 18)
-                .frame(height: 50)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(InkColor.sheet, in: Capsule())
-                .overlay(Capsule().strokeBorder(InkColor.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("home.dock.search")
-
-            Button {
-                newNote()
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(InkType.scaled(22, weight: .medium))
-                    .foregroundStyle(InkColor.onAccent)
-                    .frame(width: 50, height: 50)
-                    .background(InkColor.accent, in: Circle())
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New note")
-            .accessibilityIdentifier("home.dock.newNote")
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
     // MARK: Actions
 
     private func openToday() {
@@ -602,17 +497,13 @@ struct HomeView: View {
         let root = vault.vaultURL
         let query = TasksView.defaultQuery
         let lists = await Task.detached(priority: .userInitiated) {
-            Self.lists(
-                snapshots: snapshots, folders: walk.folders, root: root, dailyName: dailyName, today: todayISO, query: query
-            )
+            Self.lists(snapshots: snapshots, dailyName: dailyName, today: todayISO, query: query)
         }.value
         today = todayISO
         daily = lists.daily
         dueTasks = lists.due
         let pages = root.map { Self.pageRows(RecentPages(vault: $0).visits(), root: $0) } ?? []
         recentNotes = Self.mergedRecent(notes: lists.recent, pages: pages)
-        noteCount = snapshots.count
-        folders = lists.folders
         recall = (try? await vault.loadIndex().recall(
             today: CoreDates.ymd(.now), nowUnix: Int64(Date.now.timeIntervalSince1970)
         )) ?? []
@@ -623,11 +514,10 @@ struct HomeView: View {
         var daily: DailyNote?
         var due: [FoundTask]
         var recent: [RecentNote]
-        var folders: [FolderRow]
     }
 
     nonisolated private static func lists(
-        snapshots: [NoteSnapshot], folders: [VaultEntry], root: URL?, dailyName: String, today: String, query: String
+        snapshots: [NoteSnapshot], dailyName: String, today: String, query: String
     ) -> Lists {
         let daily = snapshots.first(where: { $0.path == dailyName }).map { note in
             DailyNote(
@@ -652,24 +542,7 @@ struct HomeView: View {
                     excerpt: NoteExcerpt.of(note.text)
                 )
             }
-        // Each folder's count: the notes under it, counted from their paths in one pass.
-        var counts: [String: Int] = [:]
-        for note in snapshots {
-            var parts = note.path.split(separator: "/").dropLast()
-            while !parts.isEmpty {
-                counts[parts.joined(separator: "/"), default: 0] += 1
-                parts = parts.dropLast()
-            }
-        }
-        let rootPath = root.map(VaultStore.canonicalPath)
-        let rows = folders.compactMap { entry -> FolderRow? in
-            guard let rootPath else { return nil }
-            let path = VaultStore.canonicalPath(entry.url)
-            guard path.hasPrefix(rootPath + "/") else { return nil }
-            let relative = String(path.dropFirst(rootPath.count + 1))
-            return FolderRow(url: entry.url, name: relative, count: counts[relative] ?? 0)
-        }
-        return Lists(daily: daily, due: due, recent: Array(recent), folders: rows.sorted { $0.name < $1.name })
+        return Lists(daily: daily, due: due, recent: Array(recent))
     }
 
     private func perform(_ work: () throws -> Void) {

@@ -1,0 +1,303 @@
+import XCTest
+@testable import Inkuno
+
+/// The navigation of prototype v6.2: the open notes, the path of a folder, where a note sits, the tabs and their
+/// stacks (`Navigator`), the note bar's scroll rule and the Tasks hint.
+final class OpenNotesTests: XCTestCase {
+    private func note(_ name: String) -> URL {
+        URL(fileURLWithPath: "/vault/\(name).md")
+    }
+
+    func testTheNoteOpenedLastComesFirstAndEachOnce() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(note("b"))
+        list.opened(note("a"))
+        XCTAssertEqual(list.urls, [note("a"), note("b")])
+    }
+
+    func testTwoSpellingsOfOneFileAreOneNote() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(URL(fileURLWithPath: "/vault/x/../a.md"))
+        XCTAssertEqual(list.count, 1)
+    }
+
+    func testTheListKeepsTwelveAndDropsTheOldest() {
+        var list = OpenNotes()
+        for index in 0..<15 {
+            list.opened(note("n\(index)"))
+        }
+        XCTAssertEqual(list.count, OpenNotes.limit)
+        XCTAssertEqual(list.urls.first, note("n14"))
+        XCTAssertEqual(list.urls.last, note("n3"))
+    }
+
+    func testCloseTakesTheNoteOff() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(note("b"))
+        list.close(note("a"))
+        XCTAssertEqual(list.urls, [note("b")])
+        XCTAssertFalse(list.contains(note("a")))
+    }
+
+    func testARenamedNoteKeepsItsPlace() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(note("b"))
+        list.opened(note("c"))
+        list.renamed(from: note("b"), to: note("B"))
+        XCTAssertEqual(list.urls, [note("c"), note("B"), note("a")])
+        // A name the list never held changes nothing.
+        list.renamed(from: note("zz"), to: note("yy"))
+        XCTAssertEqual(list.urls, [note("c"), note("B"), note("a")])
+    }
+
+    func testNeighboursGoOlderToTheRightAndNewerToTheLeft() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(note("b"))
+        list.opened(note("c"))
+        XCTAssertEqual(list.neighbour(of: note("b"), older: true), note("a"))
+        XCTAssertEqual(list.neighbour(of: note("b"), older: false), note("c"))
+        XCTAssertNil(list.neighbour(of: note("a"), older: true))
+        XCTAssertNil(list.neighbour(of: note("c"), older: false))
+        XCTAssertNil(list.neighbour(of: note("zz"), older: true))
+    }
+}
+
+final class FolderPathTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/vault", isDirectory: true)
+
+    func testTheChainRunsFromTheTopDownToTheFolder() {
+        let folder = root.appendingPathComponent("Projects/Inkuno", isDirectory: true)
+        XCTAssertEqual(FolderPath.chain(to: folder, root: root).map(\.path), ["/vault/Projects", "/vault/Projects/Inkuno"])
+    }
+
+    func testTheRootAndAFolderOutsideHaveNoChain() {
+        XCTAssertEqual(FolderPath.chain(to: root, root: root), [])
+        XCTAssertEqual(FolderPath.chain(to: URL(fileURLWithPath: "/elsewhere/A", isDirectory: true), root: root), [])
+        // A sibling whose name starts like the vault's is outside it too.
+        XCTAssertEqual(FolderPath.chain(to: URL(fileURLWithPath: "/vault2/A", isDirectory: true), root: root), [])
+    }
+
+    func testTheMenuIndentsEachLevel() {
+        XCTAssertEqual(FolderPathItems.indented("Ideas", depth: 2), "\u{2003}\u{2003}Ideas")
+    }
+}
+
+final class NoteLocationTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/vault", isDirectory: true)
+    private var scratch: URL { ScratchStore.folder(forVault: root) }
+
+    private func location(_ path: String) -> NoteLocation {
+        NoteLocation.of(root.appendingPathComponent(path), root: root, scratchFolder: scratch)
+    }
+
+    func testTheBarNamesWhereTheNoteSits() {
+        XCTAssertEqual(location("2026-12-18.md"), .daily)
+        XCTAssertEqual(location("2026-12-18.md").label, "Daily")
+        XCTAssertEqual(location("Inbox.md"), .folder(nil))
+        XCTAssertEqual(location("Inbox.md").label, "Notes")
+        XCTAssertEqual(location("Ideas/Garden.md").label, "Ideas")
+        XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md"), .scratch)
+        XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md").label, "Scratch")
+        // A day's name inside a folder is that folder's note, not the daily note.
+        XCTAssertEqual(location("Journal/2026-12-18.md").label, "Journal")
+    }
+
+    func testADailyNameIsADateAndNothingElse() {
+        XCTAssertTrue(NoteLocation.isDailyName("2026-12-18"))
+        XCTAssertFalse(NoteLocation.isDailyName("2026-1-18"))
+        XCTAssertFalse(NoteLocation.isDailyName("2026-12-18 2"))
+        XCTAssertFalse(NoteLocation.isDailyName("Plan-12-18"))
+    }
+}
+
+@MainActor
+final class NavigatorTests: XCTestCase {
+    private var root: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-nav-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("A/B"), withIntermediateDirectories: true)
+        for name in ["one.md", "two.md", "three.md", "A/inA.md"] {
+            try Data("# \(name)\n".utf8).write(to: root.appendingPathComponent(name))
+        }
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        try await super.tearDown()
+    }
+
+    private func file(_ name: String) -> URL {
+        root.appendingPathComponent(name)
+    }
+
+    func testEachTabKeepsItsStack() {
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.select(.tasks)
+        XCTAssertEqual(nav.path, [])
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.tree(file("A"))])
+    }
+
+    func testATabComesBackOnAPageThatStillExists() {
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.push(.note(file("gone.md")))
+        nav.push(.settings)
+        nav.select(.home)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.tree(file("A"))])
+    }
+
+    func testTheTabOnScreenGoesBackToItsFirstPageThenToItsTop() {
+        let nav = Navigator()
+        nav.push(.note(file("one.md")))
+        nav.select(.home)
+        XCTAssertEqual(nav.path, [])
+        XCTAssertNil(nav.topRequest)
+        nav.select(.home)
+        XCTAssertEqual(nav.topRequest?.tab, .home)
+        let first = nav.topRequest
+        nav.select(.home)
+        XCTAssertNotEqual(nav.topRequest, first, "each tap asks again")
+    }
+
+    func testSearchIsARequestNotATab() {
+        let nav = Navigator()
+        nav.requestSearch()
+        XCTAssertEqual(nav.searchRequest, 1)
+        XCTAssertEqual(nav.tab, .home)
+    }
+
+    func testANoteTakesThePlaceOfTheNoteOnTopAndIsPushedOverAFolder() {
+        let nav = Navigator()
+        nav.push(.tree(file("A")))
+        nav.goToNote(file("one.md"))
+        XCTAssertEqual(nav.path, [.tree(file("A")), .note(file("one.md"))])
+        nav.goToNote(file("two.md"))
+        XCTAssertEqual(nav.path, [.tree(file("A")), .note(file("two.md"))])
+        XCTAssertEqual(nav.currentNote, file("two.md"))
+    }
+
+    func testAFolderOfThePathMenuOpensInNotesWithItsParentsUnderBack() {
+        let nav = Navigator()
+        nav.push(.note(file("A/inA.md")))
+        nav.showFolder(file("A/B"), root: root)
+        XCTAssertEqual(nav.tab, .notes)
+        XCTAssertEqual(nav.path.compactMap { $0.fileURL?.path }, [file("A").path, file("A/B").path])
+        nav.showFolder(nil, root: root)
+        XCTAssertEqual(nav.path, [])
+        // Home kept its stack.
+        nav.select(.home)
+        XCTAssertEqual(nav.path, [.note(file("A/inA.md"))])
+    }
+
+    func testGoHomeShowsHomeAtItsFirstPage() {
+        let nav = Navigator()
+        nav.push(.note(file("one.md")))
+        nav.select(.tasks)
+        nav.goHome()
+        XCTAssertEqual(nav.tab, .home)
+        XCTAssertEqual(nav.path, [])
+    }
+
+    func testTheOpenNotesSheetOpensItsCardOnceItHasGone() {
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.queuedOpen = .note(file("one.md"))
+        nav.runQueuedOpen()
+        XCTAssertEqual(nav.path, [.note(file("one.md"))])
+        XCTAssertNil(nav.queuedOpen)
+        nav.queuedOpen = .home
+        nav.runQueuedOpen()
+        XCTAssertEqual(nav.tab, .home)
+    }
+
+    func testASwipeMovesAlongTheOpenNotesWithoutReorderingThem() {
+        let nav = Navigator()
+        for name in ["one.md", "two.md", "three.md"] {
+            nav.noteOpened(file(name))
+        }
+        nav.push(.note(file("two.md")))
+        XCTAssertTrue(nav.swipeNote(from: file("two.md"), older: true))
+        XCTAssertEqual(nav.path, [.note(file("one.md"))])
+        // The view of the note swiped to reports its opening: the order stays.
+        nav.noteOpened(file("one.md"))
+        XCTAssertEqual(nav.openNotes.urls.map(\.lastPathComponent), ["three.md", "two.md", "one.md"])
+        XCTAssertFalse(nav.swipeNote(from: file("one.md"), older: true), "nothing older than the oldest")
+        // An ordinary opening moves the note to the front.
+        nav.noteOpened(file("two.md"))
+        XCTAssertEqual(nav.openNotes.urls.first?.lastPathComponent, "two.md")
+    }
+
+    func testARenamedNoteIsFollowed() {
+        let nav = Navigator()
+        nav.noteOpened(file("one.md"))
+        nav.push(.note(file("one.md")))
+        nav.noteRenamed(from: file("one.md"), to: file("uno.md"))
+        XCTAssertEqual(nav.currentNote, file("uno.md"))
+        XCTAssertEqual(nav.openNotes.urls.map(\.lastPathComponent), ["uno.md"])
+        // A second rename keeps the route's URL as the key.
+        nav.noteRenamed(from: file("uno.md"), to: file("eins.md"))
+        XCTAssertEqual(nav.currentNote, file("eins.md"))
+    }
+
+    func testAnotherVaultStartsOver() {
+        let nav = Navigator()
+        nav.noteOpened(file("one.md"))
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.reset()
+        XCTAssertEqual(nav.tab, .home)
+        XCTAssertEqual(nav.openNotes.count, 0)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [])
+    }
+}
+
+final class NoteBarScrollTests: XCTestCase {
+    func testTheBarHidesOnAScrollDownAndComesBackOnAScrollUp() {
+        let scroll = NoteBarScroll()
+        XCTAssertNil(scroll.update(y: 10))
+        XCTAssertEqual(scroll.update(y: 100), true)
+        XCTAssertNil(scroll.update(y: 140))
+        XCTAssertNil(scroll.update(y: 132), "a small turn keeps it away")
+        XCTAssertEqual(scroll.update(y: 120), false)
+    }
+
+    func testTheBarStaysNearTheTop() {
+        let scroll = NoteBarScroll()
+        XCTAssertNil(scroll.update(y: 60), "not past the top 80")
+        XCTAssertEqual(scroll.update(y: 200), true)
+        XCTAssertEqual(scroll.update(y: 20), false)
+    }
+
+    func testResetShowsTheBarFromWhereTheNoteIs() {
+        let scroll = NoteBarScroll()
+        _ = scroll.update(y: 10)
+        XCTAssertEqual(scroll.update(y: 300), true)
+        scroll.reset()
+        XCTAssertFalse(scroll.hidden)
+        XCTAssertNil(scroll.update(y: 305), "measured from 300, not from the top")
+        XCTAssertEqual(scroll.update(y: 320), true)
+    }
+}
+
+final class TasksHintTests: XCTestCase {
+    func testTheHintCountsTheFoundOfEveryOpenTask() {
+        XCTAssertEqual(TasksView.hintLine(count: 3, total: 12), "3 of 12 open tasks")
+        XCTAssertEqual(TasksView.hintLine(count: 1, total: 1), "1 of 1 open task")
+        XCTAssertEqual(TasksView.hintLine(count: 3, total: nil), "3 open tasks")
+        XCTAssertEqual(TasksView.hintLine(count: 1, total: nil), "1 open task")
+    }
+}

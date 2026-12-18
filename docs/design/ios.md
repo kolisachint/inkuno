@@ -16,8 +16,9 @@ at "Open items" below.
 | Devices | iPhone only. iPad later. |
 | Stack | Native SwiftUI app. `inkuno-logic` is the shared core, exposed to Swift with UniFFI. |
 | Vault | A folder the user picks in the Files app (iCloud Drive, Dropbox, Working Copy…), kept with a security-scoped bookmark. The same folder as the desktop app. |
-| Editor | Styled as you type, as on the desktop: only the line being edited shows its Markdown. An accessory bar sits above the keyboard: `/ # [[`, task, indent, outdent, undo, hide. |
-| Home | The desktop empty-page cards (Today, New note, Search, "From a month ago"). The file tree is push navigation. No tab bar. |
+| Editor | Styled as you type, as on the desktop: only the line being edited shows its Markdown. An accessory bar sits above the keyboard: `/ # [[`, task, indent, outdent, undo, and a "Done" text button that puts the keyboard down. |
+| Home | The daily note card, today's and overdue tasks, Recent and "From a month ago". New note is in the toolbar; "Open Tasks" switches to the Tasks tab. |
+| Navigation | Prototype v6.2: a floating tab bar (Home, Notes, Tasks, Search) with the open-notes button beside it, on every tab page. Each tab keeps its own stack (`Navigator`); a tap on the tab on screen pops it to its first page, or scrolls that page to its top. Search opens the palette with its field focused; Return opens the first result. A note has no top bar: its bottom bar holds Back, the folder (▾ path menu with the other notes there), the note options (sliders) and the open-notes button; it hides on a scroll down and while typing. The open notes (12 at most, most recent first, in memory) show in a sheet of cards, Home first. Settings is under More at the bottom of the Notes tab. Decided 2026-12-18 (v6.2), replacing "No tab bar". |
 | Commands | Pull down, or tap search, to open the palette with notes and `>` commands. Long-press menus replace right-click. |
 | Right panel | One bottom sheet with segments: Outline, Comments, Versions, Backlinks. |
 | Assistant | Deferred. It needs a local process, which iOS does not allow. |
@@ -48,7 +49,8 @@ Trash restore from the palette.
 
 **Out of v1:** the Compare screen (restore asks for confirmation instead), inline pending-change
 washes (pill and sheet only), table cell editing (raw Markdown on the live line), Mermaid and math
-rendering (shown as code), Focus mode, tar.gz backup, the other 15 themes, the Assistant.
+rendering (shown as code), tar.gz backup, the other 15 themes, the Assistant. (Focus mode came in with v6.2: the
+note options' "Focus: hide everything".)
 
 ## What we checked
 

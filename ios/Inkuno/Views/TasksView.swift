@@ -3,9 +3,10 @@ import SwiftUI
 import InkunoMarkdown
 
 /// The Tasks screen: a filter field that takes the filter words, saved filters as chips, and the open tasks of the
-/// vault grouped by the lists of the query. Pushed from Home (the checklist button and "All tasks").
+/// vault grouped by the lists of the query. The Tasks tab's first page (Home's "Open Tasks" switches to it).
 struct TasksView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(Navigator.self) private var nav
     @Binding var path: [Route]
 
     static let defaultQuery = "today | overdue"
@@ -22,23 +23,17 @@ struct TasksView: View {
     /// The lists of the current query over the notes read so far. They are worked out off the main thread when the
     /// notes are read or the query changes, never while SwiftUI draws, so typing and scrolling stay smooth.
     @State private var current = FilterResult(error: nil, groups: [])
+    /// Every open task of the vault, for the hint's "n of m open tasks". Nil until the notes are read.
+    @State private var totalOpen: Int?
 
     var body: some View {
-        ScrollView {
-            // The prototype's spacing: the title 16 pt above the field, the hint 8 pt under it and 12 pt above the
-            // chips, the chips 16 pt above the lists, 28 pt between lists.
-            VStack(alignment: .leading, spacing: 0) {
-                title
-                filterField
-                hint(current)
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
-                chips
-                    .padding(.bottom, 16)
-                results(current)
-            }
-            .padding(.top, 4)
-            .padding(.bottom, 32)
+        ScrollViewReader { proxy in
+            content
+                // A tap on Tasks in the tab bar while Tasks shows: back to the top.
+                .onChange(of: nav.topRequest) { _, request in
+                    guard request?.tab == .tasks else { return }
+                    withAnimation { proxy.scrollTo(Self.topID, anchor: .top) }
+                }
         }
         .background(InkColor.ground)
         // The big title is the serif one in the content, as on Home; the navigation bar keeps the small title.
@@ -61,6 +56,30 @@ struct TasksView: View {
         .inkNotice($notice)
         .sheet(isPresented: $showHelp) {
             FilterHelpSheet()
+        }
+        .inkTabBar()
+    }
+
+    /// The scroll position of the top of Tasks, for a tap on Tasks in the tab bar.
+    private static let topID = "tasks.top"
+
+    private var content: some View {
+        ScrollView {
+            // The prototype's spacing: the title 16 pt above the field, the hint 8 pt under it and 12 pt above the
+            // chips, the chips 16 pt above the lists, 28 pt between lists.
+            VStack(alignment: .leading, spacing: 0) {
+                title
+                    .id(Self.topID)
+                filterField
+                hint(current)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+                chips
+                    .padding(.bottom, 16)
+                results(current)
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 32)
         }
     }
 
@@ -110,7 +129,8 @@ struct TasksView: View {
         .padding(.horizontal, InkMetrics.listMarginH)
     }
 
-    /// The count of open tasks, or the parse error of the query in faint text.
+    /// The count of open tasks the query finds, of every open task ("3 of 12 open tasks", prototype v6.2), or the parse
+    /// error of the query in faint text.
     private func hint(_ result: FilterResult) -> some View {
         HStack(spacing: 8) {
             if let error = result.error {
@@ -119,7 +139,7 @@ struct TasksView: View {
                     .foregroundStyle(InkColor.faint)
             } else {
                 let count = result.groups.reduce(0) { $0 + $1.tasks.count }
-                Text("\(count) open task\(count == 1 ? "" : "s")")
+                Text(Self.hintLine(count: count, total: totalOpen))
                     .font(InkType.caption)
                     .foregroundStyle(InkColor.soft)
             }
@@ -236,10 +256,20 @@ struct TasksView: View {
         }
     }
 
+    /// The hint's count: "3 of 12 open tasks", or "3 open tasks" before the vault's open tasks are counted.
+    static func hintLine(count: Int, total: Int?) -> String {
+        guard let total else { return "\(count) open task\(count == 1 ? "" : "s")" }
+        return "\(count) of \(total) open task\(total == 1 ? "" : "s")"
+    }
+
     // MARK: Actions
 
     private func reload() async {
-        snapshots = await TaskBook.shared.snapshots(in: vault)
+        let read = await TaskBook.shared.snapshots(in: vault)
+        snapshots = read
+        totalOpen = await Task.detached(priority: .userInitiated) {
+            read.reduce(0) { sum, note in sum + tasksInNote(text: note.text).filter { !$0.done }.count }
+        }.value
         await refilter()
     }
 

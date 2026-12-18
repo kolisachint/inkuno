@@ -6,8 +6,9 @@ enum EditorAccessoryAction {
     case slash, hash, bullet, task, indent, outdent, undo, hideKeyboard
 }
 
-/// The bar above the keyboard: `/ # - task indent outdent undo hide`. A bullet, not a `[[` link: bullets are
-/// far more common on the phone, and a link to a note is one `/` away (Insert block). 44 pt, on the InkColor tokens.
+/// The bar above the keyboard: `/ # - task indent outdent undo`, then Done at the right, which puts the keyboard away
+/// (prototype v6.1: the note's bar comes back). A bullet, not a `[[` link: bullets are far more common on the phone,
+/// and a link to a note is one `/` away (Insert block). 44 pt, on the InkColor tokens.
 final class EditorAccessoryBar: UIView {
     var onAction: ((EditorAccessoryAction) -> Void)?
 
@@ -21,7 +22,6 @@ final class EditorAccessoryBar: UIView {
         (.indent, nil, "increase.indent", "Indent"),
         (.outdent, nil, "decrease.indent", "Outdent"),
         (.undo, nil, "arrow.uturn.backward", "Undo"),
-        (.hideKeyboard, nil, "keyboard.chevron.compact.down", "Hide keyboard"),
     ]
 
     init() {
@@ -35,15 +35,33 @@ final class EditorAccessoryBar: UIView {
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
 
+        // Done, in the accent, as text: it hides the keyboard (`hideKeyboard`).
+        let done = UIButton(type: .system)
+        done.setTitle("Done", for: .normal)
+        done.titleLabel?.font = InkFont.ui(.text, size: 16, weight: .semibold)
+        done.tintColor = UIColor(InkColor.accent)
+        done.accessibilityIdentifier = "editor.done"
+        done.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
+        done.translatesAutoresizingMaskIntoConstraints = false
+
+        // Below the required ones: the bar is first laid out 0 pt wide, before it takes the keyboard's width.
+        let doneWidth = done.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        doneWidth.priority = .defaultHigh
+
         let hairline = UIView()
         hairline.backgroundColor = UIColor(InkColor.line)
         hairline.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(stack)
+        addSubview(done)
         addSubview(hairline)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.trailingAnchor.constraint(equalTo: done.leadingAnchor),
+            done.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            done.topAnchor.constraint(equalTo: topAnchor),
+            done.bottomAnchor.constraint(equalTo: bottomAnchor),
+            doneWidth,
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -79,5 +97,9 @@ final class EditorAccessoryBar: UIView {
 
     @objc private func tapped(_ sender: UIButton) {
         onAction?(Self.items[sender.tag].action)
+    }
+
+    @objc private func doneTapped() {
+        onAction?(.hideKeyboard)
     }
 }

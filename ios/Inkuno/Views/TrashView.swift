@@ -82,6 +82,7 @@ struct TrashView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(InkColor.ground)
+        .inkTabBar()
         .navigationTitle("Trash")
         .navigationBarTitleDisplayMode(.large)
         .task { reload() }

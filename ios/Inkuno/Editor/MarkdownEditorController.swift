@@ -73,6 +73,10 @@ final class MarkdownEditorController: NSObject {
     var onFigureEditing: ((Bool) -> Void)?
     /// A short notice for the stack ("Copied image"): the host flashes it.
     var onFlash: ((String) -> Void)?
+    /// The text view took the keyboard (true) or gave it back (false): the note hides its bars while typing.
+    var onEditingChanged: ((Bool) -> Void)?
+    /// The note scrolled: its vertical offset, for the note bar that hides while the note scrolls down.
+    var onScroll: ((CGFloat) -> Void)?
     /// Keeps a dropped or pasted picture in the vault (`VaultStore.saveAttachment`), under the name the user gave it
     /// when dropped (nil: the name it comes with): its saved name and its address from the note. Nil (a note
     /// outside the vault): pictures are not taken.
@@ -785,7 +789,7 @@ final class MarkdownEditorController: NSObject {
         onFlash?("Copied image")
     }
 
-    /// Leaves figure editing from the nav bar's Done: the keyboard goes.
+    /// Leaves figure editing from the note's Done button: the keyboard goes.
     func endFigureEditing() {
         textView.resignFirstResponder()
     }
@@ -1380,6 +1384,18 @@ extension MarkdownEditorController: UITextViewDelegate {
 
     func textViewDidChangeSelection(_ textView: UITextView) {
         selectionChanged()
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        onEditingChanged?(true)
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        onEditingChanged?(false)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        onScroll?(scrollView.contentOffset.y)
     }
 
     /// The edit menu of a selection: the system's actions, then the block actions (Comment, Show

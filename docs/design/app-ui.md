@@ -1401,14 +1401,32 @@ passage<!-- comment @name 2026-11-24T10:02Z: text ↳ @name 2026-11-24T10:05Z: r
 The v1 iPhone UI. Native SwiftUI app. Prototype: `docs/design/prototypes/v3-ios.html`.
 Build decisions live in `docs/design/ios.md`.
 
-- Navigation: Home is the NavigationStack root. Cards (Write here… opens Today), a 2×2 grid
-  (Today, New note, Search, Notes), then From a month ago with recall cards. The tree pushes:
-  folders (icon, count, chevron), then notes (icon, title, age), then a Scratch section.
-  Empty folders say "This folder is empty." No tab bar. Pull-down or search opens the palette.
+- Navigation (prototype v6.2, `docs/design/prototype/inkuno-v6.2.html`, built 2026-12-18): a floating
+  pill tab bar with Home, Notes, Tasks and Search, and the round open-notes button (two squares with the
+  count) beside it, on every tab page (Home, the tree, Tasks, Settings, Trash). Each tab keeps its own
+  stack; a tap on the tab on screen pops it to its first page, or scrolls that page to its top. Search
+  opens the palette with its field focused, and Return opens the first result. Home is titled "Home":
+  the daily note card, Today and overdue ("Open Tasks" switches to the Tasks tab), Recent, From a month
+  ago; New note is the toolbar's compose button. The Notes tab's root is titled "Notes": folders (icon,
+  count, chevron), notes (icon, title, age), Scratch, then More (Trash with its count, Settings) and the
+  line "N notes in <folder>". A folder page has its name as a big title with a ▾ that opens its path
+  (Notes › … › folder, each opening that folder in the Notes tab); Back names the parent; the toolbar has
+  compose and the folder options (sliders). Empty folders say "This folder is empty." Pull-down on Home
+  and in the tree still opens the palette.
+- Note bar: a note has no top bar (the edge swipe still goes back). A floating pill at the bottom holds
+  Back, the folder name with ▾ (Daily for the daily note, Scratch for a scratch note; the menu has the
+  path and up to six other notes there), the note options (sliders: Outline, comments, versions; Focus:
+  hide everything; Save version; Show Markdown; Copy Markdown; Rename; Move…; Move to Trash) and the
+  open-notes button. It hides on a scroll down and while the keyboard is up, and comes back on a scroll
+  up or near the top. A swipe along it moves to the next older or newer open note. Focus hides
+  everything but the text; a tap at the top edge shows "Exit focus" for a few seconds.
+- Open notes: the notes opened lately, most recent first, 12 at most, in memory. The sheet ("N open
+  notes", Done) shows two columns of cards: Home first, then each note with its place and the start of
+  its text; the note on screen is outlined in the accent; a tap goes there, × takes it off.
 - Editor: live-styled Markdown. Only the caret line shows raw Markdown (Settings toggle).
   A tap on a link opens it: a note opens on the stack, a URL opens the browser, a heading
   scrolls there. A tap on a #tag opens the palette with it. A tap on an @date opens that day.
-  An accessory bar sits above the keyboard: / # [[ task indent outdent undo hide.
+  An accessory bar sits above the keyboard: / # [[ task indent outdent undo, and "Done" at its end.
 - Comments in the editor: a commented passage is washed, and its line has a gold dot in the
   right inset. A tap on the passage opens a popover with the comment, its replies and Resolve.
 - Callouts draw as tinted boxes with a label. A wide table scrolls sideways inside its box.
@@ -1418,7 +1436,7 @@ Build decisions live in `docs/design/ios.md`.
   Recent, Names, Content. A ">" prefix runs commands: Formatting (Bold, Italic, Heading, for an
   open note), This note, Notes, Window. Window has Accept all changes and Reject all changes
   when the note has pending changes. A "Create «q»" row creates the note. No match says "No matches".
-  Pull-down opens the palette on Home and in the tree. The tree's "+" button makes a new note.
+  Pull-down opens the palette on Home and in the tree. The compose button makes a new note.
 - Panel sheet: bottom sheet (medium/large detents) with four segments. Outline lists indented
   headings; tap scrolls there ("No headings" when empty). Comments show the passage quote,
   who·time, text, replies and Resolve; adding is long-press on a block only. Versions has "Save version"
@@ -1445,8 +1463,8 @@ Build decisions live in `docs/design/ios.md`.
   add-ink, del + del-ink, comment wash + comment dot, selection highlight, scrim. Dark
   code-line/gutter-num/quote use the softened §22.4 values.
 - Out of v1: Compare/diff screen, inline pending washes, table cell editing, Mermaid and math
-  rendering (shown as code), Focus mode, tar.gz backup, the other themes, Assistant,
-  text-selection comments.
+  rendering (shown as code), tar.gz backup, the other themes, Assistant,
+  text-selection comments. (Focus mode came in with v6.2.)
 
 ## 25. HTML pages (macOS: a tab)
 
