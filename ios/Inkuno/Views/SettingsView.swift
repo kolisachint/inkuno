@@ -131,6 +131,7 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Self.versionText)
             }
         }
+        .inkTabBar()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
         .task {

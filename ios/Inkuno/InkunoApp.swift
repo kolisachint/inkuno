@@ -5,6 +5,8 @@ import InkunoMarkdown
 @main
 struct InkunoApp: App {
     @State private var vault = VaultStore()
+    /// The tabs, their stacks and the open notes (`Navigator`).
+    @State private var navigator = Navigator()
     @AppStorage(AppearanceKey.theme) private var theme: ThemePreference = .system
 
     init() {
@@ -19,6 +21,7 @@ struct InkunoApp: App {
         WindowGroup {
             RootView()
                 .environment(vault)
+                .environment(navigator)
                 .preferredColorScheme(theme.colorScheme)
                 // The accent, which reads on the page in Light and Dark: the bar buttons (Settings, Tasks, Back), the
                 // switches and the editor's caret and selection take it. `InkColor.tint` is the accent's pale wash,
@@ -41,18 +44,24 @@ enum Route: Hashable {
     case linked(URL, line: Int?)
     /// An HTML page a link in a note opened: shown in the app's own page view, not another app.
     case page(URL)
+    /// A sync-conflict copy of a note, opened from the tree: its sheet merges it or keeps both.
+    case conflict(URL)
     /// The Tasks screen: the open tasks of the vault, filtered by a query.
     case tasks
     case settings
     case trash
 }
 
-/// Onboarding until a folder is chosen; then Home as the stack root, with push routes.
+/// Onboarding until a folder is chosen; then the three tabs (Home, Notes, Tasks), each a stack of its own with push
+/// routes (prototype v6.2). The tab bar and the open-notes button float at the bottom of each tab's pages
+/// (`inkTabBar`); a note has its own bar (`NoteView`).
 struct RootView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(Navigator.self) private var nav
     @Environment(\.scenePhase) private var scenePhase
-    @State private var path: [Route] = []
     @State private var showPalette = false
+    /// The palette was opened by the tab bar's Search: its field takes the keyboard at once.
+    @State private var paletteFocus = false
     /// The note the palette was opened from, captured when it opens: the sheet reads this instead of
     /// the live stack, so a sheet built from a stale pass after going back cannot leak note commands.
     @State private var paletteNote: URL?
@@ -69,33 +78,40 @@ struct RootView: View {
     /// The notice over the stack (Restored, Moved to Trash with Undo, Saved). It outlives the screen that
     /// raised it, so an Undo still shows after the note that was trashed has closed.
     @State private var notice: InkNotice?
-    /// The notes renamed on save to follow their title, by the URL their route still holds. The route is kept, so the
-    /// open editor keeps its caret and undo; the palette acts on the new URL (`currentNote`).
-    @State private var renamed: [URL: URL] = [:]
 
     /// Opens the palette, remembering the note on top (if any) for its This-note commands.
     /// Read here, in the tap, not when the sheet builds: the build can lag behind the stack.
     private func openPalette() {
-        paletteNote = currentNote
+        paletteNote = nav.currentNote
+        paletteFocus = false
         showPalette = true
     }
 
-    /// The note on top of the stack, if any: the palette's This-note commands act on it.
-    private var currentNote: URL? {
-        switch path.last {
-        case .note(let url), .linked(let url, _): return renamed[url] ?? url
-        default: return nil
-        }
+    /// The tab bar's Search: the palette with its field focused and the keyboard up.
+    private func openSearch() {
+        paletteNote = nav.currentNote
+        paletteFocus = true
+        showPalette = true
+    }
+
+    /// The stack of `tab`, for its NavigationStack. The tab is captured, so a stack being replaced by another tab's
+    /// never writes into the new one.
+    private func path(for tab: AppTab) -> Binding<[Route]> {
+        Binding(get: { nav.stacks[tab] }, set: { nav.stacks[tab] = $0 })
     }
 
     var body: some View {
-        if vault.hasVault {
-            NavigationStack(path: $path) {
-                HomeView(path: $path, openPalette: openPalette)
+        if vault.hasVault, let root = vault.vaultURL {
+            let tab = nav.tab
+            NavigationStack(path: path(for: tab)) {
+                tabRoot(tab, root: root, path: path(for: tab))
                     .navigationDestination(for: Route.self) { route in
-                        destination(for: route)
+                        destination(for: route, path: path(for: tab))
                     }
             }
+            // A new stack for each tab: the stack of the tab left is kept as routes (`Navigator.stacks`), and comes
+            // back when its tab is chosen again.
+            .id(tab)
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.
@@ -119,11 +135,12 @@ struct RootView: View {
                     break
                 }
             }
+            .onChange(of: nav.searchRequest) { _, _ in openSearch() }
+            // Another vault: the stacks of the old one name files that are not there.
+            .onChange(of: vault.vaultURL) { _, _ in nav.reset() }
             .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteRenamed)) { note in
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
-                // A chain of renames keeps the route's first URL as the key.
-                let routeURL = renamed.first { $0.value == old }?.key ?? old
-                renamed[routeURL] = new
+                nav.noteRenamed(from: old, to: new)
             }
             .sheet(isPresented: $showPalette, onDismiss: sendQueued) {
                 PaletteSheet(
@@ -133,61 +150,82 @@ struct RootView: View {
                     },
                     currentNote: paletteNote,
                     onPanelTab: { tab in
-                        guard let url = currentNote else { return }
+                        guard let url = nav.currentNote else { return }
                         queuedPanel = PanelRequest(url: url, tab: tab)
                     },
                     onFormat: { format in
-                        guard let url = currentNote else { return }
+                        guard let url = nav.currentNote else { return }
                         queuedFormat = FormatRequest(url: url, format: format)
-                    }
+                    },
+                    focusSearch: paletteFocus
                 )
+            }
+            .sheet(
+                isPresented: Binding(get: { nav.showOpenNotes }, set: { nav.showOpenNotes = $0 }),
+                onDismiss: { nav.runQueuedOpen() }
+            ) {
+                OpenNotesSheet()
             }
         } else {
             OnboardingView()
         }
     }
 
+    /// The first page of a tab: Home, the top of the vault, or Tasks.
     @ViewBuilder
-    private func destination(for route: Route) -> some View {
+    private func tabRoot(_ tab: AppTab, root: URL, path: Binding<[Route]>) -> some View {
+        switch tab {
+        case .home:
+            HomeView(path: path, openPalette: openPalette)
+        case .notes:
+            TreeView(folder: root, path: path, openPalette: openPalette, notice: $notice)
+        case .tasks:
+            TasksView(path: path)
+        }
+    }
+
+    @ViewBuilder
+    private func destination(for route: Route, path: Binding<[Route]>) -> some View {
         switch route {
         case .tree(let folder):
-            TreeView(folder: folder, path: $path, openPalette: openPalette, notice: $notice)
+            TreeView(folder: folder, path: path, openPalette: openPalette, notice: $notice)
         case .note(let url):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
         case .image(let url):
-            ImageFileView(url: url, path: $path, notice: $notice)
+            ImageFileView(url: url, path: path, notice: $notice)
         case .linked(let url, let line):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
         case .page(let url):
-            HTMLPageView(url: url, path: $path, notice: $notice)
+            HTMLPageView(url: url, path: path, notice: $notice)
+        case .conflict(let url):
+            ConflictSheet(conflictURL: url, path: path, notice: $notice)
         case .tasks:
-            TasksView(path: $path)
+            TasksView(path: path)
         case .settings:
             SettingsView()
         case .trash:
             TrashView(notice: $notice) { note in
                 showPalette = false
-                path.append(.note(note))
+                nav.push(.note(note))
             }
         }
     }
 
     /// A link in a note opened another note: it is pushed, so Back returns to the note the link was tapped in.
     private func openLinkedNote(_ url: URL, _ line: Int?) {
-        path.append(.linked(url, line: line))
+        nav.push(.linked(url, line: line))
     }
 
     /// A link in a note opened an HTML page: it is pushed in the app's page view, so Back returns to the note.
     private func openLinkedPage(_ url: URL) {
-        path.append(.page(url))
+        nav.push(.page(url))
     }
 
-    /// Runs when the palette has closed: a panel command opens its segment on the note.
     /// What the palette asked for, once it has gone: a screen to push, or a panel tab to show.
     private func sendQueued() {
         if let route = queuedRoute {
             queuedRoute = nil
-            path.append(route)
+            nav.push(route)
         }
         if let request = queuedPanel {
             queuedPanel = nil

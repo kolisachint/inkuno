@@ -31,11 +31,15 @@ extension Notification.Name {
 
 /// The note editor: the live Markdown text view, loaded and saved through VaultStore.
 /// Autosave waits one second after the last change, and saves again when the view goes away.
-/// The nav bar holds the panel (Outline, Comments, Versions, Backlinks) and the more menu. The pending
-/// pill shows at the bottom while the note has pending changes. Reviewing them reloads the text.
+/// No top bar (prototype v6.2): the note bar at the bottom holds Back, the folder (its path menu), the note options
+/// (the panel, Focus, versions, Markdown, file actions) and the open notes. The bar hides while the note scrolls down
+/// and while the keyboard is up. The pending pill shows above it while the note has pending changes. Reviewing them
+/// reloads the text.
 struct NoteView: View {
     @Environment(VaultStore.self) private var vault
+    @Environment(Navigator.self) private var nav
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(AppearanceKey.noteTextSize) private var textSize: NoteTextSize = NoteTextSize.defaultValue
     @AppStorage(AppearanceKey.pageWidth) private var pageWidth: PageWidth = .normal
     @AppStorage(AppearanceKey.showMarkdownOnLiveLine) private var showMarkdownOnLiveLine = true
@@ -94,7 +98,7 @@ struct NoteView: View {
     @State private var pendingLine: Int?
     /// The comment whose passage was tapped; its popover shows while it is set.
     @State private var openedComment: NoteComment?
-    /// The caret is in a figure's lines: the nav bar shows Done instead of the panel buttons.
+    /// The caret is in a figure's lines: a Done button shows at the top right.
     @State private var figureEditing = false
     /// The figure the magnifier opened: its fullscreen viewer shows while it is set.
     @State private var viewerItem: ViewerItem?
@@ -105,8 +109,22 @@ struct NoteView: View {
     @State private var unreachableLink: URL?
     /// The folder picker for `unreachableLink` is up.
     @State private var showLinkedFolderImporter = false
-    /// The name sheet or move sheet the more menu opened on this note (`fileActions`).
+    /// The name sheet or move sheet the options menu opened on this note (`fileActions`).
     @State private var fileAction: FileAction?
+    /// The editor has the keyboard: the note bar and the pending pill step aside.
+    @State private var editing = false
+    /// The note scrolled down: the note bar is away until it scrolls up (`barScroll`).
+    @State private var barHidden = false
+    /// Follows the scroll for `barHidden`; a class, so a scroll step that changes nothing redraws nothing.
+    @State private var barScroll = NoteBarScroll()
+    /// Focus: only the text. The bars hide; a tap at the top edge shows Exit focus.
+    @State private var focus = false
+    /// Exit focus shows at the top, for a few seconds after a tap at the top edge.
+    @State private var showExitFocus = false
+    /// Bumped by each tap at the top edge in focus, which restarts the time Exit focus stays.
+    @State private var exitFocusTap = 0
+    /// Up to six other notes where this note is (its folder, Daily or Scratch), for the folder button's menu.
+    @State private var siblings: [Sibling] = []
 
     init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }, openPage: @escaping (URL) -> Void = { _ in }) {
         self.url = url
@@ -123,6 +141,22 @@ struct NoteView: View {
     /// A scratch note lives outside the vault (`ScratchStore`): no versions, pending list or vault trash.
     private var isScratch: Bool {
         ScratchStore.holds(file, in: ScratchStore.folder(forVault: vault.vaultURL))
+    }
+
+    /// Where the note sits, for the note bar: Daily, Scratch, or its folder.
+    private var location: NoteLocation {
+        NoteLocation.of(file, root: vault.vaultURL, scratchFolder: ScratchStore.folder(forVault: vault.vaultURL))
+    }
+
+    /// The note bar shows: not while typing, in focus, or after a scroll down.
+    private var showsBar: Bool {
+        !editing && !focus && !barHidden
+    }
+
+    /// Another note where this note is, for the folder button's menu.
+    private struct Sibling: Hashable {
+        let url: URL
+        let title: String
     }
 
     var body: some View {
@@ -159,71 +193,54 @@ struct NoteView: View {
         .background(InkColor.sheet)
         .navigationTitle(file.deletingPathExtension().lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                // A tap on a figure shows its source with the keyboard; Done leaves, as the prototype.
-                if figureEditing {
-                    Button("Done") {
-                        editor.endFigureEditing()
-                    }
-                } else {
-                    Button {
-                        flush()
-                        panelTab = .outline
-                    } label: {
-                        Image(systemName: "sidebar.trailing")
-                    }
-                    .accessibilityLabel("Panel")
-                    .disabled(!loaded)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if !isScratch {
-                        Button(action: saveVersion) {
-                            Label("Save version", systemImage: "clock.arrow.circlepath")
-                        }
-                    }
-                    Toggle(isOn: $showMarkdownOnLiveLine) {
-                        Label("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right")
-                    }
-                    Button(action: copyMarkdown) {
-                        Label("Copy Markdown", systemImage: "doc.on.doc")
-                    }
-                    if !isScratch {
-                        Button {
-                            startFileAction { .rename($0) }
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        Button {
-                            startFileAction { .move($0) }
-                        } label: {
-                            Label("Move…", systemImage: "folder")
-                        }
-                    }
-                    Divider()
-                    Button(role: .destructive, action: moveToTrash) {
-                        Label("Move to Trash", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("More")
-                .disabled(!loaded)
-            }
-        }
+        // No top bar (prototype v6.2 row 7): the note bar at the bottom holds Back. The edge swipe still goes back
+        // (`InteractivePop.swift`).
+        .toolbar(.hidden, for: .navigationBar)
+        .statusBarHidden(focus)
         .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
-                if !isScratch {
+            VStack(spacing: 10) {
+                if !isScratch, !editing, !focus {
                     PendingPill(noteURL: file) {
                         flush()
                         showPending = true
                     }
                 }
+                if showsBar {
+                    noteBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 4)
+            .animation(InkMotion.resolved(.easeOut(duration: 0.25), reduceMotion: reduceMotion), value: showsBar)
         }
+        .overlay(alignment: .top) {
+            if focus {
+                focusEdge
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            // A tap on a figure shows its source with the keyboard; Done leaves, as the prototype.
+            if figureEditing {
+                Button("Done") {
+                    editor.endFigureEditing()
+                }
+                .font(InkType.scaled(15, weight: .semibold))
+                .foregroundStyle(InkColor.accent)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(FloatingBarBackground(shape: Capsule()))
+                .padding(.trailing, 12)
+                .padding(.top, 4)
+                .accessibilityIdentifier("figure.done")
+            }
+        }
+        .task(id: exitFocusTap) {
+            guard exitFocusTap > 0 else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            showExitFocus = false
+        }
+        .task(id: file) { loadSiblings() }
         .onChange(of: text) { _, _ in scheduleSave() }
         .onChange(of: panelRequest) { _, request in openRequested(request) }
         .onChange(of: formatRequest) { _, request in applyRequested(request) }
@@ -231,6 +248,7 @@ struct NoteView: View {
             openRequested(panelRequest)
             applyRequested(formatRequest)
             wireEditor()
+            nav.noteOpened(file)
             if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
             presenter?.watch(file)
         }
@@ -341,6 +359,178 @@ struct NoteView: View {
                 onDone: { viewerItem = nil },
                 onFlash: { flash($0) }
             )
+        }
+    }
+
+    /// The bar at the bottom (prototype v6.2 row 8): Back, the folder and its path menu, the options, the open notes.
+    private var noteBar: some View {
+        NoteBar(
+            location: location.label,
+            loaded: loaded,
+            onBack: goBack,
+            onSwipe: swipe(older:),
+            places: { placesMenu },
+            options: { optionsMenu }
+        )
+    }
+
+    /// The folder button's menu: Notes and each folder down to the note's, then up to six other notes there.
+    @ViewBuilder private var placesMenu: some View {
+        switch location {
+        case .daily, .scratch:
+            FolderPathItems(folder: nil)
+        case .folder(let folder):
+            FolderPathItems(folder: folder)
+        }
+        if !siblings.isEmpty {
+            Section(siblingsHeading) {
+                ForEach(siblings, id: \.self) { sibling in
+                    Button {
+                        flush()
+                        nav.goToNote(sibling.url)
+                    } label: {
+                        Label(sibling.title, systemImage: "doc.text")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The heading over the other notes in the folder button's menu.
+    private var siblingsHeading: String {
+        switch location {
+        case .daily: return "Daily notes"
+        case .scratch: return "Scratch notes"
+        case .folder(let folder): return "In \(folder?.lastPathComponent ?? "Notes")"
+        }
+    }
+
+    /// The note options (prototype v6.2 row 12): the panel, Focus, versions, Markdown, file actions.
+    @ViewBuilder private var optionsMenu: some View {
+        Button {
+            flush()
+            panelTab = .outline
+        } label: {
+            Label("Outline, comments, versions", systemImage: "sidebar.trailing")
+        }
+        Button(action: enterFocus) {
+            Label("Focus: hide everything", systemImage: "arrow.up.left.and.arrow.down.right")
+        }
+        Divider()
+        if !isScratch {
+            Button(action: saveVersion) {
+                Label("Save version", systemImage: "clock.arrow.circlepath")
+            }
+        }
+        Toggle(isOn: $showMarkdownOnLiveLine) {
+            Label("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right")
+        }
+        Button(action: copyMarkdown) {
+            Label("Copy Markdown", systemImage: "doc.on.doc")
+        }
+        if !isScratch {
+            Button {
+                startFileAction { .rename($0) }
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button {
+                startFileAction { .move($0) }
+            } label: {
+                Label("Move…", systemImage: "folder")
+            }
+        }
+        Divider()
+        Button(role: .destructive, action: moveToTrash) {
+            Label("Move to Trash", systemImage: "trash")
+        }
+    }
+
+    /// In focus, the top edge: a tap shows Exit focus for a few seconds. VoiceOver finds the edge as an Exit focus
+    /// button, so focus never traps it.
+    private var focusEdge: some View {
+        ZStack(alignment: .top) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    showExitFocus = true
+                    exitFocusTap += 1
+                }
+                .accessibilityElement()
+                .accessibilityLabel("Exit focus")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { leaveFocus() }
+                .accessibilityIdentifier("focus.edge")
+            if showExitFocus {
+                Button(action: leaveFocus) {
+                    Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .font(InkType.scaled(14, weight: .semibold))
+                        .foregroundStyle(InkColor.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(FloatingBarBackground(shape: Capsule()))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+                .accessibilityIdentifier("focus.exit")
+                .transition(.opacity)
+            }
+        }
+        .animation(InkMotion.resolved(.easeOut(duration: 0.2), reduceMotion: reduceMotion), value: showExitFocus)
+    }
+
+    /// Back: the note is saved, and the page under it shows.
+    private func goBack() {
+        flush()
+        dismiss()
+    }
+
+    /// A swipe along the note bar: the next older or newer open note takes this one's place.
+    private func swipe(older: Bool) {
+        flush()
+        if !nav.swipeNote(from: file, older: older) {
+            flash(older ? "No older open note." : "No newer open note.")
+        }
+    }
+
+    /// Focus: only the text shows. A tap at the top edge offers the way out.
+    private func enterFocus() {
+        focus = true
+        showExitFocus = false
+        flash("Focus. Tap the top edge to leave.")
+    }
+
+    private func leaveFocus() {
+        focus = false
+        showExitFocus = false
+    }
+
+    /// Reads the other notes where this note is, for the folder button's menu: up to six, newest first.
+    private func loadSiblings() {
+        let here = file.standardizedFileURL
+        switch location {
+        case .scratch:
+            let folder = ScratchStore.folder(forVault: vault.vaultURL)
+            siblings = ScratchStore.list(in: folder)
+                .filter { $0.standardizedFileURL != here }
+                .prefix(6)
+                .map { Sibling(url: $0, title: ScratchStore.title(of: $0)) }
+        case .daily, .folder:
+            let folder: URL?
+            if case .folder(let url) = location { folder = url ?? vault.vaultURL } else { folder = vault.vaultURL }
+            guard let folder, let entries = try? vault.entries(in: folder) else {
+                siblings = []
+                return
+            }
+            let daily = location == .daily
+            siblings = entries
+                .filter { $0.kind == .note && $0.url.standardizedFileURL != here }
+                .filter { !daily || NoteLocation.isDailyName($0.url.deletingPathExtension().lastPathComponent) }
+                .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+                .prefix(6)
+                .map { Sibling(url: $0.url, title: $0.title) }
         }
     }
 
@@ -587,6 +777,18 @@ struct NoteView: View {
         editor.onOpenComment = { openedComment = $0 }
         editor.onFigureEditing = { figureEditing = $0 }
         editor.onFlash = { flash($0) }
+        editor.onEditingChanged = { typing in
+            editing = typing
+            if !typing {
+                // The keyboard went down: the bar comes back, measured from where the note is now.
+                barScroll.reset()
+                barHidden = false
+            }
+        }
+        editor.onScroll = { y in
+            guard !editing, let hidden = barScroll.update(y: y) else { return }
+            barHidden = hidden
+        }
         editor.onAttach = { picture, named in
             try vault.saveAttachment(picture.data, name: picture.name, ext: picture.ext, forNote: file, rename: named)
         }
@@ -780,6 +982,7 @@ struct NoteView: View {
                 }
             }
             trashed = true
+            nav.closeOpenNote(file)
             dismiss()
         } catch {
             self.error = error.localizedDescription
