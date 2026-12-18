@@ -196,6 +196,52 @@ fn the_address_names_the_folder_and_its_menu_goes_up_the_path(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn back_stays_in_its_pane_and_the_path_menu_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    use crate::shell::history::Spot;
+    let (root, shell, cx, _config) = start(cx, "nav-panes");
+    make_vault(&root);
+    shell.update(cx, |s, cx| s.rescan(&root, cx));
+    let (plan, ideas) = (
+        root.join("Projects/Inkuno/Plan.md"),
+        root.join("Projects/Inkuno/Ideas.md"),
+    );
+    shell.update_in(cx, |s, window, cx| s.open_from_nav(&plan, window, cx));
+    frames(cx);
+    // Ideas opens in a second pane: its tab is that pane's, so the first pane cannot go to it.
+    shell.update_in(cx, |s, window, cx| s.open_aside(&ideas, window, cx));
+    frames(cx);
+    let (one, two) = shell.read_with(cx, |s, _| {
+        let id = s.pane().editor.entity_id();
+        (s.spot_ok(0, &Spot::Tab(id)), s.spot_ok(1, &Spot::Tab(id)))
+    });
+    assert!(!one, "a tab of the other pane is not a place to go back to");
+    assert!(two, "the pane that has the tab can go to it");
+
+    // Esc on the path menu gives the keyboard back to the note.
+    shell.update_in(cx, |s, window, cx| {
+        let tab = s.groups[s.group()].shown;
+        s.open_addr_menu(tab, gpui::point(px(100.), px(40.)), window, cx)
+    });
+    frames(cx);
+    assert!(shell.read_with(cx, |s, _| s.addr_menu.is_some()));
+    cx.simulate_keystrokes("escape");
+    frames(cx);
+    assert!(
+        shell.read_with(cx, |s, _| s.addr_menu.is_none()),
+        "the menu closes"
+    );
+    assert!(
+        shell.update_in(cx, |s, window, cx| s
+            .pane()
+            .editor
+            .focus_handle(cx)
+            .is_focused(window)),
+        "the note has the keyboard again"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[gpui::test]
 fn the_notes_page_lists_folders_notes_and_scratch_and_makes_a_note_there(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "nav-notes-page");
     make_vault(&root);

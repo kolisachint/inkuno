@@ -667,7 +667,9 @@ impl Shell {
         self.dismiss_failures();
         self.close_icons(window, cx);
         self.close_menu(window, cx);
-        self.addr_menu = None;
+        if self.addr_menu.is_some() {
+            self.close_addr_menu(window, cx);
+        }
         if !open && self.focus_mode {
             self.toggle_focus_mode(window, cx);
         }

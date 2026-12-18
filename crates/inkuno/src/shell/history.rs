@@ -111,6 +111,8 @@ pub(super) enum AddrItem {
 pub(super) struct AddrMenu {
     pub(super) at: Point<Pixels>,
     pub(super) items: Vec<AddrItem>,
+    /// What had the keyboard before the menu took it: it gets it back when the menu closes.
+    pub(super) back: Option<FocusHandle>,
 }
 
 impl Shell {
@@ -123,13 +125,20 @@ impl Shell {
         }
     }
 
-    /// Whether the history can still go to `spot`: its tab is open, or its folder is in the vault.
-    pub(super) fn spot_ok(&self, spot: &Spot) -> bool {
+    /// The tab of pane `group` that shows `id`'s editor (not a folder page), if it is still there.
+    fn tab_in_group(&self, group: usize, id: gpui::EntityId) -> Option<usize> {
+        self.groups[group].tabs.iter().copied().find(|&tab| {
+            self.panes
+                .get(tab)
+                .is_some_and(|pane| pane.folder.is_none() && pane.editor.entity_id() == id)
+        })
+    }
+
+    /// Whether pane `group`'s history can still go to `spot`: its tab is open in that pane (a tab moved
+    /// to another pane is that pane's now), or its folder is in the vault.
+    pub(super) fn spot_ok(&self, group: usize, spot: &Spot) -> bool {
         match spot {
-            Spot::Tab(id) => self
-                .panes
-                .iter()
-                .any(|pane| pane.folder.is_none() && pane.editor.entity_id() == *id),
+            Spot::Tab(id) => self.tab_in_group(group, *id).is_some(),
             Spot::Folder(dir) => {
                 self.vault.as_deref() == Some(dir.as_path()) || self.dirs.contains(dir)
             }
@@ -157,7 +166,7 @@ impl Shell {
         let group = self.group();
         self.record_spot(group);
         let mut hist = std::mem::take(&mut self.groups[group].hist);
-        let spot = hist.step(forward, |spot| self.spot_ok(spot));
+        let spot = hist.step(forward, |spot| self.spot_ok(group, spot));
         self.groups[group].hist = hist;
         let Some(spot) = spot else {
             let text = match forward {
@@ -168,11 +177,7 @@ impl Shell {
         };
         match spot {
             Spot::Tab(id) => {
-                if let Some(tab) = self
-                    .panes
-                    .iter()
-                    .position(|pane| pane.folder.is_none() && pane.editor.entity_id() == id)
-                {
+                if let Some(tab) = self.tab_in_group(group, id) {
                     self.focus_pane(tab, window, cx);
                 }
             }
@@ -361,8 +366,17 @@ impl Shell {
         if items.is_empty() {
             return;
         }
-        self.addr_menu = Some(AddrMenu { at, items });
+        let back = window.focused(cx);
+        self.addr_menu = Some(AddrMenu { at, items, back });
         window.focus(&self.menu_focus, cx);
+        cx.notify();
+    }
+
+    /// Closes the address menu without running an entry: the keyboard goes back where it was.
+    pub(super) fn close_addr_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(back) = self.addr_menu.take().and_then(|menu| menu.back) {
+            window.focus(&back, cx);
+        }
         cx.notify();
     }
 
@@ -452,9 +466,8 @@ impl Shell {
             })
             .collect();
         let close = || {
-            cx.listener(|this: &mut Self, _: &MouseDownEvent, _, cx| {
-                this.addr_menu = None;
-                cx.notify();
+            cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
+                this.close_addr_menu(window, cx)
             })
         };
         Some(
@@ -473,9 +486,8 @@ impl Shell {
                                 .id("addr-menu")
                                 .debug_selector(|| "addr-menu".into())
                                 .track_focus(&self.menu_focus)
-                                .on_action(cx.listener(|this, _: &CloseHelp, _, cx| {
-                                    this.addr_menu = None;
-                                    cx.notify();
+                                .on_action(cx.listener(|this, _: &CloseHelp, window, cx| {
+                                    this.close_addr_menu(window, cx)
                                 }))
                                 .min_w(t.px(240.))
                                 .max_w(t.px(360.))
@@ -681,7 +693,7 @@ impl Shell {
         let t = self.theme;
         let hist = &self.groups[group].hist;
         let arrow = |forward: bool| {
-            let can = hist.can(forward, |spot| self.spot_ok(spot));
+            let can = hist.can(forward, |spot| self.spot_ok(group, spot));
             let (id, icon, label, action): (_, _, _, &dyn Action) = match forward {
                 false => (
                     "hist-back",
