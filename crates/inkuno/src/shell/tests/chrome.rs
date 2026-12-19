@@ -62,9 +62,10 @@ fn the_top_band_has_one_height_and_one_top_edge(cx: &mut TestAppContext) {
             "{state}: the right header's height"
         );
         let note = cx.debug_bounds("pane-0").expect("the note is drawn");
-        // With the title bar shown, the pane sits 6 px under its tab bar, which is the band's own row (one tab
+        // With the title bar shown, the pane sits right under its tab bar, which is the band's own row (one tab
         // or many); hidden, the note starts on the top edge the band shares.
-        let under = if title_bar { band + px(6.) } else { px(0.) };
+        // v6.1: the note starts right under the band, with no ground between.
+        let under = if title_bar { band } else { px(0.) };
         if title_bar {
             let bar = cx.debug_bounds("tabs-0").expect("the tab bar is drawn");
             assert_eq!(bar.size.height, band, "{state}: the tab bar's height");

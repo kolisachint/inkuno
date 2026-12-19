@@ -20,7 +20,13 @@ pub(super) struct TaskIndex {
     /// The fingerprint (paths and dates) of the notes the index was asked for.
     key: u64,
     pub(super) notes: Arc<Vec<NoteTasks>>,
+    /// The sidebar's counts (open, due), worked out once per index and day: the index (its address),
+    /// the day, and the two numbers. The sidebar is drawn often, the index changes seldom.
+    counts: std::cell::Cell<Option<Counts>>,
 }
+
+/// The sidebar's counts as kept: the index's address, the day, the open tasks and those due.
+type Counts = (usize, (i32, u32, u32), usize, usize);
 
 /// The line of the task titled `title` in `text`, the live text of a note, nearest to `line`: where the
 /// index saw it, which an unsaved edit above it may have moved. `None` when the text no longer has it.
@@ -79,6 +85,7 @@ impl Shell {
         self.tasks.key = key;
         let Some(root) = self.vault.clone() else {
             self.tasks.notes = Arc::default();
+            self.tasks.counts.set(None);
             return;
         };
         let notes: Vec<(PathBuf, Arc<str>)> = self
@@ -94,6 +101,7 @@ impl Shell {
             this.update(cx, |this, cx| {
                 if this.tasks.key == key {
                     this.tasks.notes = Arc::new(scanned);
+                    this.tasks.counts.set(None);
                     cx.notify();
                 }
             })
@@ -102,9 +110,38 @@ impl Shell {
         .detach();
     }
 
+    /// The open tasks of the vault (each one once), and those due today or overdue (the default
+    /// filter's first list, as Home's card shows): the sidebar's counts, kept until the index or the
+    /// day changes.
+    fn task_counts(&self) -> (usize, usize) {
+        let (at, day) = (Arc::as_ptr(&self.tasks.notes) as usize, today());
+        if let Some((was, on, open, due)) = self.tasks.counts.get()
+            && was == at
+            && on == day
+        {
+            return (open, due);
+        }
+        let open = task_view::open_count(&self.tasks.notes);
+        let due = crate::logic::tasks::parse_filter(crate::logic::tasks::DEFAULT_FILTER)
+            .ok()
+            .and_then(|filter| {
+                task_view::run(&filter, self.tasks.notes.as_slice(), day)
+                    .into_iter()
+                    .next()
+            })
+            .map_or(0, |group| group.rows.len());
+        self.tasks.counts.set(Some((at, day, open, due)));
+        (open, due)
+    }
+
     /// The open tasks of the vault, for the sidebar's count.
     pub(super) fn open_task_count(&self) -> usize {
-        task_view::open_count(&self.tasks.notes)
+        self.task_counts().0
+    }
+
+    /// The open tasks due today or overdue: the badge of the sidebar's Tasks row.
+    pub(super) fn due_task_count(&self) -> usize {
+        self.task_counts().1
     }
 
     /// Ticks (or unticks) the box of the task `title`, indexed at `line`, of the note at `path`. A note

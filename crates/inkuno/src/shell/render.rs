@@ -84,6 +84,7 @@ impl Render for Shell {
                     match pane.home.is_some()
                         || pane.settings.is_some()
                         || pane.tasks.is_some()
+                        || pane.folder.is_some()
                         || pane.listing.is_some()
                     {
                         true => self.tab_name(self.active, cx),
@@ -151,10 +152,11 @@ impl Render for Shell {
                     this.render_pane(pane, group, pane == active, title_bar, window, cx)
                 });
                 let bar = self.render_tabs(group, client, false, cx);
-                // Its tab bar sits on the ground, above the sheet of the note.
-                let gap = bar.is_some();
+                // v6.1: one line on the sheet. The band and the note share the sheet, with no strip of
+                // ground between them (the prototype's `.band` on `.main`).
                 // Title bar hidden: its 12 px strip at the top of the pane peeks the band over the note.
-                let hidden = !self.focus_mode && !self.nav.title_bar;
+                // In focus mode the strip is there too (v6.2): pointing at the top slides the band in.
+                let hidden = self.focus_mode || !self.nav.title_bar;
                 let strip = hidden.then(|| self.render_peek_strip(group, client, cx));
                 let peek = (hidden && self.band_peek).then(|| self.render_peek(group, client, cx));
                 areas.push(Some(
@@ -165,7 +167,6 @@ impl Render for Shell {
                         .flex()
                         .flex_col()
                         .relative()
-                        .when(gap, |d| d.gap(t.px(6.)))
                         .children(bar)
                         .child(area)
                         .children(strip)
@@ -503,6 +504,16 @@ impl Render for Shell {
                 cx.listener(|this, _: &ToggleFocus, window, cx| this.toggle_focus_mode(window, cx)),
             )
             .on_action(
+                cx.listener(|this, _: &GoBack, window, cx| this.go_history(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &GoForward, window, cx| this.go_history(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &GoTo, window, cx| this.open_palette("", window, cx)))
+            .on_action(cx.listener(|this, _: &ShowNotes, window, cx| {
+                this.open_folder_page(None, window, cx)
+            }))
+            .on_action(
                 cx.listener(|this, _: &ContextMenu, window, cx| this.menu_from_keys(window, cx)),
             )
             .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
@@ -553,6 +564,7 @@ impl Render for Shell {
                 d.child(self.render_right_toggle(cx))
             })
             .children(self.render_menu(window, cx))
+            .children(self.render_addr_menu(cx))
             .children(self.render_icons(window, cx));
 
         // The transparent margin carries the shadow and serves as resize handle.
@@ -632,6 +644,16 @@ impl Shell {
         if self.focus_mode && self.nav.focus.contains_focused(window, cx) {
             window.focus(&self.pane().editor.focus_handle(cx), cx);
         }
+        if self.focus_mode {
+            self.say(
+                Tone::Info,
+                tr(
+                    "Focus mode. Point at the top for the tabs. Esc leaves.",
+                    "Mode focus. Pointez en haut pour les onglets. Échap en sort.",
+                ),
+                cx,
+            );
+        }
         cx.notify();
     }
 
@@ -639,11 +661,15 @@ impl Shell {
     /// then. Only with nothing open does it leave focus mode: one press, one thing.
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.menu.is_some()
+            || self.addr_menu.is_some()
             || self.icon_pick.is_some()
             || self.toasts.iter().any(|t| t.tone == Tone::Failed);
         self.dismiss_failures();
         self.close_icons(window, cx);
         self.close_menu(window, cx);
+        if self.addr_menu.is_some() {
+            self.close_addr_menu(window, cx);
+        }
         if !open && self.focus_mode {
             self.toggle_focus_mode(window, cx);
         }
@@ -873,6 +899,7 @@ impl Shell {
             _ if self.pane().settings.is_some() => note.child(self.render_settings(cx)),
             _ if self.pane().home.is_some() => note.child(self.render_home_tab(group, cx)),
             _ if self.pane().tasks.is_some() => note.child(self.render_tasks_tab(cx)),
+            _ if self.pane().folder.is_some() => note.child(self.render_folder_tab(cx)),
             _ if listing.is_some() => note.children(listing),
             _ if let Some(figure) = self.pane().figure.clone() => {
                 figure.update(cx, |figure, _| figure.sync(t));

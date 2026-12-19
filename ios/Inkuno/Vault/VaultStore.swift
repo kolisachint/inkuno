@@ -53,6 +53,29 @@ private func coordinatedNoteText(at url: URL) throws -> String {
     return try output.get()
 }
 
+/// The first `limit` bytes of a note's text, coordinated like `coordinatedNoteText`. A multi-byte character cut by the
+/// limit is left out. `complete` is false when the note is longer than the bytes read.
+private func coordinatedNotePrefix(at url: URL, limit: Int) throws -> (text: String, complete: Bool) {
+    var coordinationError: NSError?
+    var output: Result<(text: String, complete: Bool), Error>?
+    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+        output = Result {
+            let handle = try FileHandle(forReadingFrom: coordinated)
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: limit) ?? Data()
+            var text = String(decoding: data, as: UTF8.self)
+            let complete = data.count < limit
+            if !complete, text.last == "\u{FFFD}" {
+                text.removeLast()
+            }
+            return (text, complete)
+        }
+    }
+    if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+    guard let output else { throw VaultError.coordination("no result") }
+    return try output.get()
+}
+
 /// Values filled from several threads at once, one slot each, behind a lock.
 final class Slots<Value>: @unchecked Sendable {
     private var stored: [Value]
@@ -516,6 +539,19 @@ final class VaultStore {
         }
         return try await Task.detached(priority: .userInitiated) {
             try coordinatedNoteText(at: url)
+        }.value
+    }
+
+    /// The first `limit` bytes of a note's text, off the main thread (`coordinatedNotePrefix`). The same placeholder rule
+    /// as `readNoteInBackground`.
+    func readNotePrefixInBackground(at url: URL, limit: Int) async throws -> (text: String, complete: Bool) {
+        if !FileManager.default.fileExists(atPath: url.path),
+           FileManager.default.fileExists(atPath: Self.placeholderURL(for: url).path) {
+            startDownload(of: url)
+            throw VaultError.notDownloaded(url)
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try coordinatedNotePrefix(at: url, limit: limit)
         }.value
     }
 

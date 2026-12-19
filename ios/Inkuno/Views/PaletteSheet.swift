@@ -5,7 +5,8 @@ import InkunoMarkdown
 /// Note search and `>` commands, as a full sheet. An empty query shows the six most recent notes
 /// (by mtime). A query is searched in the vault index (core `search`: names, then text, then `#tags`);
 /// ">" switches to commands. `currentNote` (with `onPanelTab`) enables the This-note commands when a
-/// note is open; without it those commands are hidden.
+/// note is open; without it those commands are hidden. Opened from the tab bar's Search, the field starts focused
+/// (`focusSearch`), and Return opens the first result (prototype v6.2 row 5).
 struct PaletteSheet: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.dismiss) private var dismiss
@@ -18,8 +19,12 @@ struct PaletteSheet: View {
     var onFormat: ((EditorFormat) -> Void)? = nil
     /// The query the search field starts with, such as `#tag` from a tapped tag.
     var initialQuery = ""
+    /// The search field takes the keyboard as the sheet opens (the tab bar's Search).
+    var focusSearch = false
 
     @State private var query = ""
+    /// The search field is active: set as the sheet opens when `focusSearch` asks for it.
+    @State private var searchPresented = false
     @State private var notes: [VaultEntry] = []
     /// The vault's images, for quick-open by name (never indexed, so never in text matches).
     @State private var media: [VaultEntry] = []
@@ -181,13 +186,24 @@ struct PaletteSheet: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(InkColor.ground)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search notes, or type > for commands")
+            .searchable(
+                text: $query,
+                isPresented: $searchPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search notes, or type > for commands"
+            )
+            .onSubmit(of: .search) { openFirst() }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .onAppear {
+                guard focusSearch else { return }
+                // The field can take the keyboard only once the sheet is on screen.
+                DispatchQueue.main.async { searchPresented = true }
             }
             .task {
                 query = initialQuery
@@ -324,6 +340,25 @@ struct PaletteSheet: View {
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Return in the search field: the first row of the list opens (or runs, for a command).
+    private func openFirst() {
+        if isCommandMode {
+            if let first = commands.first { run(first) }
+        } else if needle.isEmpty {
+            if let first = recent.first { onOpen(.note(first.url)) }
+        } else if parsed.mode == "date" {
+            openToday()
+        } else if let first = nameHits.first {
+            onOpen(.note(first.url))
+        } else if let first = mediaHits.first {
+            onOpen(.image(first.url))
+        } else if showCreateRow {
+            create()
+        } else if let first = contentHits.first {
+            onOpen(.note(first.entry.url))
         }
     }
 

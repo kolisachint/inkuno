@@ -17,18 +17,21 @@ struct InkMark: View {
     }
 }
 
-/// Section header in the prototype's style: 13pt, uppercase, tracked.
+/// Section header in the prototype's style: 13pt, uppercase, tracked. `uppercase: false` keeps the text as written, in
+/// sentence case and untracked (the Notes screens, prototype v6.3).
 struct InkSectionTitle: View {
     let text: String
+    let uppercase: Bool
 
-    init(_ text: String) {
+    init(_ text: String, uppercase: Bool = true) {
         self.text = text
+        self.uppercase = uppercase
     }
 
     var body: some View {
-        Text(text.uppercased())
+        Text(uppercase ? text.uppercased() : text)
             .font(InkType.sectionHeader)
-            .tracking(InkType.sectionTracking)
+            .tracking(uppercase ? InkType.sectionTracking : 0)
             .foregroundStyle(InkColor.soft)
     }
 }

@@ -145,14 +145,24 @@ struct ConflictSheet: View {
         return try vault.readRevisionText(number: latest, for: target)
     }
 
+    /// Opens the note once the choice is applied: its route takes the place of this screen's on the stack, so Back
+    /// returns to the folder. Opened some other way, the screen closes and the note is pushed.
+    private func openNote(_ target: URL) {
+        if path.last == .conflict(conflictURL) {
+            path[path.count - 1] = .note(target)
+        } else {
+            dismiss()
+            path.append(.note(target))
+        }
+    }
+
     private func applyCleanMerge(_ merged: String, target: URL, priorText: String) {
         do {
             try vault.saveVersion(of: target)
             try vault.writeNote(merged, to: target)
             let trashed = try vault.trashItem(at: conflictURL)
             mergedCleanly = true
-            dismiss()
-            path.append(.note(target))
+            openNote(target)
             notice = InkNotice("Merged both versions", duration: 4, actionTitle: "Undo") {
                 try? vault.writeNote(priorText, to: target)
                 try? vault.restoreFromTrash(at: trashed)
@@ -179,8 +189,7 @@ struct ConflictSheet: View {
                 _ = try vault.createNote(at: target, text: result)
             }
             let trashed = try vault.trashItem(at: conflictURL)
-            dismiss()
-            path.append(.note(target))
+            openNote(target)
             notice = InkNotice(choice.appliedMessage, duration: 4, actionTitle: "Undo") {
                 do {
                     try vault.writeNote(priorText, to: target)

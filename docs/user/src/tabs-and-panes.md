@@ -8,6 +8,11 @@ A pane holds as many files as you like, as in a code editor.
 - **Previewing**: a single click in the tree, or the arrows, previews a note in a single tab, in italics. The next single click or arrow replaces it. A double click, or Enter on the row, opens the note for good and keeps its tab. An HTML page has no preview: a single click opens it.
 - **The tab strip** is in the title band, above each pane (see [Navigation](navigation.md)), even when it holds one tab. Each tab is a pill; a preview tab is in *italics*. A click shows a tab. Its cross, or the middle button, closes it.
 
+- **The address**: the tab in front of each pane is drawn wider, as an address: the folder of the note, then its name. A click on the folder opens a list of the folder, its parents, its notes and **Show in the sidebar**. A daily note lists the other daily notes; a scratch note, the other scratch notes; Tasks shows its filter, Settings its page. A click on the rest of the address opens the palette (`Ctrl + L`). On Home it reads *Search or go to…*.
+- **Home** is the first tab of the first pane. When it is not in front it is a small house with no cross.
+- **Back and forward**: the arrows left of the band, `Ctrl + [` and `Ctrl + ]`, go to the pages each pane showed before, up to 60, as do `back` and `forward` in the palette. A page closed since, or moved to another pane, is skipped.
+- **New scratch note**: the **+** at the right of each band (`Ctrl + N`).
+
 | Key | Action |
 |---|---|
 | `Ctrl + Tab`, `Ctrl + Shift + Tab` | next, previous tab |

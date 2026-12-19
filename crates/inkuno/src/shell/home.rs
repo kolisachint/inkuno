@@ -1,5 +1,5 @@
 //! The Home view: the day at a glance, drawn in a tab of its own (the sidebar's Home row, the palette)
-//! and on an empty pane. It has the date, the three actions (New note, Scratch, Search), today's daily
+//! and on an empty pane. It has the date, the two actions (New note, Scratch note), today's daily
 //! note with its progress, the tasks due today or overdue (ticked and opened from here, `tasks.rs`),
 //! and the five notes opened last. Nothing typed here reaches a note: the tab's own editor is never
 //! shown, as on the Settings tab.
@@ -46,7 +46,7 @@ pub(super) fn card(t: Theme) -> Div {
 
 /// A line of a card under its heading or its previous row, with a hairline above it: an empty note
 /// ("Nothing due today."), or a count of more rows. v4.2's `.empty-t`: 12 px above, 14 px under, 13 px soft.
-fn card_note(t: Theme, text: String) -> Div {
+pub(super) fn card_note(t: Theme, text: String) -> Div {
     div()
         .px(t.px(14.))
         .pt(t.px(12.))
@@ -60,7 +60,12 @@ fn card_note(t: Theme, text: String) -> Div {
 
 /// A card's heading: its title, its count (when it has one), and what sits at its right. The title
 /// gives way first: it truncates, and the count and the right side keep their room.
-fn card_head(t: Theme, title: &str, count: Option<usize>, right: Option<gpui::AnyElement>) -> Div {
+pub(super) fn card_head(
+    t: Theme,
+    title: &str,
+    count: Option<usize>,
+    right: Option<gpui::AnyElement>,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -307,7 +312,7 @@ impl Shell {
 
     /// The width of pane `group` on screen: its share of the panes' area (the whole area when it is
     /// shown alone). Measured while drawing, so it is one frame behind; 0 until it is measured.
-    fn group_width(&self, group: usize) -> Pixels {
+    pub(super) fn group_width(&self, group: usize) -> Pixels {
         let area = self.pane_box.get().size.width;
         if self.alone() == Some(group) {
             return area;
@@ -342,7 +347,7 @@ impl Shell {
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(t.px(44.))
             .text_color(t.text)
-            .child(tr("Today", "Aujourd'hui"));
+            .child(tr("Home", "Accueil"));
         let actions = div()
             .mb(t.px(24.))
             .flex()
@@ -360,18 +365,9 @@ impl Shell {
             .child(action_button(
                 "home-scratch",
                 "pencil.svg",
-                tr("Scratch", "Brouillon"),
+                tr("Scratch note", "Brouillon"),
                 shortcut(hints, cx, &NewScratch),
                 || Box::new(NewScratch),
-                t,
-                cx,
-            ))
-            .child(action_button(
-                "home-search",
-                "search.svg",
-                tr("Search", "Rechercher"),
-                shortcut(hints, cx, &OpenPalette),
-                || Box::new(OpenPalette),
                 t,
                 cx,
             ));
@@ -525,7 +521,7 @@ impl Shell {
             .font_weight(FontWeight::MEDIUM)
             .text_color(t.accent)
             .cursor_pointer()
-            .child(tr("All tasks and filters", "Toutes les tâches et filtres"))
+            .child(tr("Open Tasks", "Ouvrir les tâches"))
             .on_click(cx.listener(|this, _, window, cx| this.open_tasks(None, window, cx)));
         let mut body = card(t).child(card_head(
             t,

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Usage: ui-check.sh [--theme light|dark|both] [--only NAME ...] [--list]
+# Usage: ui-check.sh [--set v2|v6] [--theme light|dark|both] [--only NAME ...] [--list]
+#
+# --set v6: the v6 screens (home, notes, folder, address menu, focus, settings...), on the
+# v6-vault fixture, in a 1280x800 window: the size of the v6 prototype's desktop window, so
+# its PNGs pair with proto-v6-shots.py's by name. The default set is the v2 one below.
 #
 # Drives the real Inkuno desktop app on a virtual X screen (Xvfb) into many UI states, in the
 # light theme (Light) and the dark theme (Dark), and screenshots each state.
@@ -18,22 +22,32 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 BIN=${BIN:-$root/target/debug/inkuno}
 OUT=${OUT:-$root/target/visual/app}
 FIXTURES=$root/tests/visual/fixtures
+set_name=v2
 W=1300
 H=940
 WIN_X=50
 WIN_Y=20
 
 theme_arg=both
+list_only=0
 only=()
 while [ $# -gt 0 ]; do
   case $1 in
     --theme) theme_arg=$2; shift ;;
+    --set) set_name=$2; shift ;;
+    --list) list_only=1 ;;
     --only) shift; while [ $# -gt 0 ] && [[ $1 != --* ]]; do only+=("$1"); shift; continue; done; continue ;;
     -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+if [ "$set_name" = v6 ]; then
+  W=1280
+  H=800
+  OUT=${OUT_V6:-$root/target/visual/v6/app/desktop}
+fi
 
 for tool in Xvfb xdotool import convert; do
   command -v "$tool" >/dev/null 2>&1 || { echo "missing tool: $tool" >&2; exit 1; }
@@ -148,6 +162,14 @@ fresh_home() {
   rm -rf "$tmp_root/home" "$tmp_root/config" "$tmp_root/run"
   mkdir -p "$home/Documents/Notes/Projects" "$tmp_root/config/inkuno" "$tmp_root/run"
   chmod 700 "$tmp_root/run"
+  if [ "$set_name" = v6 ]; then
+    # The v6 prototype's own notes (Projects/Week plan, Projects/Inkuno/Roadmap, Reading list...).
+    cp -r "$FIXTURES"/v6-vault/. "$home/Documents/Notes/"
+    find "$home/Documents/Notes" -name .keep -delete
+    printf 'theme=%s\n' "$(theme_value "$theme")" >"$tmp_root/config/inkuno/settings"
+    export HOME=$home XDG_CONFIG_HOME=$tmp_root/config XDG_RUNTIME_DIR=$tmp_root/run
+    return 0
+  fi
   cp "$FIXTURES"/*.md "$home/Documents/Notes/"
   printf '# Week plan\n\n- [ ] Draft the release notes\n- [ ] Review the parser tests\n- [x] Book the review room\n\nSee [[Roadmap]] and [[Projects/Alpha]].\n' >"$home/Documents/Notes/week-plan.md"
   printf '# Alpha\n\nFirst project: the editor rewrite.\n\n- Milestone one\n- Milestone two\n' >"$home/Documents/Notes/Projects/Alpha.md"
@@ -171,7 +193,7 @@ start_app() {
   xdotool windowsize "$wid" "$W" "$H" windowmove "$wid" "$WIN_X" "$WIN_Y"; sleep 1
   nudge
   # First run: the welcome screen, its "Start in ~/Documents/Notes" button.
-  click_at 731 505
+  click_at $((WIN_X + W / 2 + 31)) $((WIN_Y + H / 2 + 15))  # 731 505 in the 1300x940 window
   sleep 3
   nudge
   return 0
@@ -250,6 +272,31 @@ setup_24-tasks()         { setup_01-default; key ctrl+p; typ ">Tasks"; key Retur
 setup_25-home-split()    { setup_01-default; key ctrl+backslash; sleep 1; click_at 150 72; sleep 1; click_at 150 72; sleep 1; }  # the sidebar Home row, in the split pane (a first click focuses the pane)
 setup_23-scratch-section() { setup_01-default; key ctrl+n; sleep 1; typ "Quick idea: try the outline in focus mode"; sleep 3; }  # a scratch note with text is listed in the sidebar section
 
+# The v6 screens: the names are the prototype's (inkunoProto.shot("desktop", NAME)), see
+# docs/design/prototype/SYNC.md. The window opens on Home; Ctrl+B shows the sidebar.
+STATES_V6=(
+  home note notes folder tasks palette addrmenu focus peek
+  settings-appearance settings-editor settings-files menu-folder menu-note
+)
+v6_start()              { key ctrl+b; sleep 0.5; }
+setup_home()            { v6_start; }
+setup_note()            { v6_start; open_note Roadmap; settle_note; }
+setup_notes()           { v6_start; click_at "${NAV_NOTES_X:-110}" "${NAV_NOTES_Y:-102}"; xdotool mousemove 1200 700; sleep 1; }
+setup_folder()          { setup_notes; folder_row_click; }
+setup_tasks()           { v6_start; key ctrl+p; typ "Tasks"; key Return; sleep 1; }
+setup_palette()         { v6_start; key ctrl+l; sleep 0.6; }
+setup_addrmenu()        { setup_note; addr_click; }
+setup_focus()           { setup_note; key ctrl+period; sleep 0.6; }
+setup_peek()            { setup_focus; for dy in 60 40 24 12 6 3; do xdotool mousemove 700 $((WIN_Y + dy)); sleep 0.2; done; sleep 1; }  # up to the top edge, as a hand does
+setup_settings-appearance() { v6_start; key ctrl+comma; sleep 2; }
+setup_settings-editor() { setup_settings-appearance; click_at "${SET_EDITOR_X:-328}" "${SET_EDITOR_Y:-136}"; sleep 2; }
+setup_settings-files()  { setup_settings-appearance; click_at "${SET_FILES_X:-328}" "${SET_FILES_Y:-170}"; sleep 2; }
+setup_menu-folder()     { v6_start; right_click_at "${TREE_X:-110}" "${TREE_PROJECTS_Y:-295}"; }
+setup_menu-note()       { v6_start; right_click_at "${TREE_X:-110}" "${TREE_NOTE_Y:-324}"; }
+# Points on the screen (window at WIN_X, WIN_Y) that the v6 states click; tuned on the 1280x800 window.
+folder_row_click()      { click_at "${FOLDER_ROW_X:-510}" "${FOLDER_ROW_Y:-394}"; sleep 1; }
+addr_click()            { click_at "${ADDR_X:-420}" "${ADDR_Y:-40}"; sleep 1; }
+
 run_state() {
   local theme=$1 name=$2
   local file="$OUT/$theme/$name.png"
@@ -261,10 +308,16 @@ run_state() {
   echo "ok  $theme $name -> $file"
 }
 
+if [ "$list_only" = 1 ]; then
+  if [ "$set_name" = v6 ]; then printf '%s\n' "${STATES_V6[@]}"; else printf '%s\n' "${STATES[@]}"; fi
+  exit 0
+fi
 start_xvfb
 for theme in "${themes[@]}"; do
   if [ ${#only[@]} -gt 0 ]; then
     list=("${only[@]}")
+  elif [ "$set_name" = v6 ]; then
+    list=("${STATES_V6[@]}")
   else
     list=("${STATES[@]}")
   fi

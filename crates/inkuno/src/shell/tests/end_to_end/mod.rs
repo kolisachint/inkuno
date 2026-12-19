@@ -14,6 +14,7 @@ mod md_tables;
 mod media;
 mod outline;
 mod panel;
+mod places;
 mod settings;
 mod table_handles;
 mod table_styles;
@@ -112,5 +113,6 @@ fn end_to_end(cx: &mut TestAppContext) {
     assistant_versions::run(&j, cx);
     dropped::run(&j, cx);
     blocks::language_picker(&j, cx);
+    places::run(&j, cx);
     fs::remove_dir_all(&j.root).unwrap();
 }

@@ -1,4 +1,18 @@
-# UI parity: the app against the v2 prototype
+# UI parity: the app against the prototypes
+
+## v6 (current)
+
+The loop, the screen names and the map from prototype changes to code are in
+`docs/design/prototype/SYNC.md`. In short:
+
+- `ui-check.sh --set v6 --theme both`: the app in the 14 v6 screens, on the fixture vault
+  `tests/visual/fixtures/v6-vault` (output `target/visual/v6/app/desktop/<theme>/`).
+- `proto-v6-shots.py`: the same screens in `docs/design/prototype/inkuno-v6.3.html`, desktop and iPhone,
+  with the WebKitGTK the system has (run it under `xvfb-run`; output `target/visual/v6/proto/`).
+- `v6-pair.sh light|dark`: each app shot beside its prototype shot, and an `index.html` of all pairs.
+
+## v2
+
 
 Scripts and logs that compare the real app (driven on Xvfb) with `docs/design/prototypes/v2.html`
 (driven with Playwright), state by state and workflow by workflow, in the light and dark themes.

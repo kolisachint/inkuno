@@ -90,9 +90,9 @@ fn tabs_open_switch_close_and_come_back(cx: &mut TestAppContext) {
         "{bar:?} over {pane:?}"
     );
     assert!(
-        ((pane.top() - bar.top()) - px(38. + 6.)).abs() < px(1.)
+        ((pane.top() - bar.top()) - px(38.)).abs() < px(1.)
             && (bar.size.height - px(38.)).abs() < px(1.),
-        "the bar is a fixed 38 px strip at the top, then 6 of ground: {bar:?} {pane:?}"
+        "the bar is a fixed 38 px strip at the top, the note right under it: {bar:?} {pane:?}"
     );
     assert!(
         (pane.top() - top).abs() < px(1.5),
@@ -522,14 +522,16 @@ fn tabs_are_text_that_stay_clear_of_the_window_buttons(cx: &mut TestAppContext) 
                     continue;
                 };
                 drawn += 1;
-                // The pills are 28 px high (`render_tabs`).
-                let high = 28.;
+                // The pills are 28 px high (`render_tabs`), the address 30 (`render_addr`).
+                let high = if tab == shown { 30. } else { 28. };
                 assert!(
                     (f32::from(pill.size.height) - high * scale).abs() < 1.,
                     "{what}: tab {tab} is {pill:?} high"
                 );
+                // The tab in front is the address (v6.2), up to 440 px; the others up to 200.
+                let widest = if tab == shown { 440. } else { 200. };
                 assert!(
-                    f32::from(pill.size.width) <= 200. * scale + 1.,
+                    f32::from(pill.size.width) <= widest * scale + 1.,
                     "{what}: tab {tab} is {pill:?} wide"
                 );
                 assert!(

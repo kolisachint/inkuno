@@ -38,7 +38,8 @@ A click opens any of them. The first key you type clears the page.
 
 `Ctrl + P` opens the palette. Type to search, `Enter` opens the selected note.
 
-- Notes whose name matches come first. CSV tables, pictures and diagrams are found by their file name too (`contacts.csv`).
+- The places of the app come first: **Home**, **Daily note**, **Tasks** and **Settings**, with their keys. Typing narrows them like the notes.
+- Then the notes whose name matches. CSV tables, pictures and diagrams are found by their file name too (`contacts.csv`).
 - Then come the notes whose text contains every word you typed (from two letters), with the line where the first word appears.
 - Each row shows the note's folder and, on the right, how long ago it was written. A line of keys under the list reminds the main gestures.
 - If no note has that name, the last row creates it.

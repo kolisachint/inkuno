@@ -342,6 +342,10 @@ impl AssetSource for Assets {
             "list-task.svg" => {
                 r#"<rect x="2.5" y="2.5" width="3.5" height="3.5" rx="0.8"/><path d="M3.2 4.3L4 5L5.4 3.4M8 4.3H13.5M8 11.7H13.5"/><rect x="2.5" y="10" width="3.5" height="3.5" rx="0.8"/>"#
             }
+            // The Tasks place (v6): a ticked box, as in the prototype and the iPhone tab bar.
+            "tasks.svg" => {
+                r#"<rect x="2.7" y="2.7" width="10.6" height="10.6" rx="2.6"/><path d="M5.4 8L7.2 9.8L10.6 6.4"/>"#
+            }
             "table.svg" => {
                 r#"<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><path d="M2.5 6.5H13.5M2.5 9.8H13.5M7 3V13"/>"#
             }

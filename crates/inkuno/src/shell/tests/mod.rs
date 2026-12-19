@@ -22,6 +22,7 @@ mod line_numbers;
 mod menus;
 mod motion;
 mod multiwindow;
+mod navigation;
 mod outline;
 mod panel_rows;
 mod panes;
