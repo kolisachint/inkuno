@@ -210,12 +210,6 @@ struct OpenNotesOverlay: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                Text("Swipe along the note bar to move between open notes.")
-                    .font(InkType.caption)
-                    .foregroundStyle(InkColor.soft)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
             }
         }
         .background(InkColor.ground.ignoresSafeArea())
