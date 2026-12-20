@@ -1,17 +1,18 @@
 import InkunoCore
 import SwiftUI
+import UIKit
 import InkunoMarkdown
 
-/// Note search and `>` commands, as a full sheet. An empty query shows the six most recent notes
-/// (by mtime). A query is searched in the vault index (core `search`: names, then text, then `#tags`);
-/// ">" switches to commands. `currentNote` (with `onPanelTab`) enables the This-note commands when a
-/// note is open; without it those commands are hidden. Opened from the tab bar's Search, the field starts focused
-/// (`focusSearch`), and Return opens the first result (prototype v6.2 row 5).
+/// Note search and `>` commands, as a full-screen overlay (a sheet where a presenter does not hide it). An empty
+/// query shows the six most recent notes (by mtime). A query is searched in the vault index (core `search`: names,
+/// then text, then `#tags`); ">" switches to commands. `currentNote` (with `onPanelTab`) enables the This-note
+/// commands when a note is open; without it those commands are hidden. Opened from the tab bar's Search, the field
+/// starts focused (`focusSearch`), and Return opens the first result (prototype v6.2 row 5).
 struct PaletteSheet: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.dismiss) private var dismiss
 
-    /// Called with the route to push; the presenter dismisses the sheet.
+    /// Called with the route to push; the presenter closes the palette.
     let onOpen: (Route) -> Void
     var currentNote: URL? = nil
     var onPanelTab: ((PanelTab) -> Void)? = nil
@@ -19,8 +20,10 @@ struct PaletteSheet: View {
     var onFormat: ((EditorFormat) -> Void)? = nil
     /// The query the search field starts with, such as `#tag` from a tapped tag.
     var initialQuery = ""
-    /// The search field takes the keyboard as the sheet opens (the tab bar's Search).
+    /// The search field takes the keyboard as the palette opens (the tab bar's Search).
     var focusSearch = false
+    /// Hides the palette when the presenter shows it as an overlay. Without it, `dismiss` closes the sheet.
+    var onClose: (() -> Void)? = nil
 
     @State private var query = ""
     /// The search field is active: set as the sheet opens when `focusSearch` asks for it.
@@ -99,6 +102,22 @@ struct PaletteSheet: View {
         next.media = rankNames(query: needle, names: media.map(\.title)).map { media[Int($0)] }
         next.create = offersCreate(query: needle, names: notes.map(\.title))
         found = next
+    }
+
+    /// Closes the palette: `onClose` when the presenter hides it, else the sheet's dismiss.
+    private func close() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// Keys `listed` by their vault-relative path.
+    private func byPath(_ listed: [VaultEntry]) -> [String: VaultEntry] {
+        Dictionary(listed.compactMap { entry in
+            vault.relativePath(of: entry.url).map { ($0, entry) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private var commands: [PaletteCommand] {
@@ -197,21 +216,31 @@ struct PaletteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { close() }
                 }
             }
             .onAppear {
+                // The first frame lists what the last walk and the pending changes already say; `reload()` updates them.
+                query = initialQuery
+                pendingCount = currentNote.map { vault.pendingCount(for: $0) } ?? 0
+                if let walk = ViewCache.shared.lastWalk(in: vault) {
+                    notes = walk.notes
+                    media = walk.images
+                    entriesByPath = byPath(walk.notes)
+                    refind()
+                }
+                // An editor under the palette would keep the keyboard and the typing: the field takes them instead.
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 guard focusSearch else { return }
-                // The field can take the keyboard only once the sheet is on screen.
+                // The field can take the keyboard only once the palette is on screen.
                 DispatchQueue.main.async { searchPresented = true }
             }
-            .task {
-                query = initialQuery
-                await reload()
-            }
+            .task { await reload() }
             .onChange(of: query) { refind() }
             .onChange(of: vault.indexVersion) { refind() }
         }
+        .background(InkColor.ground.ignoresSafeArea())
+        .accessibilityAddTraits(.isModal)
     }
 
     // MARK: Commands
@@ -288,17 +317,16 @@ struct PaletteSheet: View {
 
     // MARK: Data
 
-    /// Lists the vault's notes and pictures off the main thread, then brings the index up to date in the background
-    /// (only notes whose date moved are read again). The sheet opens at once with what the index already holds.
+    /// Lists the vault's notes and pictures through the view cache (the kept walk, or one walk off the main thread),
+    /// then brings the index up to date in the background (only notes whose date moved are read again). The palette
+    /// opens at once with what the last walk and the index already hold.
     private func reload() async {
-        pendingCount = currentNote.map { vault.pendingCount(for: $0) } ?? 0
         do {
-            let walk = try await vault.walkInBackground()
-            notes = walk.notes
-            media = walk.images
-            entriesByPath = Dictionary(walk.notes.compactMap { entry in
-                vault.relativePath(of: entry.url).map { ($0, entry) }
-            }, uniquingKeysWith: { first, _ in first })
+            let walk = try await ViewCache.shared.walk(in: vault)
+            let paths = byPath(walk.notes)
+            if walk.notes != notes { notes = walk.notes }
+            if walk.images != media { media = walk.images }
+            if paths != entriesByPath { entriesByPath = paths }
             refind()
             error = nil
             try await vault.loadIndex(refresh: true)
@@ -327,16 +355,16 @@ struct PaletteSheet: View {
                 }
             case .showPanel(let tab):
                 onPanelTab?(tab)
-                dismiss()
+                close()
             case .format(let format):
                 onFormat?(format)
-                dismiss()
+                close()
             case .resolveAll(let accept):
                 // The same call as the review sheet's Accept all / Reject all (PendingSheet.resolveAll).
                 guard let note = currentNote else { throw VaultError.noVault }
                 try vault.resolveAllPending(for: note, accept: accept)
                 NotificationCenter.default.post(name: .inkunoNoteChanged, object: note)
-                dismiss()
+                close()
             }
         } catch {
             self.error = error.localizedDescription

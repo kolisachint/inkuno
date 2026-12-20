@@ -234,6 +234,26 @@ struct NoteView: View {
                 .accessibilityIdentifier("figure.done")
             }
         }
+        .overlay {
+            ZStack {
+                if showLinkPalette {
+                    PaletteSheet(
+                        onOpen: { route in
+                            if case .note(let picked) = route {
+                                pickedNote = picked
+                            }
+                            showLinkPalette = false
+                        },
+                        initialQuery: linkQuery,
+                        focusSearch: true,
+                        onClose: { showLinkPalette = false }
+                    )
+                    .transition(.opacity)
+                }
+            }
+            .ignoresSafeArea()
+            .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: showLinkPalette)
+        }
         .task(id: exitFocusTap) {
             guard exitFocusTap > 0 else { return }
             try? await Task.sleep(for: .seconds(3.5))
@@ -303,16 +323,10 @@ struct NoteView: View {
                 _ = editor.commentLine(draft.line, said: said)
             }
         }
-        .sheet(isPresented: $showLinkPalette, onDismiss: openPickedNote) {
-            PaletteSheet(
-                onOpen: { route in
-                    if case .note(let picked) = route {
-                        pickedNote = picked
-                    }
-                    showLinkPalette = false
-                },
-                initialQuery: linkQuery
-            )
+        // The link palette is an overlay: it covers the note, its bar and the editor with the same short fade as the
+        // other overlays. Its field takes the keyboard from the editor, and the note it picks opens once it has gone.
+        .onChange(of: showLinkPalette) { _, shown in
+            if !shown { openPickedNote() }
         }
         .sheet(item: $openedComment) { comment in
             CommentPopover(
