@@ -70,12 +70,17 @@ struct TreeView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The root hides the system bar (its buttons then sit in `rootTitle`); a folder under it keeps the bar.
         .toolbar(isRoot ? .hidden : .automatic, for: .navigationBar)
-        .task(id: folder) { await reload() }
-        .task(id: folder) { await countNotes() }
+        // The folder's kept rows are shown at once; it is read again only when the vault changed or they are older than a minute.
+        .onAppear { showCached() }
+        .task(id: folder) { await refreshIfNeeded() }
+        // A note left blank or edited may have changed the rows: they are checked when the stack pops back here.
+        .onChange(of: path.count) { old, new in
+            if new < old { Task { await refreshIfNeeded() } }
+        }
         .onDisappear { excerptTask?.cancel() }
-        // The pull-down reloads the folder and opens the palette, as on Home.
+        // The pull-down reads the folder again and opens the palette, as on Home.
         .refreshable {
-            await reload()
+            await reload(force: true)
             openPalette()
         }
         .toolbar {
@@ -104,18 +109,12 @@ struct TreeView: View {
         }
         .fileActions($fileAction, notice: $notice, onDone: fileActionDone)
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
-            Task {
-                await reload()
-                await countNotes()
-            }
+            Task { await reload(force: true) }
         }
-        // The root's tab stack stays alive, so its lists are read again when Notes is shown.
+        // The root's tab stack stays alive, so its lists are checked when Notes is shown again.
         .onChange(of: nav.tab) { _, tab in
             guard isRoot, tab == .notes else { return }
-            Task {
-                await reload()
-                await countNotes()
-            }
+            Task { await refreshIfNeeded() }
         }
         .inkTabBar()
     }
@@ -529,20 +528,32 @@ struct TreeView: View {
     /// thread: a coordinated listing can wait on the file provider. HTML page titles come from the first 16 KB of
     /// each page, as the Mac tab names them, read in the same background pass, with the scratch notes and the trash
     /// count at the root. A newer reload for another folder cancels this one: its result never lands on that folder.
-    private func reload() async {
+    private func reload(force: Bool = false) async {
         let folder = self.folder
         let isRoot = self.isRoot
         let scratchFolder = self.scratchFolder
+        let trashRoot = isRoot ? vault.vaultURL : nil
+        let defaults = vault.defaults
+        let started = ViewCache.shared.readStamp(in: vault)
         do {
             let read = try await Task.detached(priority: .userInitiated) {
-                try Self.readTree(folder: folder, isRoot: isRoot, scratchFolder: scratchFolder)
+                try Self.readTree(
+                    folder: folder, isRoot: isRoot, scratchFolder: scratchFolder, trashRoot: trashRoot, defaults: defaults
+                )
             }.value
             guard !Task.isCancelled, folder == self.folder else { return }
-            childCounts = read.childCounts
-            entries = read.entries
-            pageTitles = read.pageTitles
-            scratches = read.scratches
-            trashCount = isRoot ? vault.trashItemCount() : 0
+            // At the root, the count of every note: the walk Home and Tasks share (`ViewCache.walk`).
+            var noteCount: Int?
+            if isRoot {
+                noteCount = (try? await ViewCache.shared.walk(in: vault, force: force))?.notes.count
+            }
+            guard !Task.isCancelled, folder == self.folder else { return }
+            let snapshot = TreeSnapshot(
+                entries: read.entries, childCounts: read.childCounts, pageTitles: read.pageTitles,
+                scratches: read.scratches, trashCount: read.trashCount, noteCount: noteCount, excerpts: excerpts
+            )
+            ViewCache.shared.setTree(snapshot, for: folder, started: started, in: vault)
+            applyTree(snapshot)
             error = nil
             // After `entries`, so the previews are read for the rows on screen (also after a pull or a file action).
             reloadExcerpts()
@@ -562,10 +573,13 @@ struct TreeView: View {
         let childCounts: [URL: Int]
         let pageTitles: [URL: String]
         let scratches: [ScratchItem]
+        let trashCount: Int
     }
 
     /// `TreeRead` of `folder`, on the calling thread: `reload` calls it from a detached task.
-    nonisolated private static func readTree(folder: URL, isRoot: Bool, scratchFolder: URL) throws -> TreeRead {
+    nonisolated private static func readTree(
+        folder: URL, isRoot: Bool, scratchFolder: URL, trashRoot: URL?, defaults: UserDefaults
+    ) throws -> TreeRead {
         let listed = try VaultStore.entriesInBackground(folder)
         let childCounts = Dictionary(uniqueKeysWithValues: try listed.filter { $0.kind == .folder }.map { entry in
             (entry.url, try VaultStore.entriesInBackground(entry.url).count)
@@ -576,7 +590,15 @@ struct TreeView: View {
             }
         )
         let scratches = isRoot ? scratchItems(in: scratchFolder) : []
-        return TreeRead(entries: listed, childCounts: childCounts, pageTitles: pageTitles, scratches: scratches)
+        // The trash count, as `VaultStore.trashItemCount` reads it: the layout is settled first, then the items counted.
+        var trashCount = 0
+        if let trashRoot {
+            try? FolderLayout.migrate(trashRoot, defaults: defaults)
+            trashCount = FolderLayout.trashItems(in: trashRoot).count
+        }
+        return TreeRead(
+            entries: listed, childCounts: childCounts, pageTitles: pageTitles, scratches: scratches, trashCount: trashCount
+        )
     }
 
     /// An HTML page's display title from its first 16 KB, as `HTMLTitle.displayTitle` reads it on the main actor:
@@ -594,10 +616,27 @@ struct TreeView: View {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// At the root: counts every note of the vault, off the main thread, for the line under More.
-    private func countNotes() async {
-        guard isRoot else { return }
-        noteCount = (try? await vault.walkInBackground())?.notes.count
+    /// Shows the kept rows of this folder, if there are any. Only assignments that differ are made.
+    private func showCached() {
+        guard let cached = ViewCache.shared.tree(folder, in: vault) else { return }
+        applyTree(cached.value)
+    }
+
+    /// Reads the folder again unless its kept rows are fresh (`ViewCache.isFresh`).
+    private func refreshIfNeeded() async {
+        guard !ViewCache.shared.isFresh(ViewCache.shared.tree(folder, in: vault), in: vault) else { return }
+        await reload()
+    }
+
+    /// Assigns the rows of `tree` to the screen, each one only where it differs from what is shown.
+    private func applyTree(_ tree: TreeSnapshot) {
+        if entries != tree.entries { entries = tree.entries }
+        if childCounts != tree.childCounts { childCounts = tree.childCounts }
+        if pageTitles != tree.pageTitles { pageTitles = tree.pageTitles }
+        if scratches != tree.scratches { scratches = tree.scratches }
+        if trashCount != tree.trashCount { trashCount = tree.trashCount }
+        if noteCount != tree.noteCount { noteCount = tree.noteCount }
+        if excerpts != tree.excerpts { excerpts = tree.excerpts }
     }
 
     /// Starts the previews of the folder on screen, cancelling a run still going, so an older run never lands after a newer.
@@ -652,6 +691,7 @@ struct TreeView: View {
         }
         excerpts = found
         excerptCache = cache
+        ViewCache.shared.setTreeExcerpts(found, for: self.folder, in: vault)
     }
 
     /// The preview line of `entry`'s note, off the main thread, with its cache key (nil when its modification date
@@ -705,7 +745,10 @@ struct TreeView: View {
 
     private func newScratch() {
         do {
-            path.append(.note(try ScratchStore.create(in: scratchFolder)))
+            let url = try ScratchStore.create(in: scratchFolder)
+            // A scratch note is not in the vault's walk, but it is in the Scratch section of the root: the count moves.
+            vault.markChanged()
+            path.append(.note(url))
         } catch {
             self.error = error.localizedDescription
         }
@@ -745,7 +788,7 @@ private struct ExcerptKey: Hashable, Sendable {
 }
 
 /// A scratch note in the Scratch section: its file, its title (first line) and its last change.
-private struct ScratchItem: Identifiable, Sendable {
+struct ScratchItem: Identifiable, Sendable, Equatable {
     let url: URL
     let title: String
     let modified: Date?

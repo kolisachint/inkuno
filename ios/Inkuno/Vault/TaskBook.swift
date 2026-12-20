@@ -3,7 +3,7 @@ import InkunoCore
 import InkunoMarkdown
 
 /// A note of the vault as the task lists and Home read it: its vault-relative path, its modification date and its text.
-struct NoteSnapshot: Sendable {
+struct NoteSnapshot: Sendable, Equatable {
     let path: String
     let url: URL
     let modified: Date?
