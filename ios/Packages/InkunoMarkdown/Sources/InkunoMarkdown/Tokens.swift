@@ -403,6 +403,12 @@ public enum InkType {
 }
 
 public enum InkMetrics {
+    /// The room from the safe-area top to a page's header row (the big title of a tab root, an open note's first
+    /// line): one shared top spacing for Home, Notes, Tasks and the note editor.
+    public static let pageTopSpacing: CGFloat = 16
+    /// The room from a page's title block down to its first content: the same 16 pt on every tab root.
+    public static let headerContentSpacing: CGFloat = 16
+
     public static let rowMinHeight: CGFloat = 44
     public static let rowPaddingH: CGFloat = 14
     public static let rowPaddingV: CGFloat = 8

@@ -78,22 +78,9 @@ struct HomeView: View {
             await reload()
             openPalette()
         }
-        .toolbar {
-            // The prototype has no bar title: a blank principal item hides the "Home" above, which stays for Back and
-            // the accessibility of the bar.
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    newNote()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .accessibilityLabel("New note")
-                .accessibilityIdentifier("home.newNote")
-            }
-        }
+        // A tab root: no system bar above the big title; its compose button sits in the header row (`eyebrow`).
+        // The "Home" title above stays for Back words and accessibility, unseen.
+        .toolbar(.hidden, for: .navigationBar)
         .inkTabBar()
         .inkNotice($notice)
         .fileActions($fileAction, notice: $notice)
@@ -168,22 +155,36 @@ struct HomeView: View {
     // MARK: Parts
 
     /// The header: the date eyebrow in the accent colour, above the big serif "Home" title, as the prototype's `.hhead`
-    /// sets them (13 pt SemiBold eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in, 18 pt above the card).
+    /// sets them (13 pt SemiBold eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in), with the compose
+    /// button at the top right of the row: the tab root hides the system bar, so the button lives here.
     private var eyebrow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Self.weekdayLine(.now))
-                .font(InkType.scaled(13, weight: .semibold))
-                .foregroundStyle(InkColor.accent)
-                .accessibilityIdentifier("home.eyebrow")
-            Text("Home")
-                .font(InkType.serif(38, style: .largeTitle))
-                .tracking(-0.76)
-                .foregroundStyle(InkColor.ink)
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.weekdayLine(.now))
+                    .font(InkType.scaled(13, weight: .semibold))
+                    .foregroundStyle(InkColor.accent)
+                    .accessibilityIdentifier("home.eyebrow")
+                Text("Home")
+                    .font(InkType.serif(38, style: .largeTitle))
+                    .tracking(-0.76)
+                    .foregroundStyle(InkColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            Button {
+                newNote()
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New note")
+            .accessibilityIdentifier("home.newNote")
         }
         .padding(.horizontal, 22)
-        .padding(.top, 4)
-        .padding(.bottom, 18)
+        .padding(.top, InkMetrics.pageTopSpacing)
+        .padding(.bottom, InkMetrics.headerContentSpacing)
     }
 
     /// A section's heading, as the prototype's `.shead h2`: 20 pt SemiBold at -0.015 em, its count beside it in faint

@@ -68,6 +68,8 @@ struct TreeView: View {
         .background(InkColor.ground)
         .navigationTitle(isRoot ? "Notes" : folder.lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+        // The root hides the system bar (its buttons then sit in `rootTitle`); a folder under it keeps the bar.
+        .toolbar(isRoot ? .hidden : .automatic, for: .navigationBar)
         .task(id: folder) { reload() }
         .task(id: folder) { await countNotes() }
         .onDisappear { excerptTask?.cancel() }
@@ -126,14 +128,37 @@ struct TreeView: View {
         }
     }
 
-    /// The big title of the root: the serif "Notes" of the prototype's header (v6.3), in the list's first row.
+    /// The big title of the root: the serif "Notes" of the prototype's header (v6.3), in the list's first row,
+    /// with the compose button and the options menu at its right (the root hides the system bar, so the toolbar's
+    /// copies are for a folder under the root only).
     private var rootTitle: some View {
-        Text("Notes")
-            .font(InkType.serif(34, style: .largeTitle))
-            .tracking(-0.68)
-            .foregroundStyle(InkColor.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 8) {
+            Text("Notes")
+                .font(InkType.serif(34, style: .largeTitle))
+                .tracking(-0.68)
+                .foregroundStyle(InkColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button {
+                newNote()
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New note here")
+            .accessibilityIdentifier("folder.newNote")
+            Menu {
+                folderMenu
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Folder options")
+            .accessibilityIdentifier("folder.options")
+        }
     }
 
     /// The big title of a folder under the root: its name with a ▾, which opens its path (prototype v6.2 `locMenu`).
@@ -165,7 +190,7 @@ struct TreeView: View {
                 titleRow
                     .id(Self.titleRowID)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                    .listRowInsets(EdgeInsets(top: InkMetrics.pageTopSpacing, leading: 4, bottom: InkMetrics.headerContentSpacing, trailing: 4))
             }
             if !folders.isEmpty {
                 Section {
