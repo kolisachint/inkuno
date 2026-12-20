@@ -169,6 +169,7 @@ struct HomeView: View {
                     .tracking(-0.76)
                     .foregroundStyle(InkColor.ink)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("home.title")
             }
             Spacer(minLength: 0)
             Button {

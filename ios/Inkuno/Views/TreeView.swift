@@ -140,6 +140,7 @@ struct TreeView: View {
                 .tracking(-0.68)
                 .foregroundStyle(InkColor.ink)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("notes.title")
             Spacer(minLength: 0)
             Button {
                 newNote()
@@ -192,7 +193,9 @@ struct TreeView: View {
                 titleRow
                     .id(Self.titleRowID)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: InkMetrics.pageTopSpacing, leading: 4, bottom: InkMetrics.headerContentSpacing, trailing: 4))
+                    // Half the page-top token above the title: the grouped list adds its own first-section
+                    // inset, so the full token put the title lower than Home's and Tasks'.
+                    .listRowInsets(EdgeInsets(top: InkMetrics.pageTopSpacing / 2, leading: 4, bottom: InkMetrics.headerContentSpacing, trailing: 4))
             }
             if !folders.isEmpty {
                 Section {

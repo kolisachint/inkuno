@@ -40,7 +40,7 @@ final class InkunoWalkTests: XCTestCase {
 
         // 01 Home: the daily note card, the due tasks, New note in the toolbar, and the tab bar with the open-notes
         // button beside it.
-        expect(app.navigationBars["Home"], "home title")
+        expect(app.staticTexts["home.title"], "home title")
         expect(app.buttons["home.today"], "home daily note card")
         expect(app.buttons["home.newNote"], "home new note")
         expect(app.buttons["tab-home"], "tab bar Home")
@@ -51,12 +51,12 @@ final class InkunoWalkTests: XCTestCase {
 
         // Tasks: the Tasks tab, with the default filter.
         app.buttons["tab-tasks"].tap()
-        expect(app.navigationBars["Tasks"], "tasks title")
+        expect(app.staticTexts["tasks.title"], "tasks title")
         expect(app.textFields["tasks.filter"], "tasks filter field")
 
         // 02 Tree: the Notes tab, the root of the vault, with folders then notes.
         app.buttons["tab-notes"].tap()
-        expect(app.navigationBars["Notes"], "tree root title")
+        expect(app.staticTexts["notes.title"], "tree root title")
         expect(app.staticTexts["Ideas"], "tree shows the Ideas folder")
         // 02a The top of the Notes root, before any scroll: the serif title, then the Folders and Notes cards.
         shot("02a-notes-top")
@@ -230,7 +230,9 @@ final class InkunoWalkTests: XCTestCase {
         // 19 Back to home in Dark: Trash and Settings pop back to the Notes tab; Home is its own tab.
         goBack(app)
         goBack(app)
-        expect(app.navigationBars["Notes"], "the Notes tab again")
+        // The Notes list kept its scroll position (the tab's stack is no longer rebuilt), so the title row may
+        // be scrolled off and unbuilt: the tab being selected and the list's foot prove the page.
+        expect(app.staticTexts["notes.count"], "the Notes tab again")
         app.buttons["tab-home"].tap()
         expect(app.buttons["home.today"], "home again")
         shot("19-home")
@@ -238,7 +240,16 @@ final class InkunoWalkTests: XCTestCase {
         // 20 Blank note: leaving a blank new note drops it, and the count of notes under More follows.
         app.buttons["tab-notes"].tap()
         let notesLabel = notesCount(app).label
-        app.buttons["folder.newNote"].tap()
+        // The count sits under More at the bottom; the compose button is in the title row at the top, which the
+        // list has not built while scrolled down here. Scroll back up to it.
+        let compose = app.buttons["folder.newNote"]
+        var scrolls = 0
+        while !compose.exists, scrolls < 12 {
+            app.swipeDown()
+            scrolls += 1
+        }
+        expect(compose, "new note button in the Notes title row")
+        compose.tap()
         expect(app.textViews["editor.text"], "new note editor")
         // The note must finish loading, or leaving drops nothing and the count sticks.
         let options = expect(element(app, "note-options"), "note options of the new note")
@@ -305,8 +316,8 @@ final class InkunoWalkTests: XCTestCase {
 
         // 31 Tasks: the Tasks tab opens the default filter, "today | overdue". The list may still be settling from
         // the scroll, which can drop the tap.
-        tap(app.buttons["tab-tasks"], until: app.navigationBars["Tasks"])
-        expect(app.navigationBars["Tasks"], "tasks title")
+        tap(app.buttons["tab-tasks"], until: app.staticTexts["tasks.title"])
+        expect(app.staticTexts["tasks.title"], "tasks title")
         let filter = expect(app.textFields["tasks.filter"], "tasks filter field")
         expect(labelContaining(app, "Renew the passport"), "tasks lists the overdue passport task")
         shot("31-tasks")
@@ -449,8 +460,8 @@ final class InkunoWalkTests: XCTestCase {
         shot("30-home")
 
         // Home has just come back from two pops: a tap while the last one still animates can be dropped.
-        tap(app.buttons["tab-tasks"], until: app.navigationBars["Tasks"])
-        expect(app.navigationBars["Tasks"], "tasks title in Dark")
+        tap(app.buttons["tab-tasks"], until: app.staticTexts["tasks.title"])
+        expect(app.staticTexts["tasks.title"], "tasks title in Dark")
         shot("31-tasks")
 
         app.buttons["tab-notes"].tap()

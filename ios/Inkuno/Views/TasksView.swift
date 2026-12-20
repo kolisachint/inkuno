@@ -104,6 +104,7 @@ struct TasksView: View {
                 .tracking(-0.68)
                 .foregroundStyle(InkColor.ink)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("tasks.title")
             if path.isEmpty {
                 Spacer(minLength: 0)
                 Button {

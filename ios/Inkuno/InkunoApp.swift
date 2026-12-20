@@ -102,24 +102,28 @@ struct RootView: View {
 
     var body: some View {
         if vault.hasVault, let root = vault.vaultURL {
-            // One stack per tab, all three kept alive: a tab switch only brings its stack forward, so Home, the tree
-            // and Tasks keep their lists, scroll position and loads instead of being built again. Each tab's routes
-            // live in `Navigator.stacks`. Only the tab on screen takes touches and VoiceOver.
-            ZStack {
-                let current = nav.tab
+            // One stack per tab inside a TabView: a tab switch only brings its stack forward, so Home, the tree
+            // and Tasks keep their lists, scroll position and loads instead of being built again (the single
+            // stack with `.id(tab)` rebuilt everything per switch). Each tab's routes live in `Navigator.stacks`;
+            // the TabView keeps the tab off screen out of touches and VoiceOver, which a ZStack of stacks did not.
+            // The system bar is hidden: the pages carry the floating pill themselves (`inkTabBar`).
+            TabView(selection: Binding(get: { nav.tab }, set: { nav.select($0) })) {
                 ForEach(AppTab.allCases, id: \.self) { tab in
-                    let active = tab == current
                     NavigationStack(path: path(for: tab)) {
+                        // The system tab bar stays hidden on every page of the tab (root and pushed alike):
+                        // hiding it on the TabView itself does nothing, the pages carry the pill (`inkTabBar`).
                         tabRoot(tab, root: root, path: path(for: tab))
+                            .toolbar(.hidden, for: .tabBar)
                             .navigationDestination(for: Route.self) { route in
                                 destination(for: route, path: path(for: tab))
+                                    .toolbar(.hidden, for: .tabBar)
                             }
                     }
-                    .opacity(active ? 1 : 0)
-                    .allowsHitTesting(active)
-                    .accessibilityHidden(!active)
+                    .tag(tab)
+                    .tabItem { Text(tab.rawValue.capitalized) }
                 }
             }
+            .toolbar(.hidden, for: .tabBar)
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.
