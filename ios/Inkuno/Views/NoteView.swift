@@ -251,7 +251,6 @@ struct NoteView: View {
                     .transition(.opacity)
                 }
             }
-            .ignoresSafeArea()
             .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: showLinkPalette)
         }
         .task(id: exitFocusTap) {
