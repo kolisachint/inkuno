@@ -112,7 +112,7 @@ struct FloatingBarBackground<S: InsettableShape>: View {
 }
 
 /// The open-notes button (prototype v6.2 `.ntab`): two squares with the count of open notes in the front one. Beside
-/// the tab bar on a tab's page, inside the note bar on a note. It opens the open-notes sheet.
+/// the tab bar on a tab's page, inside the note bar on a note. It shows the open-notes overlay.
 struct OpenNotesButton: View {
     @Environment(Navigator.self) private var nav
     /// The button's width and height.
@@ -167,14 +167,14 @@ struct OpenNotesGlyph: Shape {
     }
 }
 
-/// The open notes (prototype v6.2 `tabsHTML`), like Safari's tab view: a two-column grid of cards, Home always first,
-/// then each open note with its folder and the start of its text, the note on screen outlined in the accent. A tap
-/// goes to the card; its × takes it off the list.
-struct OpenNotesSheet: View {
+/// The open notes (prototype v6.2 `tabsHTML`), like Safari's tab view: a full-screen overlay over the app, with a
+/// header (the count, and Done) and a two-column grid of cards, Home always first, then each open note with its folder
+/// and the start of its text, the note on screen outlined in the accent. A tap goes to the card at once, with no slide;
+/// its × takes it off the list. RootView shows it over the tab bar, with a short fade (`Navigator.showOpenNotes`).
+struct OpenNotesOverlay: View {
     @Environment(VaultStore.self) private var vault
     @Environment(Navigator.self) private var nav
-    @Environment(\.dismiss) private var dismiss
-    /// The start of each open note's text, read when the sheet opens.
+    /// The start of each open note's text, read when the overlay shows.
     @State private var excerpts: [URL: String] = [:]
     /// The first line of each scratch note among the open notes, read off the main thread with the excerpts.
     @State private var scratchTitles: [URL: String] = [:]
@@ -187,14 +187,15 @@ struct OpenNotesSheet: View {
     var body: some View {
         let shown = notes
         let current = nav.currentNote?.standardizedFileURL
-        NavigationStack {
+        VStack(spacing: 0) {
+            header(count: shown.count)
             ScrollView {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                     spacing: 12
                 ) {
                     card(title: "Home", line: "Today, tasks and recent notes", current: false, close: nil) {
-                        open(.home)
+                        open { nav.goHome() }
                     }
                     ForEach(shown, id: \.self) { url in
                         card(
@@ -203,7 +204,7 @@ struct OpenNotesSheet: View {
                             current: url == current,
                             close: { nav.closeOpenNote(url) }
                         ) {
-                            open(.note(url))
+                            open { nav.goToNote(url) }
                         }
                     }
                 }
@@ -216,18 +217,30 @@ struct OpenNotesSheet: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
             }
-            .background(InkColor.ground)
-            .navigationTitle(countLabel(n: UInt64(clamping: shown.count), one: "open note", many: "open notes"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .fontWeight(.semibold)
-                        .accessibilityIdentifier("open-notes.done")
-                }
-            }
-            .task(id: shown) { await loadExcerpts(shown) }
         }
+        .background(InkColor.ground.ignoresSafeArea())
+        .accessibilityAddTraits(.isModal)
+        .onAppear {
+            // A focused editor under the overlay would keep the keyboard up and take the typing.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .task(id: shown) { await loadExcerpts(shown) }
+    }
+
+    /// The header: the count of open notes, and Done, which hides the overlay.
+    private func header(count: Int) -> some View {
+        HStack(spacing: 12) {
+            Text(countLabel(n: UInt64(clamping: count), one: "open note", many: "open notes"))
+                .font(InkType.scaled(17, weight: .semibold))
+                .foregroundStyle(InkColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button("Done") { nav.showOpenNotes = false }
+                .fontWeight(.semibold)
+                .accessibilityIdentifier("open-notes.done")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     /// One card: its title (15 pt SemiBold), a soft line under it, and a close button at its top right.
@@ -292,10 +305,13 @@ struct OpenNotesSheet: View {
         return excerpt.isEmpty ? place : "\(place) · \(excerpt)"
     }
 
-    /// Goes to a card once the sheet has gone (`Navigator.runQueuedOpen`).
-    private func open(_ target: Navigator.QueuedOpen) {
-        nav.queuedOpen = target
-        dismiss()
+    /// Goes to a card at once, with no slide: `go` runs in a transaction that disables animations, then the overlay
+    /// hides (its fade animates, over the page that is already there).
+    private func open(_ go: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, go)
+        nav.showOpenNotes = false
     }
 
     /// Reads the start of each open note's text off the main thread, several at once (the first 1 KB, or the whole
