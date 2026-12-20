@@ -176,6 +176,8 @@ struct OpenNotesSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// The start of each open note's text, read when the sheet opens.
     @State private var excerpts: [URL: String] = [:]
+    /// The first line of each scratch note among the open notes, read off the main thread with the excerpts.
+    @State private var scratchTitles: [URL: String] = [:]
 
     /// The open notes still on disk.
     private var notes: [URL] {
@@ -273,10 +275,14 @@ struct OpenNotesSheet: View {
         }
     }
 
-    /// A card's title: the note's name, or a scratch note's first line.
+    /// A card's title: the note's name, or a scratch note's first line (read with the excerpts; its name until
+    /// then, as `FileOps.title` reads only the URL).
     private func title(of url: URL) -> String {
         let scratch = ScratchStore.folder(forVault: vault.vaultURL)
-        return ScratchStore.holds(url, in: scratch) ? ScratchStore.title(of: url) : FileOps.title(of: url)
+        if ScratchStore.holds(url, in: scratch), let title = scratchTitles[url] {
+            return title
+        }
+        return FileOps.title(of: url)
     }
 
     /// A card's line: where the note sits, then the start of its text.
@@ -292,11 +298,41 @@ struct OpenNotesSheet: View {
         dismiss()
     }
 
-    /// Reads the start of each note's text off the main thread.
+    /// Reads the start of each open note's text off the main thread, several at once (the first 1 KB, or the whole
+    /// note when that holds no text line), and the title of each scratch note among them. A note already read is
+    /// not read again.
     private func loadExcerpts(_ notes: [URL]) async {
-        for url in notes where excerpts[url] == nil {
-            guard let text = try? await vault.readNoteInBackground(at: url) else { continue }
-            excerpts[url] = NoteExcerpt.of(text)
+        let vault = self.vault
+        let scratchFolder = ScratchStore.folder(forVault: vault.vaultURL)
+        let scratch = notes.filter { ScratchStore.holds($0, in: scratchFolder) }
+        let titles = await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: scratch.map { ($0, ScratchStore.title(of: $0)) })
+        }.value
+        guard !Task.isCancelled else { return }
+        for (url, title) in titles { scratchTitles[url] = title }
+
+        let unread = notes.filter { excerpts[$0] == nil }
+        let results = await withTaskGroup(of: (URL, String?).self) { group in
+            for url in unread {
+                group.addTask {
+                    guard let head = try? await vault.readNotePrefixInBackground(at: url, limit: 1024) else {
+                        return (url, nil)
+                    }
+                    var excerpt = NoteExcerpt.of(head.text)
+                    if excerpt.isEmpty, !head.complete, let text = try? await vault.readNoteInBackground(at: url) {
+                        excerpt = NoteExcerpt.of(text)
+                    }
+                    return (url, excerpt)
+                }
+            }
+            var found: [(URL, String?)] = []
+            for await result in group { found.append(result) }
+            return found
+        }
+        guard !Task.isCancelled else { return }
+        for (url, excerpt) in results {
+            guard let excerpt else { continue }
+            excerpts[url] = excerpt
         }
     }
 }

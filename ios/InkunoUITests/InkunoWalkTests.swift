@@ -259,6 +259,34 @@ final class InkunoWalkTests: XCTestCase {
         shot("20-home")
     }
 
+    /// The open-notes sheet switches the note on screen: a card tapped while another note shows opens that note.
+    /// The card takes the place of the note on top of the stack (the route is replaced in place), and the editor
+    /// must follow the new route, not keep the note it loaded first.
+    func testOpenNotesSwitchesNote() throws {
+        appearance = .light
+        let app = try launch(theme: .light)
+
+        // Two notes from the tree: Typography first, then Inbox, so Inbox is on screen and both are open notes.
+        app.buttons["tab-notes"].tap()
+        let typography = openNote(app, "Typography", "Typography editor")
+        XCTAssertTrue(waitFor(typography, toContain: "Body text under the title"), "Typography's text in the editor")
+        goBack(app)
+        let inbox = openNote(app, "Inbox", "Inbox editor")
+        XCTAssertTrue(waitFor(inbox, toContain: "Call the bakery"), "Inbox's text in the editor")
+
+        // The open-notes sheet: tap Typography's card while Inbox is on screen. The editor shows Typography's text.
+        app.buttons["open-notes"].tap()
+        expect(app.buttons["open-notes.done"], "open-notes sheet Done")
+        let card = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "open-note-card", "Typography")
+        ).firstMatch
+        expect(card, "Typography's card in the open-notes sheet").tap()
+        XCTAssertTrue(app.buttons["open-notes.done"].waitForNonExistence(timeout: 5), "the open-notes sheet closes")
+        let editor = expect(app.textViews["editor.text"], "the editor after the card tap")
+        XCTAssertTrue(waitFor(editor, toContain: "Body text under the title"), "the tapped card's note is on screen")
+        XCTAssertFalse(waitFor(editor, toContain: "Call the bakery", timeout: 1), "Inbox's text is no longer in the editor")
+    }
+
     /// The redesign's screens in Light, on a fresh vault: Home, Tasks, and the complex notes (nested blocks,
     /// tables, formulas) and typography, shot page by page. Each note is opened from the tree and left with Back.
     func testWalkRedesignLight() throws {

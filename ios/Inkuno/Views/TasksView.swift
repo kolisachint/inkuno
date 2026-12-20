@@ -55,6 +55,10 @@ struct TasksView: View {
         }
         .refreshable { await reload() }
         .task { await reload() }
+        // Another device's change, or a file action elsewhere in the app: the tasks are read again.
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
+            Task { await reload() }
+        }
         // A new query refilters the notes already read; typing on cancels the older run.
         .task(id: query) { await refilter() }
         .inkNotice($notice)
