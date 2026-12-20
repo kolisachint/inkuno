@@ -39,6 +39,8 @@ struct TasksView: View {
         // The big title is the serif one in the content, as on Home; the navigation bar keeps the small title.
         .navigationTitle("Tasks")
         .navigationBarTitleDisplayMode(.inline)
+        // A tab root hides the system bar (the info button then sits in the title row); pushed Tasks keeps it.
+        .toolbar(path.isEmpty ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             // The prototype has no bar title: a blank principal item hides the "Tasks" above, which stays for Back.
             ToolbarItem(placement: .principal) {
@@ -86,22 +88,37 @@ struct TasksView: View {
                     .padding(.bottom, 16)
                 results(current)
             }
-            .padding(.top, 4)
+            .padding(.top, InkMetrics.pageTopSpacing)
             .padding(.bottom, 32)
         }
     }
 
     // MARK: Parts
 
-    /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in.
+    /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in. At the tab root the
+    /// info button sits at the right of the row (the system bar is hidden there); pushed, it stays in the bar.
     private var title: some View {
-        Text("Tasks")
-            .font(InkType.serif(34, style: .largeTitle))
-            .tracking(-0.68)
-            .foregroundStyle(InkColor.ink)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, InkMetrics.listMarginH)
-            .padding(.bottom, 16)
+        HStack(spacing: 8) {
+            Text("Tasks")
+                .font(InkType.serif(34, style: .largeTitle))
+                .tracking(-0.68)
+                .foregroundStyle(InkColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            if path.isEmpty {
+                Spacer(minLength: 0)
+                Button {
+                    showHelp = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter syntax")
+            }
+        }
+        .padding(.horizontal, InkMetrics.listMarginH)
+        .padding(.bottom, InkMetrics.headerContentSpacing)
     }
 
     /// The filter field, as the prototype's `.fbox`: 48 pt high, a 13 pt radius, a hairline border.

@@ -179,7 +179,7 @@ final class MarkdownEditorController: NSObject {
         // showed on the page.
         view.tintColor = UIColor(InkColor.accent)
         // The right inset holds each comment's dot, so a full-width line wraps before the dot.
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
+        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
         view.textContainer.lineFragmentPadding = 0
         view.textLayoutManager?.delegate = glyphLayout
         // Smart punctuation would corrupt Markdown: "--" to a dash, straight quotes to curly ones.
