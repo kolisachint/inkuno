@@ -248,6 +248,12 @@ struct NoteView: View {
             openRequested(panelRequest)
             applyRequested(formatRequest)
             wireEditor()
+            // The text on the first frame, when the note was read or written lately: `load()` reads the file again and
+            // corrects it. Not for a note being created, which `load()` makes first.
+            if !loaded, !createIfMissing, let cached = vault.cachedNoteText(at: file) {
+                if !isScratch, vault.takeCreated(file) { createdHere = true }
+                show(cached)
+            }
             nav.noteOpened(file)
             if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
             presenter?.watch(file)
@@ -561,7 +567,8 @@ struct NoteView: View {
     }
 
     /// Reads the note off the main thread, then shows it: the editor stays empty and read-only until the text lands
-    /// (the coordinated read can wait on iCloud, so it must not block the push animation).
+    /// (the coordinated read can wait on iCloud, so it must not block the push animation). A text already shown from
+    /// the cache (`onAppear`) is checked against the file instead.
     private func load() async {
         error = nil
         do {
@@ -572,23 +579,42 @@ struct NoteView: View {
                 createdHere = true
             }
             let content = try await vault.readNoteInBackground(at: file)
-            if loaded { return }
-            adoptTitle(of: content)
-            if linkOrigin == nil { linkOrigin = file }
-            savedText = content
-            text = content
-            editor.update(text: content)
-            if let line = pendingLine {
-                // The text view lays out the new text after this turn, so a scroll now would find no layout.
-                // It runs on the next main-queue turn instead.
-                let reveal = editor
-                DispatchQueue.main.async { reveal.reveal(line: line) }
-                pendingLine = nil
+            if loaded {
+                // As `checkDisk`: a file that differs from the cached text is adopted when nothing is typed; with typing,
+                // a save merges both.
+                if !trashed, content != savedText {
+                    if text == savedText {
+                        adoptTitle(of: content)
+                        savedText = content
+                        text = content
+                        editor.merge(text: content)
+                    } else {
+                        flush()
+                    }
+                }
+                return
             }
-            loaded = true
+            show(content)
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// The text has landed: the title, the editor and the line a link opened at, then the editor takes input.
+    private func show(_ content: String) {
+        adoptTitle(of: content)
+        if linkOrigin == nil { linkOrigin = file }
+        savedText = content
+        text = content
+        editor.update(text: content)
+        if let line = pendingLine {
+            // The text view lays out the new text after this turn, so a scroll now would find no layout.
+            // It runs on the next main-queue turn instead.
+            let reveal = editor
+            DispatchQueue.main.async { reveal.reveal(line: line) }
+            pendingLine = nil
+        }
+        loaded = true
     }
 
     /// Debounced save: one second after the last change. While the keyboard composes, it waits another second.

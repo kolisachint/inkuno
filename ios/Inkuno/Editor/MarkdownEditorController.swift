@@ -141,6 +141,9 @@ final class MarkdownEditorController: NSObject {
     private var figureRows: [Int: CGFloat] = [:]
     /// Scrolls a table sideways. It begins only on a table row, and only when it moves mostly sideways.
     private var tablePan: UIPanGestureRecognizer?
+    /// True while `update(text:)` assigns the text. The selection change that assignment fires must not restyle: the
+    /// restyle after it styles everything.
+    private var replacingText = false
 
     // MARK: Setup
 
@@ -236,13 +239,41 @@ final class MarkdownEditorController: NSObject {
     /// Shows `text` when it differs from the view. Never during composition.
     func update(text: String) {
         guard textView.markedTextRange == nil, textView.textStorage.string != text else { return }
+        replacingText = true
         textView.text = text
+        replacingText = false
         tableOffsets = [:]
         restyleAll()
     }
 
     /// True while the keyboard composes text (a marked range): the text must not be replaced under it.
     var isComposing: Bool { textView.markedTextRange != nil }
+
+    /// Builds an editor and styles a short sample in it, once the app has launched. The first note opened after launch
+    /// otherwise pays for TextKit, the fonts and the core's first parse while its text is shown.
+    static func warmUp() {
+        let editor = MarkdownEditorController()
+        let view = editor.textView
+        view.frame = CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 800)
+        editor.update(text: """
+        # Heading
+
+        A paragraph with **bold**, *italic*, `code` and a [[link]].
+
+        - [ ] a task
+        - a bullet
+
+        ```swift
+        let x = 1
+        print(x)
+        ```
+
+        | a | b |
+        | - | - |
+        | 1 | 2 |
+        """)
+        view.layoutIfNeeded()
+    }
 
     /// Replaces the text with a merge of it (another device's change folded in), keeping the caret on the text it
     /// was in: unmoved before the first changed character, shifted by the change in length after it.
@@ -321,6 +352,8 @@ final class MarkdownEditorController: NSObject {
     /// Restyles after the caret moved. Only the line it left and the line it entered change, and the
     /// revealed lines when the caret leaves them.
     func selectionChanged() {
+        // The assignment in `update(text:)` changes the selection; `restyleAll` right after styles every line.
+        guard !replacingText else { return }
         guard textView.markedTextRange == nil else { return }
         guard textView.textStorage.string == (styledText as String) else {
             restyleAfterEdit()

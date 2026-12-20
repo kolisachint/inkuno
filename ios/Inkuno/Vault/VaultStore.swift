@@ -76,6 +76,60 @@ private func coordinatedNotePrefix(at url: URL, limit: Int) throws -> (text: Str
     return try output.get()
 }
 
+/// The texts of the notes read or written lately, least recently used dropped past `capacity`. An entry answers only
+/// while its file still has the modification date and size it was read with. A value type: the store owns it, and
+/// the tests use it alone.
+struct NoteTextCache {
+    /// A note's text and the file's modification date and size when it was read or written.
+    struct Entry: Equatable {
+        let text: String
+        let modified: Date
+        let size: Int
+    }
+
+    /// How many notes are kept.
+    let capacity: Int
+    private var entries: [URL: Entry] = [:]
+    /// The keys, least recently used first.
+    private var recency: [URL] = []
+
+    init(capacity: Int = 32) {
+        self.capacity = capacity
+    }
+
+    /// The text of `url` when its entry has this modification date and size; nil otherwise. A stale entry is dropped.
+    /// A hit counts as a use.
+    mutating func get(url: URL, modified: Date, size: Int) -> String? {
+        guard let entry = entries[url] else { return nil }
+        guard entry.modified == modified, entry.size == size else {
+            remove(url)
+            return nil
+        }
+        touch(url)
+        return entry.text
+    }
+
+    /// Stores `text` for `url` under this modification date and size, as the most recently used. Past `capacity`, the
+    /// least recently used entry goes.
+    mutating func put(_ text: String, url: URL, modified: Date, size: Int) {
+        entries[url] = Entry(text: text, modified: modified, size: size)
+        touch(url)
+        while recency.count > capacity, let oldest = recency.first {
+            remove(oldest)
+        }
+    }
+
+    private mutating func touch(_ url: URL) {
+        recency.removeAll { $0 == url }
+        recency.append(url)
+    }
+
+    private mutating func remove(_ url: URL) {
+        entries[url] = nil
+        recency.removeAll { $0 == url }
+    }
+}
+
 /// Values filled from several threads at once, one slot each, behind a lock.
 final class Slots<Value>: @unchecked Sendable {
     private var stored: [Value]
@@ -126,6 +180,8 @@ final class VaultStore {
     private var indexLoad: Task<VaultIndex, Error>?
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
+    /// The texts of the notes lately read or written, for `cachedNoteText`. Not observed: it changes on every read.
+    @ObservationIgnored private var noteTexts = NoteTextCache()
 
     /// Where the store keeps its settings; also where the folder layout remembers a folder it has settled.
     let defaults: UserDefaults
@@ -507,6 +563,8 @@ final class VaultStore {
     /// Keeps the index current after a note's text is written: the note is put in again under its path
     /// (core `update`). Nothing happens before the index is built.
     func indexNote(at url: URL, text: String) {
+        // Every write path comes here after the file is written, so the text cache is current too.
+        rememberNoteText(text, at: url)
         guard let path = relativePath(of: url) else { return }
         if indexLoad != nil { writesDuringLoad.append((path, text)) }
         guard let index else { return }
@@ -550,9 +608,35 @@ final class VaultStore {
             startDownload(of: url)
             throw VaultError.notDownloaded(url)
         }
-        return try await Task.detached(priority: .userInitiated) {
+        let text = try await Task.detached(priority: .userInitiated) {
             try coordinatedNoteText(at: url)
         }.value
+        rememberNoteText(text, at: url)
+        return text
+    }
+
+    /// The modification date and size of the file at `url`; nil when it cannot be stat'd (missing, not downloaded).
+    private static func fileStamp(at url: URL) -> (modified: Date, size: Int)? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attributes[.modificationDate] as? Date,
+              let size = attributes[.size] as? Int
+        else { return nil }
+        return (modified, size)
+    }
+
+    /// The text of the note at `url` as it was last read or written, when the file still has the modification date and
+    /// size it had then; nil otherwise. One stat, on the main thread: no coordinated read. The editor still reads the
+    /// file and corrects the text it shows (`NoteView.load`).
+    func cachedNoteText(at url: URL) -> String? {
+        guard let stamp = Self.fileStamp(at: url) else { return nil }
+        return noteTexts.get(url: url.standardizedFileURL, modified: stamp.modified, size: stamp.size)
+    }
+
+    /// Remembers `text` as the text of the note at `url`, with the file's date and size now. Nothing when the file
+    /// cannot be stat'd.
+    func rememberNoteText(_ text: String, at url: URL) {
+        guard let stamp = Self.fileStamp(at: url) else { return }
+        noteTexts.put(text, url: url.standardizedFileURL, modified: stamp.modified, size: stamp.size)
     }
 
     /// The first `limit` bytes of a note's text, off the main thread (`coordinatedNotePrefix`). The same placeholder rule

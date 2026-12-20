@@ -650,6 +650,9 @@ struct TreeView: View {
         guard let head = try? await vault.readNotePrefixInBackground(at: entry.url, limit: Self.excerptBytes) else {
             return (entry.url, key, nil)
         }
+        // A short note's whole text: opening it shows at once (`VaultStore.cachedNoteText`). The store is main-actor
+        // isolated, so this awaits the hop back to the main actor.
+        if head.complete { await vault.rememberNoteText(head.text, at: entry.url) }
         var excerpt = NoteExcerpt.of(head.text)
         if excerpt.isEmpty, !head.complete, let text = try? await vault.readNoteInBackground(at: entry.url) {
             excerpt = NoteExcerpt.of(text)
