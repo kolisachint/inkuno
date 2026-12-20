@@ -23,7 +23,7 @@ struct HomeView: View {
     @State private var fileAction: FileAction?
 
     /// The daily note as Home shows it: its file, its tasks and the first line of its text.
-    private struct DailyNote: Sendable {
+    struct DailyNote: Sendable, Equatable {
         let url: URL
         let modified: Date?
         let tasks: [TaskItem]
@@ -75,7 +75,7 @@ struct HomeView: View {
                 notice = InkNotice(line, duration: 4)
             }
             _ = try? await vault.loadIndex(refresh: true)
-            await reload()
+            await reload(force: true)
             openPalette()
         }
         // A tab root: no system bar above the big title; its compose button sits in the header row (`eyebrow`).
@@ -84,18 +84,20 @@ struct HomeView: View {
         .inkTabBar()
         .inkNotice($notice)
         .fileActions($fileAction, notice: $notice)
-        .task { await reload() }
-        // A note left blank is dropped on leave, and a toggle or edit changes the lists, so they recount when the
-        // stack pops back to Home. A push does not recount: it runs while the transition plays.
+        // The kept lists are shown at once; the vault is read again only when it changed or the lists are older than a minute.
+        .onAppear { showCached() }
+        .task { await refreshIfNeeded() }
+        // A note left blank is dropped on leave, and a toggle or edit changes the lists, so they are checked when the
+        // stack pops back to Home. A push does not check: it runs while the transition plays.
         .onChange(of: path.count) { old, new in
-            if new < old { Task { await reload() } }
+            if new < old { Task { await refreshIfNeeded() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
-            Task { await reload() }
+            Task { await reload(force: true) }
         }
-        // Home was left on another tab: its tab stack stays alive, so the lists are read again when it is shown.
+        // Home was left on another tab: its tab stack stays alive, so it is checked when it is shown again.
         .onChange(of: nav.tab) { _, tab in
-            if tab == .home { Task { await reload() } }
+            if tab == .home { Task { await refreshIfNeeded() } }
         }
         .alert("Inkuno", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
@@ -497,27 +499,59 @@ struct HomeView: View {
         }
     }
 
-    /// Reads the vault off the main thread and fills every list of Home from it: one walk of the folders, the notes
-    /// whose date moved (`TaskBook` keeps the others), the task filter and the index for recall, all in the
-    /// background. Only the assignments run on the main thread, so a back swipe or a tap is never held up.
-    private func reload() async {
-        guard let walk = try? await vault.walkInBackground() else { return }
+    /// Shows the kept lists of Home, if there are any. Only assignments that differ are made.
+    private func showCached() {
+        guard let cached = ViewCache.shared.home(in: vault) else { return }
+        show(cached.value)
+    }
+
+    /// Reads Home again unless the kept lists are fresh (`ViewCache.isFresh`): when the vault changed, or they are older
+    /// than a minute, the lists are read in the background and swapped in where they differ.
+    private func refreshIfNeeded() async {
+        guard !ViewCache.shared.isFresh(ViewCache.shared.home(in: vault), in: vault) else { return }
+        await reload()
+    }
+
+    /// Reads the vault off the main thread and fills every list of Home from it: one walk of the folders (shared with
+    /// Tasks and the Notes count, `ViewCache.walk`), the notes whose date moved (`TaskBook` keeps the others), the task
+    /// filter and the index for recall, all in the background. The result is kept in `ViewCache` and shown. `force`
+    /// walks the folders again even when the kept walk is fresh (a pull to refresh). Only the assignments run on the main
+    /// thread, so a back swipe or a tap is never held up.
+    private func reload(force: Bool = false) async {
+        let started = ViewCache.shared.readStamp(in: vault)
+        guard let walk = try? await ViewCache.shared.walk(in: vault, force: force) else { return }
         let snapshots = await TaskBook.shared.snapshots(in: vault, walk: walk)
         let todayISO = DayISO.of(.now)
         let dailyName = VaultStore.dailyNoteFileName(for: .now)
-        let root = vault.vaultURL
         let query = TasksView.defaultQuery
         let lists = await Task.detached(priority: .userInitiated) {
             Self.lists(snapshots: snapshots, dailyName: dailyName, today: todayISO, query: query)
         }.value
-        today = todayISO
-        daily = lists.daily
-        dueTasks = lists.due
-        let pages = root.map { Self.pageRows(RecentPages(vault: $0).visits(), root: $0) } ?? []
-        recentNotes = Self.mergedRecent(notes: lists.recent, pages: pages)
-        recall = (try? await vault.loadIndex().recall(
+        let recall = (try? await vault.loadIndex().recall(
             today: CoreDates.ymd(.now), nowUnix: Int64(Date.now.timeIntervalSince1970)
         )) ?? []
+        let home = HomeSnapshot(
+            today: todayISO, daily: lists.daily, dueTasks: lists.due, noteRows: lists.recent, recall: recall
+        )
+        ViewCache.shared.setHome(home, started: started, in: vault)
+        show(home)
+    }
+
+    /// Assigns the lists of `home` to the screen, each one only where it differs from what is shown. The pages opened
+    /// last are read now (opening a page does not change the vault), and merged with the notes of `home`.
+    private func show(_ home: HomeSnapshot) {
+        if today != home.today { today = home.today }
+        if daily != home.daily { daily = home.daily }
+        if dueTasks != home.dueTasks { dueTasks = home.dueTasks }
+        let rows = recentRows(home)
+        if recentNotes != rows { recentNotes = rows }
+        if recall != home.recall { recall = home.recall }
+    }
+
+    /// The Recent rows of `home`: its notes merged with the HTML pages opened last that are still on disk.
+    private func recentRows(_ home: HomeSnapshot) -> [RecentNote] {
+        let pages = vault.vaultURL.map { Self.pageRows(RecentPages(vault: $0).visits(), root: $0) } ?? []
+        return Self.mergedRecent(notes: home.noteRows, pages: pages)
     }
 
     /// What Home lists, worked out from the notes read: off the main thread.

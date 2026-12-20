@@ -182,6 +182,11 @@ final class VaultStore {
     private var writesDuringLoad: [(path: String, body: String?)] = []
     /// The texts of the notes lately read or written, for `cachedNoteText`. Not observed: it changes on every read.
     @ObservationIgnored private var noteTexts = NoteTextCache()
+    /// How many changes the vault has had under this store (`markChanged`). A view cache answers only while the count is
+    /// the one it was read at (`ViewCache`). Not observed: no view draws it.
+    @ObservationIgnored private(set) var changeCount = 0
+    /// The observers of the change notifications (`observeChanges`), kept for the life of the store.
+    @ObservationIgnored private var changeObservers: [NSObjectProtocol] = []
 
     /// Where the store keeps its settings; also where the folder layout remembers a folder it has settled.
     let defaults: UserDefaults
@@ -197,6 +202,7 @@ final class VaultStore {
     /// The app's store: restores the folder from the saved bookmark.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        observeChanges()
         #if DEBUG
         // Debug builds only: `-InkunoVaultPath <absolute path>` opens that folder, with no picker or bookmark.
         if let path = defaults.string(forKey: Self.debugVaultPathKey) {
@@ -215,10 +221,37 @@ final class VaultStore {
     /// A store on a known folder with no bookmark and no security scope. Used by tests.
     init(vaultURL: URL, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        observeChanges()
         self.vaultURL = vaultURL
     }
 
     var hasVault: Bool { vaultURL != nil }
+
+    // MARK: Change count
+
+    /// Records a change of the vault. Each write of this store calls it (`indexNote`, `indexRemoved`), as does a change
+    /// another app or device made (see `observeChanges`) and a vault switch (`chooseVault`). A view cache reads again
+    /// only when the count has moved.
+    func markChanged() {
+        changeCount += 1
+    }
+
+    /// Counts the change notifications: `inkunoVaultChanged` (posted after a file action or a conflict copy is written)
+    /// and `inkunoAppBecameActive` (the app is back in front, and another device may have changed the folder). Observed
+    /// once, here, so every view cache sees the same count. Delivered at once when posted on the main thread, so a view
+    /// that reads the count right after the post sees the change.
+    private func observeChanges() {
+        for name in [Notification.Name.inkunoVaultChanged, .inkunoAppBecameActive] {
+            let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.markChanged() }
+                } else {
+                    Task { @MainActor [weak self] in self?.markChanged() }
+                }
+            }
+            changeObservers.append(observer)
+        }
+    }
 
     /// The vault-relative path of a file inside the vault (`ideas/plan.md`); nil outside it.
     func relativePath(of url: URL) -> String? {
@@ -256,6 +289,7 @@ final class VaultStore {
         vaultURL = url
         index = nil
         lastError = nil
+        markChanged()
     }
 
     private func restoreBookmark() {
@@ -563,7 +597,8 @@ final class VaultStore {
     /// Keeps the index current after a note's text is written: the note is put in again under its path
     /// (core `update`). Nothing happens before the index is built.
     func indexNote(at url: URL, text: String) {
-        // Every write path comes here after the file is written, so the text cache is current too.
+        // Every write path comes here after the file is written, so the text cache is current too, and so is the count.
+        markChanged()
         rememberNoteText(text, at: url)
         guard let path = relativePath(of: url) else { return }
         if indexLoad != nil { writesDuringLoad.append((path, text)) }
@@ -575,6 +610,7 @@ final class VaultStore {
     /// Keeps the index current after `url` left its place: a note is taken out of the index; a folder's
     /// notes change paths, so the index is dropped and built again on its next use.
     func indexRemoved(at url: URL, isFolder: Bool) {
+        markChanged()
         if !isFolder, indexLoad != nil, let path = relativePath(of: url) { writesDuringLoad.append((path, nil)) }
         guard index != nil else { return }
         if isFolder {
@@ -784,6 +820,7 @@ final class VaultStore {
             let target = (wanted as NSString).deletingLastPathComponent + "/" + fileName
             if !FileManager.default.fileExists(atPath: url.path) {
                 try coordinateWrite(url) { try data.write(to: $0, options: .withoutOverwriting) }
+                markChanged()
                 return (fileName, InkunoCore.attachmentLink(notePath: notePath, target: target))
             }
             if (try? Data(contentsOf: url)) == data {
