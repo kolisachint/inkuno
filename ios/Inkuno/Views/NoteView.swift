@@ -154,7 +154,7 @@ struct NoteView: View {
     }
 
     /// Another note where this note is, for the folder button's menu.
-    private struct Sibling: Hashable {
+    private struct Sibling: Hashable, Sendable {
         let url: URL
         let title: String
     }
@@ -234,13 +234,32 @@ struct NoteView: View {
                 .accessibilityIdentifier("figure.done")
             }
         }
+        .overlay {
+            ZStack {
+                if showLinkPalette {
+                    PaletteSheet(
+                        onOpen: { route in
+                            if case .note(let picked) = route {
+                                pickedNote = picked
+                            }
+                            showLinkPalette = false
+                        },
+                        initialQuery: linkQuery,
+                        focusSearch: true,
+                        onClose: { showLinkPalette = false }
+                    )
+                    .transition(.opacity)
+                }
+            }
+            .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: showLinkPalette)
+        }
         .task(id: exitFocusTap) {
             guard exitFocusTap > 0 else { return }
             try? await Task.sleep(for: .seconds(3.5))
             guard !Task.isCancelled else { return }
             showExitFocus = false
         }
-        .task(id: file) { loadSiblings() }
+        .task(id: file) { await loadSiblings() }
         .onChange(of: text) { _, _ in scheduleSave() }
         .onChange(of: panelRequest) { _, request in openRequested(request) }
         .onChange(of: formatRequest) { _, request in applyRequested(request) }
@@ -248,6 +267,12 @@ struct NoteView: View {
             openRequested(panelRequest)
             applyRequested(formatRequest)
             wireEditor()
+            // The text on the first frame, when the note was read or written lately: `load()` reads the file again and
+            // corrects it. Not for a note being created, which `load()` makes first.
+            if !loaded, !createIfMissing, let cached = vault.cachedNoteText(at: file) {
+                if !isScratch, vault.takeCreated(file) { createdHere = true }
+                show(cached, reveal: false)
+            }
             nav.noteOpened(file)
             if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
             presenter?.watch(file)
@@ -297,16 +322,10 @@ struct NoteView: View {
                 _ = editor.commentLine(draft.line, said: said)
             }
         }
-        .sheet(isPresented: $showLinkPalette, onDismiss: openPickedNote) {
-            PaletteSheet(
-                onOpen: { route in
-                    if case .note(let picked) = route {
-                        pickedNote = picked
-                    }
-                    showLinkPalette = false
-                },
-                initialQuery: linkQuery
-            )
+        // The link palette is an overlay: it covers the note, its bar and the editor with the same short fade as the
+        // other overlays. Its field takes the keyboard from the editor, and the note it picks opens once it has gone.
+        .onChange(of: showLinkPalette) { _, shown in
+            if !shown { openPickedNote() }
         }
         .sheet(item: $openedComment) { comment in
             CommentPopover(
@@ -507,30 +526,42 @@ struct NoteView: View {
         showExitFocus = false
     }
 
-    /// Reads the other notes where this note is, for the folder button's menu: up to six, newest first.
-    private func loadSiblings() {
+    /// Reads the other notes where this note is, for the folder button's menu: up to six, newest first. The folder
+    /// is walked off the main thread (its coordinated reads can wait on iCloud), and the scratch notes with it.
+    private func loadSiblings() async {
         let here = file.standardizedFileURL
+        let location = self.location
+        let vaultURL = vault.vaultURL
         switch location {
         case .scratch:
-            let folder = ScratchStore.folder(forVault: vault.vaultURL)
-            siblings = ScratchStore.list(in: folder)
-                .filter { $0.standardizedFileURL != here }
-                .prefix(6)
-                .map { Sibling(url: $0, title: ScratchStore.title(of: $0)) }
+            let folder = ScratchStore.folder(forVault: vaultURL)
+            let found = await Task.detached(priority: .userInitiated) {
+                ScratchStore.list(in: folder)
+                    .filter { $0.standardizedFileURL != here }
+                    .prefix(6)
+                    .map { Sibling(url: $0, title: ScratchStore.title(of: $0)) }
+            }.value
+            guard !Task.isCancelled, here == file.standardizedFileURL else { return }
+            siblings = found
         case .daily, .folder:
             let folder: URL?
-            if case .folder(let url) = location { folder = url ?? vault.vaultURL } else { folder = vault.vaultURL }
-            guard let folder, let entries = try? vault.entries(in: folder) else {
+            if case .folder(let url) = location { folder = url ?? vaultURL } else { folder = vaultURL }
+            guard let folder, let walk = try? await vault.walkInBackground() else {
+                guard !Task.isCancelled, here == file.standardizedFileURL else { return }
                 siblings = []
                 return
             }
             let daily = location == .daily
-            siblings = entries
-                .filter { $0.kind == .note && $0.url.standardizedFileURL != here }
+            let parent = VaultStore.canonicalPath(folder)
+            let found = walk.notes
+                .filter { VaultStore.canonicalPath($0.url.deletingLastPathComponent()) == parent }
+                .filter { $0.url.standardizedFileURL != here }
                 .filter { !daily || NoteLocation.isDailyName($0.url.deletingPathExtension().lastPathComponent) }
                 .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
                 .prefix(6)
                 .map { Sibling(url: $0.url, title: $0.title) }
+            guard !Task.isCancelled, here == file.standardizedFileURL else { return }
+            siblings = found
         }
     }
 
@@ -549,7 +580,8 @@ struct NoteView: View {
     }
 
     /// Reads the note off the main thread, then shows it: the editor stays empty and read-only until the text lands
-    /// (the coordinated read can wait on iCloud, so it must not block the push animation).
+    /// (the coordinated read can wait on iCloud, so it must not block the push animation). A text already shown from
+    /// the cache (`onAppear`) is checked against the file instead.
     private func load() async {
         error = nil
         do {
@@ -559,23 +591,56 @@ struct NoteView: View {
             if !isScratch, vault.takeCreated(file) {
                 createdHere = true
             }
+            // A save during the read moves `savedText` on: a read begun before it may hold the file from before the
+            // save, which must not replace what was typed and saved.
+            let base = savedText
             let content = try await vault.readNoteInBackground(at: file)
-            if loaded { return }
-            adoptTitle(of: content)
-            if linkOrigin == nil { linkOrigin = file }
-            savedText = content
-            text = content
-            editor.update(text: content)
-            if let line = pendingLine {
-                // The text view lays out the new text after this turn, so a scroll now would find no layout.
-                // It runs on the next main-queue turn instead.
-                let reveal = editor
-                DispatchQueue.main.async { reveal.reveal(line: line) }
-                pendingLine = nil
+            if loaded {
+                // As `checkDisk`: a file that differs from the cached text is adopted when nothing is typed; with typing,
+                // a save merges both.
+                if !trashed, content != savedText, savedText == base {
+                    if text == savedText {
+                        adoptTitle(of: content)
+                        savedText = content
+                        text = content
+                        editor.merge(text: content)
+                    } else {
+                        flush()
+                    }
+                }
+                // The line a link opened at is revealed now: the text view has laid out the text shown on appear.
+                revealPendingLine()
+                return
             }
-            loaded = true
+            show(content)
         } catch {
             self.error = error.localizedDescription
+            // A text shown from the cache whose file cannot be read now (moved, deleted, not downloaded) goes back to
+            // read-only: a save would otherwise write the cached text over a file this view never read.
+            loaded = false
+        }
+    }
+
+    /// The text has landed: the title, the editor and the line a link opened at, then the editor takes input. Shown
+    /// from the cache on appear, the line waits for `load()` (`reveal` false): the text view is not laid out yet.
+    private func show(_ content: String, reveal: Bool = true) {
+        adoptTitle(of: content)
+        if linkOrigin == nil { linkOrigin = file }
+        savedText = content
+        text = content
+        editor.update(text: content)
+        if reveal { revealPendingLine() }
+        loaded = true
+    }
+
+    /// Scrolls to the line a link opened the note at, once.
+    private func revealPendingLine() {
+        if let line = pendingLine {
+            // The text view lays out the new text after this turn, so a scroll now would find no layout.
+            // It runs on the next main-queue turn instead.
+            let reveal = editor
+            DispatchQueue.main.async { reveal.reveal(line: line) }
+            pendingLine = nil
         }
     }
 
@@ -686,13 +751,18 @@ struct NoteView: View {
     /// vault note this session created and left blank (`drop_if_empty`).
     private func leave() {
         guard !trashed else { return }
+        let before = savedText
         flush()
         relinkFollowingTitle()
+        // The lists keep what they showed (`ViewCache`) and checked it as the stack popped, before this runs: a save
+        // or a dropped scratch note here tells them to read again.
+        var changed = savedText != before
         if isScratch {
-            ScratchStore.discardIfBlank(file)
+            if ScratchStore.discardIfBlank(file) { changed = true }
         } else if createdHere, InkunoCore.scratchIsBlank(text: text) {
             vault.discardBlankNote(at: file)
         }
+        if changed { NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil) }
     }
 
     /// The links to the note follow the name its title gave it since it opened (desktop `follow_title`): the
@@ -897,14 +967,18 @@ struct NoteView: View {
     }
 
     /// Opens the note at `noteURL` on the stack above this one, scrolled to the line of `anchor` (its heading or
-    /// block). Back returns here.
+    /// block). Back returns here. The note is read off the main thread; when it cannot be read the link opens it at
+    /// the top.
     private func showNote(_ noteURL: URL, anchor: InkunoCore.LinkAnchor) {
         guard FileManager.default.fileExists(atPath: noteURL.path) else {
             flash("No note at “\(noteURL.lastPathComponent)”.")
             return
         }
-        let line = (try? vault.readNote(at: noteURL)).flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
-        openLinked(noteURL, line.map { Int($0) })
+        Task {
+            let text = try? await vault.readNoteInBackground(at: noteURL)
+            let line = text.flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
+            openLinked(noteURL, line.map { Int($0) })
+        }
     }
 
     /// Opens the file a link names that is no note of the vault: a Markdown file opens as a note, an HTML page in the
@@ -970,6 +1044,8 @@ struct NoteView: View {
         do {
             if isScratch {
                 try ScratchStore.trash(file, in: ScratchStore.folder(forVault: vault.vaultURL))
+                // Not a store write: the lists hear of it, so the root's scratch list drops the note.
+                NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
                 notice = InkNotice("Moved “\(title)” to Trash", duration: 4)
             } else {
                 let trashedURL = try vault.trashItem(at: file)

@@ -13,6 +13,8 @@ struct TasksView: View {
 
     @State private var query = TasksView.defaultQuery
     @State private var snapshots: [NoteSnapshot] = []
+    /// The kept read the notes on screen came from (`TasksSnapshot.id`): a list is kept under it, and not under another.
+    @State private var readID: UUID?
     @State private var saved: [String] = SavedTaskFilters.load()
     @State private var showHelp = false
     @State private var notice: InkNotice?
@@ -39,6 +41,8 @@ struct TasksView: View {
         // The big title is the serif one in the content, as on Home; the navigation bar keeps the small title.
         .navigationTitle("Tasks")
         .navigationBarTitleDisplayMode(.inline)
+        // A tab root hides the system bar (the info button then sits in the title row); pushed Tasks keeps it.
+        .toolbar(path.isEmpty ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             // The prototype has no bar title: a blank principal item hides the "Tasks" above, which stays for Back.
             ToolbarItem(placement: .principal) {
@@ -53,8 +57,18 @@ struct TasksView: View {
                 .accessibilityLabel("Filter syntax")
             }
         }
-        .refreshable { await reload() }
-        .task { await reload() }
+        .refreshable { await reload(force: true) }
+        // The kept tasks are shown at once; the vault is read again only when it changed or they are older than a minute.
+        .onAppear { showCached() }
+        .task { await refreshIfNeeded() }
+        // Another device's change, or a file action elsewhere in the app: the tasks are read again.
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
+            Task { await reload(force: true) }
+        }
+        // The tab stack stays alive, so the tasks are checked when Tasks is shown again.
+        .onChange(of: nav.tab) { _, tab in
+            if tab == .tasks { Task { await refreshIfNeeded() } }
+        }
         // A new query refilters the notes already read; typing on cancels the older run.
         .task(id: query) { await refilter() }
         .inkNotice($notice)
@@ -82,22 +96,38 @@ struct TasksView: View {
                     .padding(.bottom, 16)
                 results(current)
             }
-            .padding(.top, 4)
+            .padding(.top, InkMetrics.pageTopSpacing)
             .padding(.bottom, 32)
         }
     }
 
     // MARK: Parts
 
-    /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in.
+    /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in. At the tab root the
+    /// info button sits at the right of the row (the system bar is hidden there); pushed, it stays in the bar.
     private var title: some View {
-        Text("Tasks")
-            .font(InkType.serif(34, style: .largeTitle))
-            .tracking(-0.68)
-            .foregroundStyle(InkColor.ink)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, InkMetrics.listMarginH)
-            .padding(.bottom, 16)
+        HStack(spacing: 8) {
+            Text("Tasks")
+                .font(InkType.serif(34, style: .largeTitle))
+                .tracking(-0.68)
+                .foregroundStyle(InkColor.ink)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("tasks.title")
+            if path.isEmpty {
+                Spacer(minLength: 0)
+                Button {
+                    showHelp = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter syntax")
+            }
+        }
+        .padding(.horizontal, InkMetrics.listMarginH)
+        .padding(.bottom, InkMetrics.headerContentSpacing)
     }
 
     /// The filter field, as the prototype's `.fbox`: 48 pt high, a 13 pt radius, a hairline border.
@@ -268,22 +298,59 @@ struct TasksView: View {
 
     // MARK: Actions
 
-    private func reload() async {
-        let read = await TaskBook.shared.snapshots(in: vault)
-        snapshots = read
-        totalOpen = await Task.detached(priority: .userInitiated) {
+    /// Shows the kept tasks, if there are any: the notes, the open count, and the list of the query when it was kept.
+    private func showCached() {
+        guard let cached = ViewCache.shared.tasks(in: vault) else { return }
+        apply(cached.value)
+    }
+
+    /// Reads the tasks again unless the kept ones are fresh (`ViewCache.isFresh`).
+    private func refreshIfNeeded() async {
+        guard !ViewCache.shared.isFresh(ViewCache.shared.tasks(in: vault), in: vault) else { return }
+        await reload()
+    }
+
+    /// Assigns the notes and the open count of `read` to the screen, each only where it differs, and takes its read as
+    /// the one the lists belong to.
+    private func apply(_ read: TasksSnapshot) {
+        if snapshots != read.snapshots { snapshots = read.snapshots }
+        if totalOpen != read.totalOpen { totalOpen = read.totalOpen }
+        readID = read.id
+    }
+
+    /// Reads the notes through the shared vault walk (`ViewCache.walk`; `force` walks again even when it is fresh), counts
+    /// the open tasks off the main thread, keeps the result in `ViewCache` and shows it, then filters it for the query.
+    private func reload(force: Bool = false) async {
+        let started = ViewCache.shared.readStamp(in: vault)
+        guard let walk = try? await ViewCache.shared.walk(in: vault, force: force) else { return }
+        let read = await TaskBook.shared.snapshots(in: vault, walk: walk)
+        let totalOpen = await Task.detached(priority: .userInitiated) {
             read.reduce(0) { sum, note in sum + tasksInNote(text: note.text).filter { !$0.done }.count }
         }.value
+        let snapshot = TasksSnapshot(snapshots: read, totalOpen: totalOpen)
+        // The vault changed during the read: what it read may be older than what another read shows; read again.
+        guard started.matches(vault) else { return await reload() }
+        ViewCache.shared.setTasks(snapshot, started: started, in: vault)
+        apply(snapshot)
         await refilter()
     }
 
-    /// Filters the notes read for the query in the background, and keeps the result only if the query and the notes
-    /// are still the ones it was worked out for.
+    /// Filters the notes read for the query, in the background, or takes the list kept for it under this read. A list
+    /// worked out here is kept under the read, and it is shown only if the query and the notes are still the ones it
+    /// was worked out for.
     private func refilter() async {
+        guard let read = readID else { return }
         let (query, snapshots, today) = (query, snapshots, today)
-        let result = await Task.detached(priority: .userInitiated) {
-            TaskBook.filter(query, over: snapshots, today: today)
-        }.value
+        let key = TasksSnapshot.FilterKey(query: query, today: today)
+        let result: FilterResult
+        if let kept = ViewCache.shared.taskFilter(key, read: read, in: vault) {
+            result = kept
+        } else {
+            result = await Task.detached(priority: .userInitiated) {
+                TaskBook.filter(query, over: snapshots, today: today)
+            }.value
+            ViewCache.shared.setTaskFilter(result, for: key, read: read, in: vault)
+        }
         guard !Task.isCancelled, query == self.query, snapshots.count == self.snapshots.count else { return }
         current = result
     }

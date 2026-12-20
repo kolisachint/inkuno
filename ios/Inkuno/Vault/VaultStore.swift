@@ -76,6 +76,60 @@ private func coordinatedNotePrefix(at url: URL, limit: Int) throws -> (text: Str
     return try output.get()
 }
 
+/// The texts of the notes read or written lately, least recently used dropped past `capacity`. An entry answers only
+/// while its file still has the modification date and size it was read with. A value type: the store owns it, and
+/// the tests use it alone.
+struct NoteTextCache {
+    /// A note's text and the file's modification date and size when it was read or written.
+    struct Entry: Equatable {
+        let text: String
+        let modified: Date
+        let size: Int
+    }
+
+    /// How many notes are kept.
+    let capacity: Int
+    private var entries: [URL: Entry] = [:]
+    /// The keys, least recently used first.
+    private var recency: [URL] = []
+
+    init(capacity: Int = 32) {
+        self.capacity = capacity
+    }
+
+    /// The text of `url` when its entry has this modification date and size; nil otherwise. A stale entry is dropped.
+    /// A hit counts as a use.
+    mutating func get(url: URL, modified: Date, size: Int) -> String? {
+        guard let entry = entries[url] else { return nil }
+        guard entry.modified == modified, entry.size == size else {
+            remove(url)
+            return nil
+        }
+        touch(url)
+        return entry.text
+    }
+
+    /// Stores `text` for `url` under this modification date and size, as the most recently used. Past `capacity`, the
+    /// least recently used entry goes.
+    mutating func put(_ text: String, url: URL, modified: Date, size: Int) {
+        entries[url] = Entry(text: text, modified: modified, size: size)
+        touch(url)
+        while recency.count > capacity, let oldest = recency.first {
+            remove(oldest)
+        }
+    }
+
+    private mutating func touch(_ url: URL) {
+        recency.removeAll { $0 == url }
+        recency.append(url)
+    }
+
+    private mutating func remove(_ url: URL) {
+        entries[url] = nil
+        recency.removeAll { $0 == url }
+    }
+}
+
 /// Values filled from several threads at once, one slot each, behind a lock.
 final class Slots<Value>: @unchecked Sendable {
     private var stored: [Value]
@@ -126,6 +180,13 @@ final class VaultStore {
     private var indexLoad: Task<VaultIndex, Error>?
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
+    /// The texts of the notes lately read or written, for `cachedNoteText`. Not observed: it changes on every read.
+    @ObservationIgnored private var noteTexts = NoteTextCache()
+    /// How many changes the vault has had under this store (`markChanged`). A view cache answers only while the count is
+    /// the one it was read at (`ViewCache`). Not observed: no view draws it.
+    @ObservationIgnored private(set) var changeCount = 0
+    /// The observers of the change notifications (`observeChanges`), kept for the life of the store.
+    @ObservationIgnored private var changeObservers: [NSObjectProtocol] = []
 
     /// Where the store keeps its settings; also where the folder layout remembers a folder it has settled.
     let defaults: UserDefaults
@@ -141,6 +202,7 @@ final class VaultStore {
     /// The app's store: restores the folder from the saved bookmark.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        observeChanges()
         #if DEBUG
         // Debug builds only: `-InkunoVaultPath <absolute path>` opens that folder, with no picker or bookmark.
         if let path = defaults.string(forKey: Self.debugVaultPathKey) {
@@ -159,10 +221,37 @@ final class VaultStore {
     /// A store on a known folder with no bookmark and no security scope. Used by tests.
     init(vaultURL: URL, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        observeChanges()
         self.vaultURL = vaultURL
     }
 
     var hasVault: Bool { vaultURL != nil }
+
+    // MARK: Change count
+
+    /// Records a change of the vault. Each write of this store calls it (`indexNote`, `indexRemoved`), as does a change
+    /// another app or device made (see `observeChanges`) and a vault switch (`chooseVault`). A view cache reads again
+    /// only when the count has moved.
+    func markChanged() {
+        changeCount += 1
+    }
+
+    /// Counts the change notifications: `inkunoVaultChanged` (posted after a file action or a conflict copy is written)
+    /// and `inkunoAppBecameActive` (the app is back in front, and another device may have changed the folder). Observed
+    /// once, here, so every view cache sees the same count. Delivered at once when posted on the main thread, so a view
+    /// that reads the count right after the post sees the change.
+    private func observeChanges() {
+        for name in [Notification.Name.inkunoVaultChanged, .inkunoAppBecameActive] {
+            let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.markChanged() }
+                } else {
+                    Task { @MainActor [weak self] in self?.markChanged() }
+                }
+            }
+            changeObservers.append(observer)
+        }
+    }
 
     /// The vault-relative path of a file inside the vault (`ideas/plan.md`); nil outside it.
     func relativePath(of url: URL) -> String? {
@@ -200,6 +289,7 @@ final class VaultStore {
         vaultURL = url
         index = nil
         lastError = nil
+        markChanged()
     }
 
     private func restoreBookmark() {
@@ -286,6 +376,19 @@ final class VaultStore {
     /// Folders first, then notes, pages and images. Hidden entries (`.trash`, `.DS_Store`) are skipped; other files are ignored.
     func entries(in folder: URL) throws -> [VaultEntry] {
         try coordinateRead(folder) { try Self.scan($0) }
+    }
+
+    /// `entries(in:)` on the calling thread, for a view that reads a folder off the main thread (`TreeView.reload`):
+    /// the coordinated read can wait on the file provider. Nonisolated: no store state.
+    nonisolated static func entriesInBackground(_ folder: URL) throws -> [VaultEntry] {
+        var coordinationError: NSError?
+        var output: Result<[VaultEntry], Error>?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &coordinationError) { coordinated in
+            output = Result { try scan(coordinated) }
+        }
+        if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+        guard let output else { throw VaultError.coordination("no result") }
+        return try output.get()
     }
 
     /// Every note under the vault, found recursively. Used by the palette and the recall cards.
@@ -494,6 +597,9 @@ final class VaultStore {
     /// Keeps the index current after a note's text is written: the note is put in again under its path
     /// (core `update`). Nothing happens before the index is built.
     func indexNote(at url: URL, text: String) {
+        // Every write path comes here after the file is written, so the text cache is current too, and so is the count.
+        markChanged()
+        rememberNoteText(text, at: url)
         guard let path = relativePath(of: url) else { return }
         if indexLoad != nil { writesDuringLoad.append((path, text)) }
         guard let index else { return }
@@ -504,6 +610,7 @@ final class VaultStore {
     /// Keeps the index current after `url` left its place: a note is taken out of the index; a folder's
     /// notes change paths, so the index is dropped and built again on its next use.
     func indexRemoved(at url: URL, isFolder: Bool) {
+        markChanged()
         if !isFolder, indexLoad != nil, let path = relativePath(of: url) { writesDuringLoad.append((path, nil)) }
         guard index != nil else { return }
         if isFolder {
@@ -537,9 +644,45 @@ final class VaultStore {
             startDownload(of: url)
             throw VaultError.notDownloaded(url)
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try coordinatedNoteText(at: url)
+        // The file is stat'd before it is read: a write landing in between leaves a stamp newer than the text, which
+        // then never answers (`cachedNoteText`), never an old text under the new stamp.
+        let read = try await Task.detached(priority: .userInitiated) {
+            let stamp = VaultStore.fileStamp(at: url)
+            return (text: try coordinatedNoteText(at: url), stamp: stamp)
         }.value
+        if let stamp = read.stamp { remember(read.text, at: url, stamp: stamp) }
+        return read.text
+    }
+
+    /// The modification date and size of the file at `url`; nil when it cannot be stat'd (missing, not downloaded).
+    nonisolated private static func fileStamp(at url: URL) -> (modified: Date, size: Int)? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attributes[.modificationDate] as? Date,
+              let size = attributes[.size] as? Int
+        else { return nil }
+        return (modified, size)
+    }
+
+    /// The text of the note at `url` as it was last read or written, when the file still has the modification date and
+    /// size it had then; nil otherwise. One stat, on the main thread: no coordinated read. The editor still reads the
+    /// file and corrects the text it shows (`NoteView.load`).
+    func cachedNoteText(at url: URL) -> String? {
+        guard let stamp = Self.fileStamp(at: url) else { return nil }
+        return noteTexts.get(url: url.standardizedFileURL, modified: stamp.modified, size: stamp.size)
+    }
+
+    /// Remembers `text` as the text of the note at `url`, with the file's date and size now. Nothing when the file
+    /// cannot be stat'd.
+    func rememberNoteText(_ text: String, at url: URL) {
+        guard let stamp = Self.fileStamp(at: url) else { return }
+        remember(text, at: url, stamp: stamp)
+    }
+
+    /// Remembers `text` under `stamp` only when the file's size is the text's UTF-8 length: a text that is not the
+    /// whole file (a failed read written as "", a stamp taken after another write) is never kept.
+    private func remember(_ text: String, at url: URL, stamp: (modified: Date, size: Int)) {
+        guard stamp.size == text.utf8.count else { return }
+        noteTexts.put(text, url: url.standardizedFileURL, modified: stamp.modified, size: stamp.size)
     }
 
     /// The first `limit` bytes of a note's text, off the main thread (`coordinatedNotePrefix`). The same placeholder rule
@@ -550,9 +693,13 @@ final class VaultStore {
             startDownload(of: url)
             throw VaultError.notDownloaded(url)
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try coordinatedNotePrefix(at: url, limit: limit)
+        let read = try await Task.detached(priority: .userInitiated) {
+            let stamp = VaultStore.fileStamp(at: url)
+            return (head: try coordinatedNotePrefix(at: url, limit: limit), stamp: stamp)
         }.value
+        // A short note read whole (a list's excerpt, an open-notes card): opening it then shows at once.
+        if read.head.complete, let stamp = read.stamp { remember(read.head.text, at: url, stamp: stamp) }
+        return read.head
     }
 
     /// Saves a note atomically (temporary file, then rename), through file coordination.
@@ -673,6 +820,7 @@ final class VaultStore {
             let target = (wanted as NSString).deletingLastPathComponent + "/" + fileName
             if !FileManager.default.fileExists(atPath: url.path) {
                 try coordinateWrite(url) { try data.write(to: $0, options: .withoutOverwriting) }
+                markChanged()
                 return (fileName, InkunoCore.attachmentLink(notePath: notePath, target: target))
             }
             if (try? Data(contentsOf: url)) == data {

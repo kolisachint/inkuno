@@ -112,7 +112,7 @@ struct FloatingBarBackground<S: InsettableShape>: View {
 }
 
 /// The open-notes button (prototype v6.2 `.ntab`): two squares with the count of open notes in the front one. Beside
-/// the tab bar on a tab's page, inside the note bar on a note. It opens the open-notes sheet.
+/// the tab bar on a tab's page, inside the note bar on a note. It shows the open-notes overlay.
 struct OpenNotesButton: View {
     @Environment(Navigator.self) private var nav
     /// The button's width and height.
@@ -167,15 +167,17 @@ struct OpenNotesGlyph: Shape {
     }
 }
 
-/// The open notes (prototype v6.2 `tabsHTML`), like Safari's tab view: a two-column grid of cards, Home always first,
-/// then each open note with its folder and the start of its text, the note on screen outlined in the accent. A tap
-/// goes to the card; its × takes it off the list.
-struct OpenNotesSheet: View {
+/// The open notes (prototype v6.2 `tabsHTML`), like Safari's tab view: a full-screen overlay over the app, with a
+/// header (the count, and Done) and a two-column grid of cards, Home always first, then each open note with its folder
+/// and the start of its text, the note on screen outlined in the accent. A tap goes to the card at once, with no slide;
+/// its × takes it off the list. RootView shows it over the tab bar, with a short fade (`Navigator.showOpenNotes`).
+struct OpenNotesOverlay: View {
     @Environment(VaultStore.self) private var vault
     @Environment(Navigator.self) private var nav
-    @Environment(\.dismiss) private var dismiss
-    /// The start of each open note's text, read when the sheet opens.
+    /// The start of each open note's text, read when the overlay shows.
     @State private var excerpts: [URL: String] = [:]
+    /// The first line of each scratch note among the open notes, read off the main thread with the excerpts.
+    @State private var scratchTitles: [URL: String] = [:]
 
     /// The open notes still on disk.
     private var notes: [URL] {
@@ -185,14 +187,15 @@ struct OpenNotesSheet: View {
     var body: some View {
         let shown = notes
         let current = nav.currentNote?.standardizedFileURL
-        NavigationStack {
+        VStack(spacing: 0) {
+            header(count: shown.count)
             ScrollView {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                     spacing: 12
                 ) {
                     card(title: "Home", line: "Today, tasks and recent notes", current: false, close: nil) {
-                        open(.home)
+                        open { nav.goHome() }
                     }
                     ForEach(shown, id: \.self) { url in
                         card(
@@ -201,31 +204,37 @@ struct OpenNotesSheet: View {
                             current: url == current,
                             close: { nav.closeOpenNote(url) }
                         ) {
-                            open(.note(url))
+                            open { nav.goToNote(url) }
                         }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                Text("Swipe along the note bar to move between open notes.")
-                    .font(InkType.caption)
-                    .foregroundStyle(InkColor.soft)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
             }
-            .background(InkColor.ground)
-            .navigationTitle(countLabel(n: UInt64(clamping: shown.count), one: "open note", many: "open notes"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .fontWeight(.semibold)
-                        .accessibilityIdentifier("open-notes.done")
-                }
-            }
-            .task(id: shown) { await loadExcerpts(shown) }
         }
+        .background(InkColor.ground.ignoresSafeArea())
+        .accessibilityAddTraits(.isModal)
+        .onAppear {
+            // A focused editor under the overlay would keep the keyboard up and take the typing.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .task(id: shown) { await loadExcerpts(shown) }
+    }
+
+    /// The header: the count of open notes, and Done, which hides the overlay.
+    private func header(count: Int) -> some View {
+        HStack(spacing: 12) {
+            Text(countLabel(n: UInt64(clamping: count), one: "open note", many: "open notes"))
+                .font(InkType.scaled(17, weight: .semibold))
+                .foregroundStyle(InkColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button("Done") { nav.showOpenNotes = false }
+                .fontWeight(.semibold)
+                .accessibilityIdentifier("open-notes.done")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     /// One card: its title (15 pt SemiBold), a soft line under it, and a close button at its top right.
@@ -273,10 +282,14 @@ struct OpenNotesSheet: View {
         }
     }
 
-    /// A card's title: the note's name, or a scratch note's first line.
+    /// A card's title: the note's name, or a scratch note's first line (read with the excerpts; its name until
+    /// then, as `FileOps.title` reads only the URL).
     private func title(of url: URL) -> String {
         let scratch = ScratchStore.folder(forVault: vault.vaultURL)
-        return ScratchStore.holds(url, in: scratch) ? ScratchStore.title(of: url) : FileOps.title(of: url)
+        if ScratchStore.holds(url, in: scratch), let title = scratchTitles[url] {
+            return title
+        }
+        return FileOps.title(of: url)
     }
 
     /// A card's line: where the note sits, then the start of its text.
@@ -286,17 +299,50 @@ struct OpenNotesSheet: View {
         return excerpt.isEmpty ? place : "\(place) · \(excerpt)"
     }
 
-    /// Goes to a card once the sheet has gone (`Navigator.runQueuedOpen`).
-    private func open(_ target: Navigator.QueuedOpen) {
-        nav.queuedOpen = target
-        dismiss()
+    /// Goes to a card at once, with no slide: `go` runs in a transaction that disables animations, then the overlay
+    /// hides (its fade animates, over the page that is already there).
+    private func open(_ go: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, go)
+        nav.showOpenNotes = false
     }
 
-    /// Reads the start of each note's text off the main thread.
+    /// Reads the start of each open note's text off the main thread, several at once (the first 1 KB, or the whole
+    /// note when that holds no text line), and the title of each scratch note among them. A note already read is
+    /// not read again.
     private func loadExcerpts(_ notes: [URL]) async {
-        for url in notes where excerpts[url] == nil {
-            guard let text = try? await vault.readNoteInBackground(at: url) else { continue }
-            excerpts[url] = NoteExcerpt.of(text)
+        let vault = self.vault
+        let scratchFolder = ScratchStore.folder(forVault: vault.vaultURL)
+        let scratch = notes.filter { ScratchStore.holds($0, in: scratchFolder) }
+        let titles = await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: scratch.map { ($0, ScratchStore.title(of: $0)) })
+        }.value
+        guard !Task.isCancelled else { return }
+        for (url, title) in titles { scratchTitles[url] = title }
+
+        let unread = notes.filter { excerpts[$0] == nil }
+        let results = await withTaskGroup(of: (URL, String?).self) { group in
+            for url in unread {
+                group.addTask {
+                    guard let head = try? await vault.readNotePrefixInBackground(at: url, limit: 1024) else {
+                        return (url, nil)
+                    }
+                    var excerpt = NoteExcerpt.of(head.text)
+                    if excerpt.isEmpty, !head.complete, let text = try? await vault.readNoteInBackground(at: url) {
+                        excerpt = NoteExcerpt.of(text)
+                    }
+                    return (url, excerpt)
+                }
+            }
+            var found: [(URL, String?)] = []
+            for await result in group { found.append(result) }
+            return found
+        }
+        guard !Task.isCancelled else { return }
+        for (url, excerpt) in results {
+            guard let excerpt else { continue }
+            excerpts[url] = excerpt
         }
     }
 }

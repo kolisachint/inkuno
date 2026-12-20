@@ -1407,12 +1407,17 @@ Build decisions live in `docs/design/ios.md`.
   stack; a tap on the tab on screen pops it to its first page, or scrolls that page to its top. Search
   opens the palette with its field focused, and Return opens the first result. Home is titled "Home":
   the daily note card, Today and overdue ("Open Tasks" switches to the Tasks tab), Recent, From a month
-  ago; New note is the toolbar's compose button. The Notes tab's root is titled "Notes": folders (icon,
+  ago; New note is the compose button in the header row. The Notes tab's root is titled "Notes": folders (icon,
   count, chevron), notes (icon, title, age), Scratch, then More (Trash with its count, Settings) and the
   line "N notes in <folder>". A folder page has its name as a big title with a ▾ that opens its path
   (Notes › … › folder, each opening that folder in the Notes tab); Back names the parent; the toolbar has
   compose and the folder options (sliders). Empty folders say "This folder is empty." Pull-down on Home
   and in the tree still opens the palette.
+- Tab-root headers (v6.4): Home, Notes and Tasks hide the system bar; the header row is the serif title with
+  its actions at the right (compose, sliders, info), a shared 16 pt below the safe area
+  (`InkMetrics.pageTopSpacing`) and 16 pt to the first content (`InkMetrics.headerContentSpacing`). Pushed pages
+  keep the system bar with Back and their toolbar icons. An open note's first line is the same 16 pt from the
+  safe area.
 - Note bar: a note has no top bar (the edge swipe still goes back). A floating pill at the bottom holds
   Back, the folder name with ▾ (Daily for the daily note, Scratch for a scratch note; the menu has the
   path and up to six other notes there), the note options (sliders: Outline, comments, versions; Focus:

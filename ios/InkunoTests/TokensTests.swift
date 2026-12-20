@@ -112,6 +112,8 @@ final class TokensTests: XCTestCase {
     }
 
     func testMetricsAndRadiiFromSpec() {
+        XCTAssertEqual(InkMetrics.pageTopSpacing, 16)
+        XCTAssertEqual(InkMetrics.headerContentSpacing, 16)
         XCTAssertEqual(InkMetrics.rowMinHeight, 44)
         XCTAssertEqual(InkMetrics.gridGap, 12)
         XCTAssertEqual(InkRadius.card, 16)

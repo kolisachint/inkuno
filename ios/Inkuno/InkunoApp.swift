@@ -59,6 +59,7 @@ struct RootView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(Navigator.self) private var nav
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPalette = false
     /// The palette was opened by the tab bar's Search: its field takes the keyboard at once.
     @State private var paletteFocus = false
@@ -102,16 +103,33 @@ struct RootView: View {
 
     var body: some View {
         if vault.hasVault, let root = vault.vaultURL {
-            let tab = nav.tab
-            NavigationStack(path: path(for: tab)) {
-                tabRoot(tab, root: root, path: path(for: tab))
-                    .navigationDestination(for: Route.self) { route in
-                        destination(for: route, path: path(for: tab))
+            // One stack per tab inside a TabView: a tab switch only brings its stack forward, so Home, the tree
+            // and Tasks keep their lists, scroll position and loads instead of being built again (the single
+            // stack with `.id(tab)` rebuilt everything per switch). Each tab's routes live in `Navigator.stacks`;
+            // the TabView keeps the tab off screen out of touches and VoiceOver, which a ZStack of stacks did not.
+            // The system bar is hidden: the pages carry the floating pill themselves (`inkTabBar`).
+            TabView(selection: Binding(get: { nav.tab }, set: { nav.select($0) })) {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    NavigationStack(path: path(for: tab)) {
+                        // The system tab bar stays hidden on every page of the tab (root and pushed alike):
+                        // hiding it on the TabView itself does nothing, the pages carry the pill (`inkTabBar`).
+                        tabRoot(tab, root: root, path: path(for: tab))
+                            .toolbar(.hidden, for: .tabBar)
+                            .navigationDestination(for: Route.self) { route in
+                                destination(for: route, path: path(for: tab))
+                                    .toolbar(.hidden, for: .tabBar)
+                            }
                     }
+                    .tag(tab)
+                    .tabItem { Text(tab.rawValue.capitalized) }
+                }
             }
-            // A new stack for each tab: the stack of the tab left is kept as routes (`Navigator.stacks`), and comes
-            // back when its tab is chosen again.
-            .id(tab)
+            .toolbar(.hidden, for: .tabBar)
+            // The editor's first use builds TextKit and the fonts: done a moment after launch, not while the first note opens.
+            .task {
+                guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                MarkdownEditorController.warmUp()
+            }
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.
@@ -142,29 +160,50 @@ struct RootView: View {
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
                 nav.noteRenamed(from: old, to: new)
             }
-            .sheet(isPresented: $showPalette, onDismiss: sendQueued) {
-                PaletteSheet(
-                    onOpen: { route in
-                        queuedRoute = route
-                        showPalette = false
-                    },
-                    currentNote: paletteNote,
-                    onPanelTab: { tab in
-                        guard let url = nav.currentNote else { return }
-                        queuedPanel = PanelRequest(url: url, tab: tab)
-                    },
-                    onFormat: { format in
-                        guard let url = nav.currentNote else { return }
-                        queuedFormat = FormatRequest(url: url, format: format)
-                    },
-                    focusSearch: paletteFocus
-                )
+            // The palette hides at once (no sheet to dismiss), so what it queued is sent now, and the keyboard goes with it.
+            .onChange(of: showPalette) { _, shown in
+                guard !shown else { return }
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                sendQueued()
             }
-            .sheet(
-                isPresented: Binding(get: { nav.showOpenNotes }, set: { nav.showOpenNotes = $0 }),
-                onDismiss: { nav.runQueuedOpen() }
-            ) {
-                OpenNotesSheet()
+            // The open-notes overlay sits over the tab bar and the pages, with a short fade; no sheet to slide up.
+            // The pages under the overlay leave VoiceOver while it is up, and while the palette is up.
+            .accessibilityHidden(nav.showOpenNotes || showPalette)
+            .overlay {
+                // The fade is scoped to the overlay: the page swap a card makes under it stays instant.
+                ZStack {
+                    if nav.showOpenNotes {
+                        OpenNotesOverlay()
+                            .transition(.opacity)
+                    }
+                }
+                .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: nav.showOpenNotes)
+            }
+            // The palette is an overlay above the open-notes one, with the same short fade, and it is up at once.
+            .overlay {
+                ZStack {
+                    if showPalette {
+                        PaletteSheet(
+                            onOpen: { route in
+                                queuedRoute = route
+                                showPalette = false
+                            },
+                            currentNote: paletteNote,
+                            onPanelTab: { tab in
+                                guard let url = nav.currentNote else { return }
+                                queuedPanel = PanelRequest(url: url, tab: tab)
+                            },
+                            onFormat: { format in
+                                guard let url = nav.currentNote else { return }
+                                queuedFormat = FormatRequest(url: url, format: format)
+                            },
+                            focusSearch: paletteFocus,
+                            onClose: { showPalette = false }
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: showPalette)
             }
         } else {
             OnboardingView()
@@ -190,11 +229,16 @@ struct RootView: View {
         case .tree(let folder):
             TreeView(folder: folder, path: path, openPalette: openPalette, notice: $notice)
         case .note(let url):
+            // A note that takes another's place on the stack (the open-notes overlay, a swipe along the note bar, a
+            // sibling) is a new route: the editor starts over for the note the route names. A rename leaves the
+            // route as it was, so the editor stays on its file, caret and undo.
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
+                .id(route)
         case .image(let url):
             ImageFileView(url: url, path: path, notice: $notice)
         case .linked(let url, let line):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
+                .id(route)
         case .page(let url):
             HTMLPageView(url: url, path: path, notice: $notice)
         case .conflict(let url):

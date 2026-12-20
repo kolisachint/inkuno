@@ -211,16 +211,13 @@ final class NavigatorTests: XCTestCase {
         XCTAssertEqual(nav.path, [])
     }
 
-    func testTheOpenNotesSheetOpensItsCardOnceItHasGone() {
+    func testACardGoesToItsNoteInPlaceOfTheNoteOnTop() {
         let nav = Navigator()
         nav.select(.notes)
-        nav.queuedOpen = .note(file("one.md"))
-        nav.runQueuedOpen()
+        nav.goToNote(file("one.md"))
         XCTAssertEqual(nav.path, [.note(file("one.md"))])
-        XCTAssertNil(nav.queuedOpen)
-        nav.queuedOpen = .home
-        nav.runQueuedOpen()
-        XCTAssertEqual(nav.tab, .home)
+        nav.goToNote(file("two.md"))
+        XCTAssertEqual(nav.path, [.note(file("two.md"))])
     }
 
     func testASwipeMovesAlongTheOpenNotesWithoutReorderingThem() {

@@ -4,8 +4,8 @@ We often draw a change in the HTML prototype first and then build it in the app,
 draw it in the prototype. This page makes that loop quick: one checklist, one map from each prototype change to
 the code, and one name for each screen, shared by the prototype and the app screenshots.
 
-The newest prototype is `inkuno-v6.3.html`. Keep the older ones: each new version links back to the one before it
-("Open v6.2").
+The newest prototype is `inkuno-v6.4.html`. Keep the older ones: each new version links back to the one before it
+("Open v6.3").
 
 ## Rules
 
@@ -18,8 +18,8 @@ The newest prototype is `inkuno-v6.3.html`. Keep the older ones: each new versio
 
 ## The loop
 
-1. Copy the newest prototype to a new version (`inkuno-v6.4.html`), change the labels (title, brand, frame
-   labels, the Version row in iPhone Settings, the Changes tab name) and add an "Open v6.3" link.
+1. Copy the newest prototype to a new version (`inkuno-v6.5.html`), change the labels (title, brand, frame
+   labels, the Version row in iPhone Settings, the Changes tab name) and add an "Open v6.4" link.
 2. Read the Changes table of the version you build. For each row, find its line in the map below, or add one.
 3. Build it. Add an end-to-end test in `crates/inkuno/src/shell/tests/` (the navigation tests in `navigation.rs`
    show the pattern) and a help row in `shell/keymap.rs` for a new action, then run `make docs`.
@@ -119,7 +119,9 @@ Desktop numbers are the rows of the v6.2 Changes table.
 iPhone rows (5 to 13): `ios/Inkuno/Model/Navigator.swift` (the place and history model),
 `Views/TabBar.swift`, `Views/NoteBar.swift`, `Views/NoteView.swift`, `Views/TreeView.swift`,
 `Views/HomeView.swift`, `Views/PaletteSheet.swift`; tests in `ios/InkunoTests/NavigatorTests.swift` and the
-walk in `ios/InkunoUITests/InkunoWalkTests.swift`.
+walk in `ios/InkunoUITests/InkunoWalkTests.swift`. The v6.4 header spacing (Changes row 23) is
+`InkMetrics.pageTopSpacing` / `headerContentSpacing` in `Tokens.swift`, used by `HomeView`, `TasksView`,
+`TreeView` and the note editor's top inset; tab roots carry their actions in the title row.
 
 Where the app led and the prototype followed (v6.3): the Editor rows (fonts, formatting bar, line numbers,
 revision author, assistant command), the Files rows (scratch folder, open last notes, config files), the
@@ -145,6 +147,9 @@ the pull request what a downstream app gets. On a Mac, the iPhone app build (bel
   vault.
 - iPhone: no swipe from the right edge to go forward, and open notes are not kept after the app closes (Changes
   row 20 in v6.3).
-- iPhone, checked on the iPhone 17 simulator: the toolbar buttons sit in the system's glass capsules and Back is
-  a round button with no "Notes" label (iOS 26); the prototype draws bare icons. List rows are taller than the
-  prototype's, and the Notes and folder titles sit a little lower, under the system bar.
+- iPhone, checked on the iPhone 17 simulator: on pushed pages the toolbar buttons sit in the system's glass
+  capsules and Back is a round button with no "Notes" label (iOS 26); the prototype draws bare icons. Since v6.4
+  the tab roots hide the system bar: the serif title is the header, its actions (compose, sliders, info) sit bare
+  at the right, 16 pt below the safe area and 16 pt above the first content (`InkMetrics.pageTopSpacing` /
+  `headerContentSpacing`); an open note's first line is the same 16 pt from the safe area. List rows are taller
+  than the prototype's.

@@ -19,7 +19,7 @@ struct TabStacks: Equatable {
 }
 
 /// The notes opened lately, most recent first, each once, at most `limit` (prototype v6.2 `noteOpened`). Home is not
-/// in the list: the open-notes sheet always shows it first.
+/// in the list: the open-notes overlay always shows it first.
 struct OpenNotes: Equatable {
     static let limit = 12
 
@@ -128,7 +128,7 @@ enum NoteLocation: Equatable {
 }
 
 /// The app's places: which tab is on screen, the stack of each tab, the open notes, and the requests the tab bar and
-/// the open-notes sheet send to the root view (search, a scroll to the top). One per app, in the environment.
+/// the open-notes overlay send to the root view (search, a scroll to the top). One per app, in the environment.
 @Observable
 @MainActor
 final class Navigator {
@@ -136,19 +136,16 @@ final class Navigator {
     var tab: AppTab = .home
     /// The stack of each tab.
     var stacks = TabStacks()
-    /// The notes opened lately, for the open-notes button and sheet.
+    /// The notes opened lately, for the open-notes button and overlay.
     var openNotes = OpenNotes()
-    /// The open-notes sheet is up.
+    /// The open-notes overlay is up.
     var showOpenNotes = false
     /// Set by the Search button of the tab bar: the root view opens the palette with its field focused.
     private(set) var searchRequest = 0
     /// Set when the tab on screen is tapped while it shows its first page: that page scrolls to its top.
     private(set) var topRequest: TopRequest?
-    /// What a card of the open-notes sheet asked for, done once the sheet has gone (a push while a sheet is still
-    /// going can be dropped by the navigation stack).
-    var queuedOpen: QueuedOpen?
     /// The notes renamed on save to follow their title, by the URL their route still holds. The route is kept, so the
-    /// open editor keeps its caret and undo; the palette and the open-notes sheet act on the new URL.
+    /// open editor keeps its caret and undo; the palette and the open-notes overlay act on the new URL.
     private(set) var renamed: [URL: URL] = [:]
     /// The note a swipe along the note bar moved to: its opening does not move it to the front of the open notes, so
     /// the next swipe goes on in the same order.
@@ -158,12 +155,6 @@ final class Navigator {
     struct TopRequest: Equatable {
         let tab: AppTab
         let id = UUID()
-    }
-
-    /// What a card of the open-notes sheet opens.
-    enum QueuedOpen: Equatable {
-        case home
-        case note(URL)
     }
 
     /// The stack of the tab on screen.
@@ -212,19 +203,21 @@ final class Navigator {
         tab = .notes
     }
 
-    /// Goes to the note at `url` (prototype v6.2 `tabGo`): it takes the place of the note on top, or is pushed over the
-    /// page on top.
+    /// Goes to the note at `url` (prototype v6.2 `tabGo`): it takes the place of the note on top, with no slide, or is
+    /// pushed over the page on top.
     func goToNote(_ url: URL) {
         switch path.last {
         case .note, .linked:
-            stacks[tab][stacks[tab].count - 1] = .note(url)
+            withoutAnimation {
+                stacks[tab][stacks[tab].count - 1] = .note(url)
+            }
         default:
             push(.note(url))
         }
     }
 
-    /// A swipe along the note bar: the next older (or newer) open note takes the place of the one on top, without
-    /// changing the order of the open notes. False when there is none that way.
+    /// A swipe along the note bar: the next older (or newer) open note takes the place of the one on top, with no
+    /// slide, without changing the order of the open notes. False when there is none that way.
     func swipeNote(from url: URL, older: Bool) -> Bool {
         let current = renamed[url] ?? url
         guard let next = openNotes.neighbour(of: current, older: older),
@@ -238,16 +231,6 @@ final class Navigator {
     func goHome() {
         stacks[.home] = []
         tab = .home
-    }
-
-    /// Runs what a card of the open-notes sheet asked for, once the sheet has gone.
-    func runQueuedOpen() {
-        guard let open = queuedOpen else { return }
-        queuedOpen = nil
-        switch open {
-        case .home: goHome()
-        case .note(let url): goToNote(url)
-        }
     }
 
     /// A note view opened the note at `url`: it moves to the front of the open notes, unless a swipe along the note
@@ -282,8 +265,14 @@ final class Navigator {
         openNotes = OpenNotes()
         renamed = [:]
         swipedTo = nil
-        queuedOpen = nil
         showOpenNotes = false
+    }
+
+    /// Runs `change` with no animation, so the navigation stack applies it at once.
+    private func withoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     /// The routes of a stack up to the first one whose file is gone (a blank new note dropped on leave, a note moved
