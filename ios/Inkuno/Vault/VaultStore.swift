@@ -608,15 +608,18 @@ final class VaultStore {
             startDownload(of: url)
             throw VaultError.notDownloaded(url)
         }
-        let text = try await Task.detached(priority: .userInitiated) {
-            try coordinatedNoteText(at: url)
+        // The file is stat'd before it is read: a write landing in between leaves a stamp newer than the text, which
+        // then never answers (`cachedNoteText`), never an old text under the new stamp.
+        let read = try await Task.detached(priority: .userInitiated) {
+            let stamp = VaultStore.fileStamp(at: url)
+            return (text: try coordinatedNoteText(at: url), stamp: stamp)
         }.value
-        rememberNoteText(text, at: url)
-        return text
+        if let stamp = read.stamp { remember(read.text, at: url, stamp: stamp) }
+        return read.text
     }
 
     /// The modification date and size of the file at `url`; nil when it cannot be stat'd (missing, not downloaded).
-    private static func fileStamp(at url: URL) -> (modified: Date, size: Int)? {
+    nonisolated private static func fileStamp(at url: URL) -> (modified: Date, size: Int)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let modified = attributes[.modificationDate] as? Date,
               let size = attributes[.size] as? Int
@@ -636,6 +639,13 @@ final class VaultStore {
     /// cannot be stat'd.
     func rememberNoteText(_ text: String, at url: URL) {
         guard let stamp = Self.fileStamp(at: url) else { return }
+        remember(text, at: url, stamp: stamp)
+    }
+
+    /// Remembers `text` under `stamp` only when the file's size is the text's UTF-8 length: a text that is not the
+    /// whole file (a failed read written as "", a stamp taken after another write) is never kept.
+    private func remember(_ text: String, at url: URL, stamp: (modified: Date, size: Int)) {
+        guard stamp.size == text.utf8.count else { return }
         noteTexts.put(text, url: url.standardizedFileURL, modified: stamp.modified, size: stamp.size)
     }
 
@@ -647,9 +657,13 @@ final class VaultStore {
             startDownload(of: url)
             throw VaultError.notDownloaded(url)
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try coordinatedNotePrefix(at: url, limit: limit)
+        let read = try await Task.detached(priority: .userInitiated) {
+            let stamp = VaultStore.fileStamp(at: url)
+            return (head: try coordinatedNotePrefix(at: url, limit: limit), stamp: stamp)
         }.value
+        // A short note read whole (a list's excerpt, an open-notes card): opening it then shows at once.
+        if read.head.complete, let stamp = read.stamp { remember(read.head.text, at: url, stamp: stamp) }
+        return read.head
     }
 
     /// Saves a note atomically (temporary file, then rename), through file coordination.
