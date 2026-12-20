@@ -508,7 +508,9 @@ struct HomeView: View {
     /// Reads Home again unless the kept lists are fresh (`ViewCache.isFresh`): when the vault changed, or they are older
     /// than a minute, the lists are read in the background and swapped in where they differ.
     private func refreshIfNeeded() async {
-        guard !ViewCache.shared.isFresh(ViewCache.shared.home(in: vault), in: vault) else { return }
+        let cached = ViewCache.shared.home(in: vault)
+        // A new day changes the Today card and the due list, whatever the age of the kept read.
+        guard !ViewCache.shared.isFresh(cached, in: vault) || cached?.value.today != DayISO.of(.now) else { return }
         await reload()
     }
 
@@ -533,6 +535,8 @@ struct HomeView: View {
         let home = HomeSnapshot(
             today: todayISO, daily: lists.daily, dueTasks: lists.due, noteRows: lists.recent, recall: recall
         )
+        // The vault changed during the read: what it read may be older than what another read shows; read again.
+        guard started.matches(vault) else { return await reload() }
         ViewCache.shared.setHome(home, started: started, in: vault)
         show(home)
     }

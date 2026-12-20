@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import InkunoCore
 @testable import Inkuno
 
 /// The freshness rules of `ViewCache`: a kept result answers while the vault has the change count it was read at, and

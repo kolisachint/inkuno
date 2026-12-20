@@ -738,13 +738,18 @@ struct NoteView: View {
     /// vault note this session created and left blank (`drop_if_empty`).
     private func leave() {
         guard !trashed else { return }
+        let before = savedText
         flush()
         relinkFollowingTitle()
+        // The lists keep what they showed (`ViewCache`) and checked it as the stack popped, before this runs: a save
+        // or a dropped scratch note here tells them to read again.
+        var changed = savedText != before
         if isScratch {
-            ScratchStore.discardIfBlank(file)
+            if ScratchStore.discardIfBlank(file) { changed = true }
         } else if createdHere, InkunoCore.scratchIsBlank(text: text) {
             vault.discardBlankNote(at: file)
         }
+        if changed { NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil) }
     }
 
     /// The links to the note follow the name its title gave it since it opened (desktop `follow_title`): the
@@ -1026,6 +1031,8 @@ struct NoteView: View {
         do {
             if isScratch {
                 try ScratchStore.trash(file, in: ScratchStore.folder(forVault: vault.vaultURL))
+                // Not a store write: the lists hear of it, so the root's scratch list drops the note.
+                NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
                 notice = InkNotice("Moved “\(title)” to Trash", duration: 4)
             } else {
                 let trashedURL = try vault.trashItem(at: file)

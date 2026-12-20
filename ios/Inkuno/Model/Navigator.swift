@@ -144,9 +144,6 @@ final class Navigator {
     private(set) var searchRequest = 0
     /// Set when the tab on screen is tapped while it shows its first page: that page scrolls to its top.
     private(set) var topRequest: TopRequest?
-    /// What a card of the open-notes list asked for, to be run once a sheet has gone. The overlay goes to its card at
-    /// once and no longer sets this; `runQueuedOpen` is kept for the navigator's tests.
-    var queuedOpen: QueuedOpen?
     /// The notes renamed on save to follow their title, by the URL their route still holds. The route is kept, so the
     /// open editor keeps its caret and undo; the palette and the open-notes overlay act on the new URL.
     private(set) var renamed: [URL: URL] = [:]
@@ -158,12 +155,6 @@ final class Navigator {
     struct TopRequest: Equatable {
         let tab: AppTab
         let id = UUID()
-    }
-
-    /// What a card of the open-notes list opens.
-    enum QueuedOpen: Equatable {
-        case home
-        case note(URL)
     }
 
     /// The stack of the tab on screen.
@@ -242,16 +233,6 @@ final class Navigator {
         tab = .home
     }
 
-    /// Runs what a card of the open-notes list asked for, once a sheet has gone.
-    func runQueuedOpen() {
-        guard let open = queuedOpen else { return }
-        queuedOpen = nil
-        switch open {
-        case .home: goHome()
-        case .note(let url): goToNote(url)
-        }
-    }
-
     /// A note view opened the note at `url`: it moves to the front of the open notes, unless a swipe along the note
     /// bar brought it.
     func noteOpened(_ url: URL) {
@@ -284,7 +265,6 @@ final class Navigator {
         openNotes = OpenNotes()
         renamed = [:]
         swipedTo = nil
-        queuedOpen = nil
         showOpenNotes = false
     }
 

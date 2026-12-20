@@ -548,6 +548,8 @@ struct TreeView: View {
                 noteCount = (try? await ViewCache.shared.walk(in: vault, force: force))?.notes.count
             }
             guard !Task.isCancelled, folder == self.folder else { return }
+            // The vault changed during the read: what it read may be older than what another read shows; read again.
+            guard started.matches(vault) else { return await reload() }
             let snapshot = TreeSnapshot(
                 entries: read.entries, childCounts: read.childCounts, pageTitles: read.pageTitles,
                 scratches: read.scratches, trashCount: read.trashCount, noteCount: noteCount, excerpts: excerpts

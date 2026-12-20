@@ -328,6 +328,8 @@ struct TasksView: View {
             read.reduce(0) { sum, note in sum + tasksInNote(text: note.text).filter { !$0.done }.count }
         }.value
         let snapshot = TasksSnapshot(snapshots: read, totalOpen: totalOpen)
+        // The vault changed during the read: what it read may be older than what another read shows; read again.
+        guard started.matches(vault) else { return await reload() }
         ViewCache.shared.setTasks(snapshot, started: started, in: vault)
         apply(snapshot)
         await refilter()

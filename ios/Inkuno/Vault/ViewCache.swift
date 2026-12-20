@@ -12,7 +12,7 @@ struct ReadStamp {
     let date: Date
 
     /// Whether `vault` is still in the state the read began in: the same folder, and no change since.
-    func matches(_ vault: VaultStore) -> Bool {
+    @MainActor func matches(_ vault: VaultStore) -> Bool {
         root == vault.vaultURL && changeCount == vault.changeCount
     }
 }

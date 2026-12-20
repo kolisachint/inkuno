@@ -179,13 +179,18 @@ struct RootView: View {
                 )
             }
             // The open-notes overlay sits over the tab bar and the pages, with a short fade; no sheet to slide up.
+            // The pages under the overlay leave VoiceOver while it is up.
+            .accessibilityHidden(nav.showOpenNotes)
             .overlay {
-                if nav.showOpenNotes {
-                    OpenNotesOverlay()
-                        .transition(.opacity)
+                // The fade is scoped to the overlay: the page swap a card makes under it stays instant.
+                ZStack {
+                    if nav.showOpenNotes {
+                        OpenNotesOverlay()
+                            .transition(.opacity)
+                    }
                 }
+                .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: nav.showOpenNotes)
             }
-            .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: nav.showOpenNotes)
         } else {
             OnboardingView()
         }
