@@ -102,16 +102,24 @@ struct RootView: View {
 
     var body: some View {
         if vault.hasVault, let root = vault.vaultURL {
-            let tab = nav.tab
-            NavigationStack(path: path(for: tab)) {
-                tabRoot(tab, root: root, path: path(for: tab))
-                    .navigationDestination(for: Route.self) { route in
-                        destination(for: route, path: path(for: tab))
+            // One stack per tab, all three kept alive: a tab switch only brings its stack forward, so Home, the tree
+            // and Tasks keep their lists, scroll position and loads instead of being built again. Each tab's routes
+            // live in `Navigator.stacks`. Only the tab on screen takes touches and VoiceOver.
+            ZStack {
+                let current = nav.tab
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    let active = tab == current
+                    NavigationStack(path: path(for: tab)) {
+                        tabRoot(tab, root: root, path: path(for: tab))
+                            .navigationDestination(for: Route.self) { route in
+                                destination(for: route, path: path(for: tab))
+                            }
                     }
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                }
             }
-            // A new stack for each tab: the stack of the tab left is kept as routes (`Navigator.stacks`), and comes
-            // back when its tab is chosen again.
-            .id(tab)
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.
@@ -190,11 +198,16 @@ struct RootView: View {
         case .tree(let folder):
             TreeView(folder: folder, path: path, openPalette: openPalette, notice: $notice)
         case .note(let url):
+            // A note that takes another's place on the stack (the open-notes sheet, a swipe along the note bar, a
+            // sibling) is a new route: the editor starts over for the note the route names. A rename leaves the
+            // route as it was, so the editor stays on its file, caret and undo.
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
+                .id(route)
         case .image(let url):
             ImageFileView(url: url, path: path, notice: $notice)
         case .linked(let url, let line):
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, startLine: line, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
+                .id(route)
         case .page(let url):
             HTMLPageView(url: url, path: path, notice: $notice)
         case .conflict(let url):

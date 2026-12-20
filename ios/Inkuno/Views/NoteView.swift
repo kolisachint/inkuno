@@ -154,7 +154,7 @@ struct NoteView: View {
     }
 
     /// Another note where this note is, for the folder button's menu.
-    private struct Sibling: Hashable {
+    private struct Sibling: Hashable, Sendable {
         let url: URL
         let title: String
     }
@@ -240,7 +240,7 @@ struct NoteView: View {
             guard !Task.isCancelled else { return }
             showExitFocus = false
         }
-        .task(id: file) { loadSiblings() }
+        .task(id: file) { await loadSiblings() }
         .onChange(of: text) { _, _ in scheduleSave() }
         .onChange(of: panelRequest) { _, request in openRequested(request) }
         .onChange(of: formatRequest) { _, request in applyRequested(request) }
@@ -507,30 +507,42 @@ struct NoteView: View {
         showExitFocus = false
     }
 
-    /// Reads the other notes where this note is, for the folder button's menu: up to six, newest first.
-    private func loadSiblings() {
+    /// Reads the other notes where this note is, for the folder button's menu: up to six, newest first. The folder
+    /// is walked off the main thread (its coordinated reads can wait on iCloud), and the scratch notes with it.
+    private func loadSiblings() async {
         let here = file.standardizedFileURL
+        let location = self.location
+        let vaultURL = vault.vaultURL
         switch location {
         case .scratch:
-            let folder = ScratchStore.folder(forVault: vault.vaultURL)
-            siblings = ScratchStore.list(in: folder)
-                .filter { $0.standardizedFileURL != here }
-                .prefix(6)
-                .map { Sibling(url: $0, title: ScratchStore.title(of: $0)) }
+            let folder = ScratchStore.folder(forVault: vaultURL)
+            let found = await Task.detached(priority: .userInitiated) {
+                ScratchStore.list(in: folder)
+                    .filter { $0.standardizedFileURL != here }
+                    .prefix(6)
+                    .map { Sibling(url: $0, title: ScratchStore.title(of: $0)) }
+            }.value
+            guard !Task.isCancelled, here == file.standardizedFileURL else { return }
+            siblings = found
         case .daily, .folder:
             let folder: URL?
-            if case .folder(let url) = location { folder = url ?? vault.vaultURL } else { folder = vault.vaultURL }
-            guard let folder, let entries = try? vault.entries(in: folder) else {
+            if case .folder(let url) = location { folder = url ?? vaultURL } else { folder = vaultURL }
+            guard let folder, let walk = try? await vault.walkInBackground() else {
+                guard !Task.isCancelled, here == file.standardizedFileURL else { return }
                 siblings = []
                 return
             }
             let daily = location == .daily
-            siblings = entries
-                .filter { $0.kind == .note && $0.url.standardizedFileURL != here }
+            let parent = VaultStore.canonicalPath(folder)
+            let found = walk.notes
+                .filter { VaultStore.canonicalPath($0.url.deletingLastPathComponent()) == parent }
+                .filter { $0.url.standardizedFileURL != here }
                 .filter { !daily || NoteLocation.isDailyName($0.url.deletingPathExtension().lastPathComponent) }
                 .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
                 .prefix(6)
                 .map { Sibling(url: $0.url, title: $0.title) }
+            guard !Task.isCancelled, here == file.standardizedFileURL else { return }
+            siblings = found
         }
     }
 
@@ -897,14 +909,18 @@ struct NoteView: View {
     }
 
     /// Opens the note at `noteURL` on the stack above this one, scrolled to the line of `anchor` (its heading or
-    /// block). Back returns here.
+    /// block). Back returns here. The note is read off the main thread; when it cannot be read the link opens it at
+    /// the top.
     private func showNote(_ noteURL: URL, anchor: InkunoCore.LinkAnchor) {
         guard FileManager.default.fileExists(atPath: noteURL.path) else {
             flash("No note at “\(noteURL.lastPathComponent)”.")
             return
         }
-        let line = (try? vault.readNote(at: noteURL)).flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
-        openLinked(noteURL, line.map { Int($0) })
+        Task {
+            let text = try? await vault.readNoteInBackground(at: noteURL)
+            let line = text.flatMap { InkunoCore.linkLine(text: $0, anchor: anchor) }
+            openLinked(noteURL, line.map { Int($0) })
+        }
     }
 
     /// Opens the file a link names that is no note of the vault: a Markdown file opens as a note, an HTML page in the

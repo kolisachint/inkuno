@@ -288,6 +288,19 @@ final class VaultStore {
         try coordinateRead(folder) { try Self.scan($0) }
     }
 
+    /// `entries(in:)` on the calling thread, for a view that reads a folder off the main thread (`TreeView.reload`):
+    /// the coordinated read can wait on the file provider. Nonisolated: no store state.
+    nonisolated static func entriesInBackground(_ folder: URL) throws -> [VaultEntry] {
+        var coordinationError: NSError?
+        var output: Result<[VaultEntry], Error>?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &coordinationError) { coordinated in
+            output = Result { try scan(coordinated) }
+        }
+        if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+        guard let output else { throw VaultError.coordination("no result") }
+        return try output.get()
+    }
+
     /// Every note under the vault, found recursively. Used by the palette and the recall cards.
     /// Only `.md` counts: HTML pages list through `entries(in:)` and `allPages()` instead, images through
     /// `allImages()`, so the search index never sees their markup or bytes. Placeholders keep their real
