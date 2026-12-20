@@ -160,27 +160,15 @@ struct RootView: View {
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
                 nav.noteRenamed(from: old, to: new)
             }
-            .sheet(isPresented: $showPalette, onDismiss: sendQueued) {
-                PaletteSheet(
-                    onOpen: { route in
-                        queuedRoute = route
-                        showPalette = false
-                    },
-                    currentNote: paletteNote,
-                    onPanelTab: { tab in
-                        guard let url = nav.currentNote else { return }
-                        queuedPanel = PanelRequest(url: url, tab: tab)
-                    },
-                    onFormat: { format in
-                        guard let url = nav.currentNote else { return }
-                        queuedFormat = FormatRequest(url: url, format: format)
-                    },
-                    focusSearch: paletteFocus
-                )
+            // The palette hides at once (no sheet to dismiss), so what it queued is sent now, and the keyboard goes with it.
+            .onChange(of: showPalette) { _, shown in
+                guard !shown else { return }
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                sendQueued()
             }
             // The open-notes overlay sits over the tab bar and the pages, with a short fade; no sheet to slide up.
-            // The pages under the overlay leave VoiceOver while it is up.
-            .accessibilityHidden(nav.showOpenNotes)
+            // The pages under the overlay leave VoiceOver while it is up, and while the palette is up.
+            .accessibilityHidden(nav.showOpenNotes || showPalette)
             .overlay {
                 // The fade is scoped to the overlay: the page swap a card makes under it stays instant.
                 ZStack {
@@ -190,6 +178,32 @@ struct RootView: View {
                     }
                 }
                 .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: nav.showOpenNotes)
+            }
+            // The palette is an overlay above the open-notes one, with the same short fade, and it is up at once.
+            .overlay {
+                ZStack {
+                    if showPalette {
+                        PaletteSheet(
+                            onOpen: { route in
+                                queuedRoute = route
+                                showPalette = false
+                            },
+                            currentNote: paletteNote,
+                            onPanelTab: { tab in
+                                guard let url = nav.currentNote else { return }
+                                queuedPanel = PanelRequest(url: url, tab: tab)
+                            },
+                            onFormat: { format in
+                                guard let url = nav.currentNote else { return }
+                                queuedFormat = FormatRequest(url: url, format: format)
+                            },
+                            focusSearch: paletteFocus,
+                            onClose: { showPalette = false }
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: showPalette)
             }
         } else {
             OnboardingView()

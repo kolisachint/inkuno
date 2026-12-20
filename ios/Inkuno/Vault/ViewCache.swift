@@ -154,6 +154,13 @@ final class ViewCache {
         return walk
     }
 
+    /// The last walk of `vault`, whatever its age; nil before one. The palette shows it at once, and `walk(in:)` brings
+    /// it up to date.
+    func lastWalk(in vault: VaultStore) -> VaultStore.VaultWalk? {
+        sync(vault)
+        return storedWalk?.value
+    }
+
     /// What Home showed at its last read, whatever its age; nil before one.
     func home(in vault: VaultStore) -> Stamped<HomeSnapshot>? {
         sync(vault)
