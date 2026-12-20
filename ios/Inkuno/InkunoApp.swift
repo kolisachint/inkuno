@@ -125,7 +125,10 @@ struct RootView: View {
             }
             .toolbar(.hidden, for: .tabBar)
             // The editor's first use builds TextKit and the fonts: done a moment after launch, not while the first note opens.
-            .task { try? await Task.sleep(for: .milliseconds(600)); MarkdownEditorController.warmUp() }
+            .task {
+                guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                MarkdownEditorController.warmUp()
+            }
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.

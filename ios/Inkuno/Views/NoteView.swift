@@ -252,7 +252,7 @@ struct NoteView: View {
             // corrects it. Not for a note being created, which `load()` makes first.
             if !loaded, !createIfMissing, let cached = vault.cachedNoteText(at: file) {
                 if !isScratch, vault.takeCreated(file) { createdHere = true }
-                show(cached)
+                show(cached, reveal: false)
             }
             nav.noteOpened(file)
             if presenter == nil { presenter = NoteFilePresenter { checkDisk() } }
@@ -578,11 +578,14 @@ struct NoteView: View {
             if !isScratch, vault.takeCreated(file) {
                 createdHere = true
             }
+            // A save during the read moves `savedText` on: a read begun before it may hold the file from before the
+            // save, which must not replace what was typed and saved.
+            let base = savedText
             let content = try await vault.readNoteInBackground(at: file)
             if loaded {
                 // As `checkDisk`: a file that differs from the cached text is adopted when nothing is typed; with typing,
                 // a save merges both.
-                if !trashed, content != savedText {
+                if !trashed, content != savedText, savedText == base {
                     if text == savedText {
                         adoptTitle(of: content)
                         savedText = content
@@ -592,21 +595,33 @@ struct NoteView: View {
                         flush()
                     }
                 }
+                // The line a link opened at is revealed now: the text view has laid out the text shown on appear.
+                revealPendingLine()
                 return
             }
             show(content)
         } catch {
             self.error = error.localizedDescription
+            // A text shown from the cache whose file cannot be read now (moved, deleted, not downloaded) goes back to
+            // read-only: a save would otherwise write the cached text over a file this view never read.
+            loaded = false
         }
     }
 
-    /// The text has landed: the title, the editor and the line a link opened at, then the editor takes input.
-    private func show(_ content: String) {
+    /// The text has landed: the title, the editor and the line a link opened at, then the editor takes input. Shown
+    /// from the cache on appear, the line waits for `load()` (`reveal` false): the text view is not laid out yet.
+    private func show(_ content: String, reveal: Bool = true) {
         adoptTitle(of: content)
         if linkOrigin == nil { linkOrigin = file }
         savedText = content
         text = content
         editor.update(text: content)
+        if reveal { revealPendingLine() }
+        loaded = true
+    }
+
+    /// Scrolls to the line a link opened the note at, once.
+    private func revealPendingLine() {
         if let line = pendingLine {
             // The text view lays out the new text after this turn, so a scroll now would find no layout.
             // It runs on the next main-queue turn instead.
@@ -614,7 +629,6 @@ struct NoteView: View {
             DispatchQueue.main.async { reveal.reveal(line: line) }
             pendingLine = nil
         }
-        loaded = true
     }
 
     /// Debounced save: one second after the last change. While the keyboard composes, it waits another second.
