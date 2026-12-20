@@ -61,6 +61,10 @@ struct TasksView: View {
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
             Task { await reload() }
         }
+        // The tab stack stays alive, so the tasks are read again when Tasks is shown.
+        .onChange(of: nav.tab) { _, tab in
+            if tab == .tasks { Task { await reload() } }
+        }
         // A new query refilters the notes already read; typing on cancels the older run.
         .task(id: query) { await refilter() }
         .inkNotice($notice)

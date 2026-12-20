@@ -109,6 +109,14 @@ struct TreeView: View {
                 await countNotes()
             }
         }
+        // The root's tab stack stays alive, so its lists are read again when Notes is shown.
+        .onChange(of: nav.tab) { _, tab in
+            guard isRoot, tab == .notes else { return }
+            Task {
+                await reload()
+                await countNotes()
+            }
+        }
         .inkTabBar()
     }
 
@@ -193,10 +201,11 @@ struct TreeView: View {
                 titleRow
                     .id(Self.titleRowID)
                     .listRowBackground(Color.clear)
-                    // Half the page-top token above the title: the grouped list adds its own first-section
-                    // inset, so the full token put the title lower than Home's and Tasks'.
-                    .listRowInsets(EdgeInsets(top: InkMetrics.pageTopSpacing / 2, leading: 4, bottom: InkMetrics.headerContentSpacing, trailing: 4))
+                    // Half the header gap below: the next section's header label brings its own top room (about 8 pt).
+                    .listRowInsets(EdgeInsets(top: InkMetrics.pageTopSpacing, leading: 4, bottom: InkMetrics.headerContentSpacing / 2, trailing: 4))
             }
+            // No default gap after the title: its row's bottom inset is the only space before the next header.
+            .listSectionSpacing(0)
             if !folders.isEmpty {
                 Section {
                     ForEach(folders) { entry in
@@ -285,6 +294,10 @@ struct TreeView: View {
                 }
             }
         }
+        // The grouped list's own top margin and default header height would push the title down; the title row's
+        // inset is the only space above it.
+        .contentMargins(.top, 0, for: .scrollContent)
+        .environment(\.defaultMinListHeaderHeight, 0)
     }
 
     /// At the root: Trash with its count, and Settings (prototype v6.2 Notes "More"), then the count of notes.

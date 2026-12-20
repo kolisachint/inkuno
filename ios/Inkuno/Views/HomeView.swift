@@ -93,6 +93,10 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .inkunoVaultChanged)) { _ in
             Task { await reload() }
         }
+        // Home was left on another tab: its tab stack stays alive, so the lists are read again when it is shown.
+        .onChange(of: nav.tab) { _, tab in
+            if tab == .home { Task { await reload() } }
+        }
         .alert("Inkuno", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -154,34 +158,34 @@ struct HomeView: View {
 
     // MARK: Parts
 
-    /// The header: the date eyebrow in the accent colour, above the big serif "Home" title, as the prototype's `.hhead`
-    /// sets them (13 pt SemiBold eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in), with the compose
-    /// button at the top right of the row: the tab root hides the system bar, so the button lives here.
+    /// The header: the date eyebrow in the accent colour, above a row with the big serif "Home" title and the compose
+    /// button at its right, centred on the title line. As the prototype's `.hhead` sets them (13 pt SemiBold eyebrow
+    /// 2 pt above a 38 pt serif title at -0.02 em, 22 pt in). The tab root hides the system bar, so the button lives here.
     private var eyebrow: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Self.weekdayLine(.now))
-                    .font(InkType.scaled(13, weight: .semibold))
-                    .foregroundStyle(InkColor.accent)
-                    .accessibilityIdentifier("home.eyebrow")
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Self.weekdayLine(.now))
+                .font(InkType.scaled(13, weight: .semibold))
+                .foregroundStyle(InkColor.accent)
+                .accessibilityIdentifier("home.eyebrow")
+            HStack(spacing: 8) {
                 Text("Home")
                     .font(InkType.serif(38, style: .largeTitle))
                     .tracking(-0.76)
                     .foregroundStyle(InkColor.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("home.title")
+                Spacer(minLength: 0)
+                Button {
+                    newNote()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New note")
+                .accessibilityIdentifier("home.newNote")
             }
-            Spacer(minLength: 0)
-            Button {
-                newNote()
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New note")
-            .accessibilityIdentifier("home.newNote")
         }
         .padding(.horizontal, 22)
         .padding(.top, InkMetrics.pageTopSpacing)
