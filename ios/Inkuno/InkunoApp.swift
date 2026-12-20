@@ -59,6 +59,7 @@ struct RootView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(Navigator.self) private var nav
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPalette = false
     /// The palette was opened by the tab bar's Search: its field takes the keyboard at once.
     @State private var paletteFocus = false
@@ -177,12 +178,14 @@ struct RootView: View {
                     focusSearch: paletteFocus
                 )
             }
-            .sheet(
-                isPresented: Binding(get: { nav.showOpenNotes }, set: { nav.showOpenNotes = $0 }),
-                onDismiss: { nav.runQueuedOpen() }
-            ) {
-                OpenNotesSheet()
+            // The open-notes overlay sits over the tab bar and the pages, with a short fade; no sheet to slide up.
+            .overlay {
+                if nav.showOpenNotes {
+                    OpenNotesOverlay()
+                        .transition(.opacity)
+                }
             }
+            .animation(InkMotion.resolved(.easeOut(duration: 0.15), reduceMotion: reduceMotion), value: nav.showOpenNotes)
         } else {
             OnboardingView()
         }
@@ -207,7 +210,7 @@ struct RootView: View {
         case .tree(let folder):
             TreeView(folder: folder, path: path, openPalette: openPalette, notice: $notice)
         case .note(let url):
-            // A note that takes another's place on the stack (the open-notes sheet, a swipe along the note bar, a
+            // A note that takes another's place on the stack (the open-notes overlay, a swipe along the note bar, a
             // sibling) is a new route: the editor starts over for the note the route names. A rename leaves the
             // route as it was, so the editor stays on its file, caret and undo.
             NoteView(url: url, panelRequest: $panelRequest, formatRequest: $formatRequest, notice: $notice, openLinked: openLinkedNote, openPage: openLinkedPage)
