@@ -5,12 +5,38 @@ import InkunoMarkdown
 
 extension View {
     /// The floating tab bar under a tab's page (Home, Notes and its folders, Tasks, Settings, Trash): the page's lists
-    /// end above it and scroll under it.
+    /// end above it and scroll under it. The pill itself reaches down into the bottom safe area, hovering just above
+    /// the home indicator as the system's floating bars do (`InkTabBarInset`).
     func inkTabBar() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            InkTabBar()
-        }
+        modifier(InkTabBarInset())
     }
+}
+
+/// Puts the tab bar in the bottom safe area inset, dropped into the room the home indicator takes: the pill's bottom
+/// sits `InkTabBar.homeIndicatorGap` above the indicator line, while the inset the page is given stays the bar's full
+/// height, so lists and scroll views still end clear of the pill.
+private struct InkTabBarInset: ViewModifier {
+    /// The room the bottom safe area (the home indicator) takes: read off the page's own frame, which fills the screen.
+    @State private var bottomSafeArea: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: BottomSafeAreaKey.self, value: proxy.safeAreaInsets.bottom)
+                }
+            }
+            .onPreferenceChange(BottomSafeAreaKey.self) { bottomSafeArea = $0 }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                InkTabBar(bottomSafeArea: bottomSafeArea)
+            }
+    }
+}
+
+/// The bottom safe area inset of the screen, from the page's background reader up to `InkTabBarInset`.
+private struct BottomSafeAreaKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The tab bar (prototype v6.2 `#tabbar`): a rounded pill with Home, Notes, Tasks and Search, each an icon over a small
@@ -18,8 +44,24 @@ extension View {
 /// the palette with the keyboard up. The bar steps aside while the keyboard is up (prototype v6.2 row 10).
 struct InkTabBar: View {
     @Environment(Navigator.self) private var nav
+    /// The room the screen's bottom safe area takes (the home indicator): read by `InkTabBarInset`.
+    var bottomSafeArea: CGFloat = 0
     /// The on-screen keyboard is up (a hardware keyboard's small bar does not count).
     @State private var keyboardUp = false
+
+    /// The room between the pill's bottom and the screen's bottom edge when the bar sits in the safe area (no home
+    /// indicator to clear).
+    private static let bottomPadding: CGFloat = 4
+    /// The home indicator line sits this far above the screen's bottom edge (its 5 pt bar, 8 pt up).
+    private static let homeIndicatorLine: CGFloat = 13
+    /// The room kept between the pill's bottom and the home indicator line.
+    private static let homeIndicatorGap: CGFloat = 8
+
+    /// How far the bar drops into the bottom safe area: down to `homeIndicatorGap` above the home indicator line,
+    /// and no further (a device with no home indicator keeps the bar's own bottom room).
+    private var drop: CGFloat {
+        max(0, bottomSafeArea + Self.bottomPadding - Self.homeIndicatorLine - Self.homeIndicatorGap)
+    }
 
     var body: some View {
         // A stack, not a Group: it stays on screen while empty, so it still hears the keyboard go.
@@ -54,7 +96,8 @@ struct InkTabBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
-        .padding(.bottom, 4)
+        // Negative room under the bar: its content is drawn down into the safe area, as far as `drop` says.
+        .padding(.bottom, Self.bottomPadding - drop)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tab-bar")
     }
