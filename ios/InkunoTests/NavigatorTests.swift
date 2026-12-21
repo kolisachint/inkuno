@@ -361,6 +361,96 @@ final class NavigatorTests: XCTestCase {
         XCTAssertEqual(nav.openNotes.urls.map(\.lastPathComponent), ["foo.md"])
     }
 
+    // MARK: Remembered across a relaunch (NavigatorPersistence)
+
+    private func navDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-nav-cache-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Rewrites the `version` of the cache file at `url` to `version`, keeping its payload: the way a file
+    /// written by another build of the app looks.
+    private func tamperVersion(of url: URL, to version: Int) throws {
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        object["version"] = version
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+    }
+
+    func testRememberedNavigationRoundTripsThroughDisk() throws {
+        let directory = try navDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let nav = Navigator()
+        nav.noteOpened(file("one.md"))
+        nav.noteOpened(file("two.md"))
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.push(.linked(file("one.md"), line: 3))
+        nav.select(.home)
+        nav.push(.note(file("two.md")))
+        nav.select(.notes)
+        NavigatorPersistence.save(nav, vaultRoot: root, directory: directory)
+
+        let restored = Navigator()
+        XCTAssertTrue(NavigatorPersistence.restore(into: restored, vaultRoot: root, directory: directory))
+        XCTAssertEqual(restored.tab, .notes)
+        XCTAssertEqual(restored.path, [.tree(file("A")), .linked(file("one.md"), line: 3)])
+        XCTAssertEqual(restored.openNotes.urls, [file("two.md"), file("one.md")])
+        // The other tab's stack came back too.
+        restored.select(.home)
+        XCTAssertEqual(restored.path, [.note(file("two.md"))])
+    }
+
+    func testRestoreTruncatesAStackAtItsFirstMissingFileAndDropsMissingOpenNotes() throws {
+        let directory = try navDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let nav = Navigator()
+        nav.noteOpened(file("one.md"))
+        nav.noteOpened(file("two.md"))
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.push(.note(file("one.md")))
+        nav.push(.note(file("two.md")))
+        NavigatorPersistence.save(nav, vaultRoot: root, directory: directory)
+        try FileManager.default.removeItem(at: file("one.md"))
+
+        let restored = Navigator()
+        XCTAssertTrue(NavigatorPersistence.restore(into: restored, vaultRoot: root, directory: directory))
+        XCTAssertEqual(restored.path, [.tree(file("A"))], "the stack ends at the note that is gone")
+        XCTAssertEqual(restored.openNotes.urls, [file("two.md")])
+    }
+
+    func testTransientRoutesEndTheRememberedStack() throws {
+        let directory = try navDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.push(.settings)
+        nav.push(.note(file("one.md")))
+        NavigatorPersistence.save(nav, vaultRoot: root, directory: directory)
+
+        let restored = Navigator()
+        XCTAssertTrue(NavigatorPersistence.restore(into: restored, vaultRoot: root, directory: directory))
+        XCTAssertEqual(restored.path, [.tree(file("A"))], "Settings and what was pushed past it are not remembered")
+    }
+
+    func testSavedNavigationOfAnotherVersionIsIgnored() throws {
+        let directory = try navDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.note(file("one.md")))
+        NavigatorPersistence.save(nav, vaultRoot: root, directory: directory)
+        try tamperVersion(of: NavigatorPersistence.fileURL(vaultRoot: root, directory: directory), to: 999)
+
+        let restored = Navigator()
+        XCTAssertFalse(NavigatorPersistence.restore(into: restored, vaultRoot: root, directory: directory))
+        XCTAssertEqual(restored.tab, .home)
+        XCTAssertEqual(restored.openNotes.count, 0)
+    }
+
     func testAnotherVaultStartsOver() {
         let nav = Navigator()
         nav.noteOpened(file("one.md"))

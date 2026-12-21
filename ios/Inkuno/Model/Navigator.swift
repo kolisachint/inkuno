@@ -121,6 +121,19 @@ struct OpenNotes: Equatable {
         return urls.indices.contains(next) ? urls[next] : nil
     }
 
+    /// Replaces the list with `urls` (a navigation remembered across a relaunch), capped at `limit`, each
+    /// note once, most recent first as given.
+    mutating func restore(_ urls: [URL]) {
+        var seen: Set<URL> = []
+        self.urls = urls.compactMap { url in
+            let url = Self.key(url)
+            return seen.insert(url).inserted ? url : nil
+        }
+        if self.urls.count > Self.limit {
+            self.urls.removeLast(self.urls.count - Self.limit)
+        }
+    }
+
     /// One spelling per file, so the same note opened from two places is listed once.
     private static func key(_ url: URL) -> URL {
         url.standardizedFileURL
@@ -333,6 +346,31 @@ final class Navigator {
         }
         if renamed[old] == nil { renamed[old] = new }
         openNotes.renamed(from: old, to: new)
+    }
+
+    /// The navigation as it should be remembered across a relaunch: the tab on screen, each tab's stack with
+    /// every rename followed to the file's new name, and the open notes. `NavigatorPersistence` keeps it.
+    func remembered() -> (tab: AppTab, stacks: [AppTab: [Route]], openNotes: [URL]) {
+        var stacks: [AppTab: [Route]] = [:]
+        for tab in AppTab.allCases {
+            stacks[tab] = self.stacks[tab].map { $0.following(renamed) }
+        }
+        return (tab, stacks, openNotes.urls)
+    }
+
+    /// Replaces the tab, stacks and open notes with a remembered navigation (`remembered()`), already trimmed
+    /// to files that still exist. The transient requests (search, scroll-to-top, the overlay) stay as they are.
+    func restoreRemembered(tab: AppTab, stacks: [AppTab: [Route]], openNotes: [URL]) {
+        self.tab = tab
+        var restored = TabStacks()
+        for tab in AppTab.allCases {
+            restored[tab] = stacks[tab] ?? []
+        }
+        self.stacks = restored
+        self.openNotes.restore(openNotes)
+        renamed = [:]
+        swipedTo = nil
+        showOpenNotes = false
     }
 
     /// Another vault: every stack and the open notes start over.
