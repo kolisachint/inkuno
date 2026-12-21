@@ -11,18 +11,23 @@ final class ViewCacheTests: XCTestCase {
     private var store: VaultStore!
     private var clock = Date(timeIntervalSince1970: 1_000_000)
     private var cache: ViewCache!
+    private var cacheDirectory: URL!
 
     override func setUp() async throws {
         try await super.setUp()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("inkuno-view-cache-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-view-cache-disk-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         store = VaultStore(vaultURL: root, defaults: UserDefaults(suiteName: "inkuno-view-cache-\(UUID().uuidString)")!)
-        cache = ViewCache(now: { [unowned self] in self.clock })
+        cache = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
     }
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: cacheDirectory)
         cache = nil
         store = nil
         try await super.tearDown()
@@ -139,4 +144,110 @@ final class ViewCacheTests: XCTestCase {
         let walk = try await cache.walk(in: store)
         XCTAssertEqual(walk.notes.count, 2)
     }
+    // MARK: Cached on disk, seeded stale on a relaunch
+
+    private func taskItem(_ text: String) -> TaskItem {
+        TaskItem(line: 4, done: false, text: text, title: text, due: nil, priority: 4, tags: [], repeats: nil)
+    }
+
+    /// Keeps a Home, a Tasks, a root-tree and a walk result, and writes them to the cache folder.
+    private func keepAndPersistAll() async throws {
+        let dailyURL = root.appendingPathComponent("2026-12-20.md")
+        let noteURL = root.appendingPathComponent("A/inA.md")
+        let started = cache.readStamp(in: store)
+        cache.setHome(
+            HomeSnapshot(
+                today: "2026-12-20",
+                daily: HomeView.DailyNote(url: dailyURL, modified: nil, tasks: [taskItem("daily task")], excerpt: "Daily line"),
+                dueTasks: [FoundTask(path: "A/inA.md", task: taskItem("due task"))],
+                noteRows: [
+                    HomeView.RecentNote(url: noteURL, name: "inA", folder: "A", modified: nil, excerpt: "Note line", isPage: false)
+                ],
+                recall: [RecalledNote(path: "old.md", name: "Old", line: "Recall line", days: 30)]
+            ),
+            started: started, in: store
+        )
+        cache.setTasks(
+            TasksSnapshot(
+                snapshots: [NoteSnapshot(path: "A/inA.md", url: noteURL, modified: nil, text: "# In A\n- [ ] due task\n")],
+                totalOpen: 1
+            ),
+            started: started, in: store
+        )
+        let folderURL = root.appendingPathComponent("A", isDirectory: true)
+        cache.setTree(
+            TreeSnapshot(
+                entries: [
+                    VaultEntry(url: folderURL, kind: .folder, modified: nil),
+                    VaultEntry(url: noteURL, kind: .note, modified: nil),
+                ],
+                childCounts: [folderURL: 1],
+                pageTitles: [:],
+                scratches: [],
+                trashCount: 2,
+                noteCount: 3,
+                excerpts: [noteURL: "Note line"]
+            ),
+            for: root, started: started, in: store
+        )
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        try Data("# In A\n".utf8).write(to: noteURL)
+        _ = try await cache.walk(in: store, force: true)
+        cache.persistNow(in: store)
+    }
+
+    func testRelaunchSeedsHomeTasksTreeAndWalkStaleFromDisk() async throws {
+        try await keepAndPersistAll()
+        // A new cache is the next launch: same vault, same folder, nothing in memory.
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        relaunched.seedIfNeeded(in: store)
+
+        let home = relaunched.home(in: store)
+        XCTAssertNotNil(home, "Home renders from the cache at once")
+        XCTAssertEqual(home?.value.today, "2026-12-20")
+        XCTAssertEqual(home?.value.daily?.excerpt, "Daily line")
+        XCTAssertEqual(home?.value.daily?.tasks.map(\.text), ["daily task"])
+        XCTAssertEqual(home?.value.dueTasks.map(\.path), ["A/inA.md"])
+        XCTAssertEqual(home?.value.noteRows.map(\.name), ["inA"])
+        XCTAssertEqual(home?.value.recall.first?.line, "Recall line")
+        XCTAssertTrue(relaunched.isCurrent(home, in: store), "it was read for this vault")
+        XCTAssertFalse(relaunched.isFresh(home, in: store), "but seeded stale, so Home reads again in the background")
+
+        let tasks = relaunched.tasks(in: store)
+        XCTAssertEqual(tasks?.value.snapshots.map(\.text), ["# In A\n- [ ] due task\n"])
+        XCTAssertEqual(tasks?.value.totalOpen, 1)
+        XCTAssertFalse(relaunched.isFresh(tasks, in: store))
+
+        let tree = relaunched.tree(root, in: store)
+        XCTAssertEqual(tree?.value.entries.map(\.url), [root.appendingPathComponent("A"), root.appendingPathComponent("A/inA.md")])
+        XCTAssertEqual(tree?.value.childCounts, [root.appendingPathComponent("A"): 1])
+        XCTAssertEqual(tree?.value.trashCount, 2)
+        XCTAssertEqual(tree?.value.noteCount, 3)
+        XCTAssertEqual(tree?.value.excerpts, [root.appendingPathComponent("A/inA.md"): "Note line"])
+        XCTAssertFalse(relaunched.isFresh(tree, in: store))
+
+        XCTAssertEqual(relaunched.lastWalk(in: store)?.notes.map(\.url), [root.appendingPathComponent("A/inA.md")])
+    }
+
+    func testACacheFileOfAnotherVersionSeedsNothing() async throws {
+        try await keepAndPersistAll()
+        let homeFile = ViewSnapshotStore.fileURL("home", vaultRoot: root, directory: cacheDirectory)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: homeFile)) as! [String: Any]
+        object["version"] = 999
+        try JSONSerialization.data(withJSONObject: object).write(to: homeFile)
+
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        XCTAssertNil(relaunched.home(in: store), "a format from another build is ignored, never migrated")
+        XCTAssertNotNil(relaunched.tasks(in: store), "the other files are unaffected")
+    }
+
+    func testNothingSeededWhenNothingWasKept() {
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        relaunched.seedIfNeeded(in: store)
+        XCTAssertNil(relaunched.home(in: store))
+        XCTAssertNil(relaunched.tasks(in: store))
+        XCTAssertNil(relaunched.tree(root, in: store))
+        XCTAssertNil(relaunched.lastWalk(in: store))
+    }
+
 }

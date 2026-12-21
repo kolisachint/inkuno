@@ -21,6 +21,7 @@ struct InkunoApp: App {
         // of waiting on a walk before anything shows).
         if let root = vault.vaultURL {
             NavigatorPersistence.restore(into: navigator, vaultRoot: root)
+            ViewCache.shared.seedIfNeeded(in: vault)
         }
     }
 
