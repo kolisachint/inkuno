@@ -165,6 +165,13 @@ final class MarkdownEditorController: NSObject {
         textView.isSelectable = takesInput
     }
 
+    /// The line that is live for styling: the caret's line while editing, and no line while reading, so a
+    /// read note shows every figure drawn and every marker hidden (revealed lines aside), whatever line the
+    /// caret was left on. Nil while reading, as `MarkdownStyler.style` and `FigureLayout.build` take it.
+    private var liveCaretLine: Int? {
+        reading ? nil : layouts.lineIndex(containing: styledCaret)
+    }
+
     /// Created on first use, so the controller is cheap to build inside SwiftUI state.
     private(set) lazy var textView: EditorTextView = makeTextView()
     private lazy var accessory = EditorAccessoryBar()
@@ -456,12 +463,16 @@ final class MarkdownEditorController: NSObject {
         restoreScrollAnchor(anchor, caretLocation: caret)
     }
 
-    /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
-    /// For an explicit jump to edit there (the outline, a picture); opening a note at a linked line
-    /// (`scrollLineToTop`) only scrolls, with no caret and no keyboard.
+    /// Jumps to `line` (0-based, as the outline and the comments give it). While editing (the text view is
+    /// first responder) the caret goes to its start and scrolls there. While reading, no caret is placed
+    /// and no keyboard raised: the line only scrolls to the top (`scrollLineToTop`).
     func reveal(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
+        guard textView.isFirstResponder else {
+            scrollLineToTop(line: index)
+            return
+        }
         let location = layouts[index].startUTF16
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
@@ -579,7 +590,7 @@ final class MarkdownEditorController: NSObject {
             textView.textStorage,
             layouts: layouts,
             lines: Array(styled),
-            caretLine: layouts.lineIndex(containing: styledCaret),
+            caretLine: liveCaretLine,
             revealedLines: revealedLines
         )
         undo?.enableUndoRegistration()
@@ -607,7 +618,7 @@ final class MarkdownEditorController: NSObject {
     /// lands rebuilds the layout through `figuresDidRender`.
     private func refreshFigureLayout() {
         figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
-        let caret = layouts.lineIndex(containing: styledCaret)
+        let caret = liveCaretLine
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
         let dark = traits.userInterfaceStyle == .dark
@@ -638,7 +649,7 @@ final class MarkdownEditorController: NSObject {
             }
         }
         figureFallbacks = figureFallbacks.filter { current.contains($0.key) }
-        let editing = figures.contains { $0.lines.contains(caret) }
+        let editing = caret.map { line in figures.contains { $0.lines.contains(line) } } ?? false
         if editing != figureEditing {
             figureEditing = editing
             onFigureEditing?(editing)
@@ -819,7 +830,6 @@ final class MarkdownEditorController: NSObject {
                 self?.provider.lineImages(line: line) ?? []
             }
         )
-        let caret = layouts.lineIndex(containing: styledCaret)
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
         // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
         // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
@@ -833,7 +843,7 @@ final class MarkdownEditorController: NSObject {
             limit *= 2
         }
         imageLayout = ImageLayout.build(
-            images: images, liveLine: showMarkers ? caret : nil,
+            images: images, liveLine: showMarkers ? liveCaretLine : nil,
             columnWidth: textView.textContainer.size.width,
             noteDirectory: folder, vaultRoot: vaultRoot,
             lookup: { [weak self] request in
@@ -1076,6 +1086,16 @@ final class MarkdownEditorController: NSObject {
         beginEditing(at: textView.offset(from: textView.beginningOfDocument, to: position))
     }
 
+    /// Starts editing at the end when the note holds no text (only whitespace): new, scratch and today
+    /// notes are created empty, so they open ready to write instead of as a blank read page. The note
+    /// screen calls this once the text has loaded. True when editing started.
+    @discardableResult
+    func beginEditingIfBlank() -> Bool {
+        guard InkunoCore.scratchIsBlank(text: textView.textStorage.string) else { return false }
+        beginEditing(at: (textView.textStorage.string as NSString).length)
+        return true
+    }
+
     /// VoiceOver: the note opens to read, so editing is offered as an action on the text.
     @objc private func editFromAccessibility() -> Bool {
         beginEditing(at: textView.selectedRange.location)
@@ -1108,10 +1128,17 @@ final class MarkdownEditorController: NSObject {
         textView.resignFirstResponder()
     }
 
-    /// A tap inside a figure view belongs to the figure, not to the text under it.
-    private func figureViewHit(at point: CGPoint) -> Bool {
-        let content = CGPoint(x: point.x + textView.contentOffset.x, y: point.y + textView.contentOffset.y)
-        return figureViews.values.contains { $0.frame.contains(content) }
+    /// True when `pointY` (in the text view's content coordinates) is below the last line: past the
+    /// content's end less its bottom inset. Pure, so the tests check it without a layout.
+    nonisolated static func isBelowLastLine(pointY: CGFloat, contentHeight: CGFloat, bottomInset: CGFloat) -> Bool {
+        contentHeight > 0 && pointY > contentHeight - bottomInset
+    }
+
+    /// A tap inside a figure view belongs to the figure, not to the text under it. `point` is a recognizer's
+    /// `location(in: textView)`, already in the text view's content coordinates — the space the figure
+    /// views' frames live in — so no scroll offset is added.
+    func figureViewHit(at point: CGPoint) -> Bool {
+        figureViews.values.contains { $0.frame.contains(point) }
     }
 
     // MARK: Edits
@@ -1559,6 +1586,13 @@ final class MarkdownEditorController: NSObject {
         // A tap on a figure belongs to the figure (reveal its source, open it fullscreen).
         if figureViewHit(at: point) { return }
         if copyCodeBlock(at: point) { return }
+        // A tap on the empty area below the last line while reading starts writing at the end: the common
+        // way to begin. A cheap content-height check (`point` is in content coordinates): no layout needed.
+        if reading, Self.isBelowLastLine(pointY: point.y, contentHeight: textView.contentSize.height,
+                                          bottomInset: textView.textContainerInset.bottom) {
+            beginEditing(at: (textView.text as NSString).length)
+            return
+        }
         guard let position = textView.closestPosition(to: point) else { return }
         let offset = textView.offset(from: textView.beginningOfDocument, to: position)
         let index = layouts.lineIndex(containing: offset)
@@ -1581,9 +1615,10 @@ final class MarkdownEditorController: NSObject {
         ) {
             // A tap on a box edits even while reading: the text view is editable for this edit alone, so the
             // box flips without a caret and without the keyboard.
-            let wasEditable = textView.isEditable
             textView.isEditable = true
-            defer { textView.isEditable = wasEditable }
+            // Restore through applyEditability, so isSelectable returns too: while reading the tap edit
+            // must leave the view neither editable nor selectable, with no caret and no keyboard.
+            defer { applyEditability() }
             applyEdit(edit, keepSelection: true)
         }
     }
@@ -1648,7 +1683,8 @@ final class MarkdownEditorController: NSObject {
 extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// Records the caret line as a touch begins, before the text view moves the caret for it.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touchCaretLine = layouts.lineIndex(containing: styledCaret)
+        // While reading there is no live line for a tap to keep (`handleTap`'s isLive): -1 matches nothing.
+        touchCaretLine = liveCaretLine ?? -1
         return true
     }
 
@@ -1724,6 +1760,10 @@ extension MarkdownEditorController: UITextViewDelegate {
         if readsFirst {
             reading = true
             applyEditability()
+            touchCaretLine = -1
+            // Re-render as read: no live line, so figures draw again and markers hide, and the figure
+            // Done pill goes with the caret leaving the figure (`refreshFigureLayout`).
+            restyleAll()
         }
         onEditingChanged?(false)
     }

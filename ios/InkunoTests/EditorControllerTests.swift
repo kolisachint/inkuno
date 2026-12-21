@@ -189,12 +189,29 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertTrue(isHidden(0), "leaving the block hides them again")
     }
 
-    func testRevealedOutlineLineScrollsTheCaretThere() {
+    func testRevealedOutlineLineScrollsTheCaretThereWhileEditing() {
+        hosted()
+        window?.makeKeyAndVisible()
         controller.update(text: "# One\n\n## Two")
+        controller.beginEditing(at: 0)
+        XCTAssertTrue(view.isFirstResponder, "the editing case: keyboard up")
 
         controller.reveal(line: 2)
 
         XCTAssertEqual(view.selectedRange, NSRange(location: 7, length: 0))
+    }
+
+    func testRevealWhileReadingScrollsWithoutACaret() {
+        hosted()
+        controller.readsFirst = true
+        controller.update(text: "# One\n\n## Two")
+        place(0)
+
+        controller.reveal(line: 2)
+
+        XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0), "no caret is placed while reading")
+        XCTAssertFalse(view.isFirstResponder, "and no keyboard is raised")
+        XCTAssertFalse(view.isEditable)
     }
 
     func testScrollLineToTopPutsTheLineAtTheTopWithoutACaret() {
@@ -279,6 +296,59 @@ final class EditorControllerTests: XCTestCase {
         controller.textViewDidEndEditing(view)
 
         XCTAssertFalse(view.isEditable, "the note reads again once the keyboard goes")
+    }
+
+    func testReadingHasNoLiveLineUntilEditingStartsAndAgainOnceItEnds() {
+        controller.readsFirst = true
+        controller.update(text: "# Title\n\nbody **bold**")
+        // The caret sits on line 0, but reading has no live line: its marker hides.
+        XCTAssertTrue(isHidden(0), "a read note hides the caret line's markers")
+
+        controller.beginEditing(at: 0)
+        XCTAssertFalse(isHidden(0), "editing makes the caret line live again")
+
+        // Done: leaving editing re-renders as read, markers hidden once more.
+        controller.textViewDidEndEditing(view)
+        XCTAssertTrue(isHidden(0), "ending editing hides the last caret line's markers again")
+        XCTAssertFalse(view.isEditable)
+        XCTAssertFalse(view.isSelectable)
+    }
+
+    func testBlankNoteStartsEditingAtItsEnd() {
+        controller.readsFirst = true
+        controller.update(text: "")
+        XCTAssertFalse(view.isEditable, "a blank note opens read until the host asks")
+
+        XCTAssertTrue(controller.beginEditingIfBlank())
+        XCTAssertTrue(view.isEditable)
+        XCTAssertTrue(view.isSelectable)
+        XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0))
+    }
+
+    func testWhitespaceOnlyNoteStartsEditingAtItsEnd() {
+        controller.readsFirst = true
+        controller.update(text: " \n")
+
+        XCTAssertTrue(controller.beginEditingIfBlank())
+        XCTAssertEqual(view.selectedRange.location, 2, "the caret lands at the end")
+    }
+
+    func testNonBlankNoteStaysReading() {
+        controller.readsFirst = true
+        controller.update(text: "Hello")
+
+        XCTAssertFalse(controller.beginEditingIfBlank())
+        XCTAssertFalse(view.isEditable, "a note with text still opens to read")
+    }
+
+    func testBelowTheLastLineIsPastTheContentLessItsBottomInset() {
+        // Content 500 tall with a 24 bottom inset: the last line ends at 476.
+        XCTAssertTrue(MarkdownEditorController.isBelowLastLine(pointY: 477, contentHeight: 500, bottomInset: 24))
+        XCTAssertTrue(MarkdownEditorController.isBelowLastLine(pointY: 900, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 476, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 100, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 100, contentHeight: 0, bottomInset: 24),
+                       "no content yet is never below the last line")
     }
 
     func testReadingFirstIsOffByDefault() {

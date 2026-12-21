@@ -874,6 +874,61 @@ final class FigureControllerTests: XCTestCase {
         XCTAssertEqual(editing, [true])
     }
 
+    func testFigureHitUsesContentCoordinatesWithoutAddingTheScrollOffsetAgain() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "failure lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\n[invalid mermaid syntax\n```\n")
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        let frame = views[0].frame
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+        // As a recognizer reports it (`location(in:)` is in content coordinates) it hits the figure,
+        // scrolled or not: adding the offset again would miss by exactly that much.
+        controller.textView.contentOffset = CGPoint(x: 0, y: 250)
+        XCTAssertTrue(controller.figureViewHit(at: centre), "the figure's centre in content coordinates hits")
+        XCTAssertFalse(controller.figureViewHit(at: CGPoint(x: centre.x, y: centre.y - 250)),
+                       "the same point in bounds coordinates does not")
+        XCTAssertFalse(controller.figureViewHit(at: CGPoint(x: frame.midX, y: frame.maxY + 40)))
+    }
+
+    func testReadingAfterFigureEditingDrawsTheFigureAndDropsTheDonePill() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        controller.readsFirst = true
+        let text = "before\n\n```mermaid\nA --> B\n```\n"
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        var editing: [Bool] = []
+        controller.onFigureEditing = { editing.append($0) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        // Reading: the figure draws and its source hides, though the caret rests on line 0.
+        XCTAssertEqual(figureViews(of: controller).count, 1, "the read note draws the figure")
+        func sourceHidden() -> Bool {
+            let font = controller.textView.textStorage.attribute(.font, at: 8, effectiveRange: nil) as? UIFont
+            return (font?.pointSize ?? 1) < 0.1
+        }
+        XCTAssertTrue(sourceHidden(), "the read note hides the figure's source")
+
+        // Tapping the figure edits it: source shows, Done reports.
+        controller.beginEditing(at: 10)
+        XCTAssertEqual(editing, [true])
+        XCTAssertFalse(sourceHidden(), "figure editing shows the source")
+
+        // Done: the keyboard goes and the note reads again: the figure draws, the source hides,
+        // and the Done pill is told to go.
+        controller.textViewDidEndEditing(controller.textView)
+        XCTAssertEqual(editing, [true, false])
+        XCTAssertTrue(sourceHidden(), "leaving figure editing hides the source again")
+        XCTAssertEqual(figureViews(of: controller).count, 1, "the figure draws again once read")
+    }
+
     func testTapOnABlockFigurePutsTheCaretOnTheTappedBodyLine() {
         let controller = MarkdownEditorController()
         hosted(controller)

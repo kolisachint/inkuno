@@ -645,8 +645,15 @@ struct NoteView: View {
         savedText = content
         text = content
         editor.update(text: content)
+        let opensAtLine = pendingLine != nil
         if reveal { revealPendingLine() }
         loaded = true
+        // A blank note (new, scratch, today: all created empty) opens ready to write at its end, not as a
+        // read page a tap cannot enter — unless a link opened it at a line. Next turn, once laid out.
+        if !opensAtLine {
+            let editor = editor
+            DispatchQueue.main.async { editor.beginEditingIfBlank() }
+        }
     }
 
     /// Scrolls to the line a link opened the note at, once: to the top of the screen, reading first,
