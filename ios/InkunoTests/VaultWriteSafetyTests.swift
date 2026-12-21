@@ -78,18 +78,22 @@ final class VaultWriteSafetyTests: XCTestCase {
 
     // MARK: Task flip / undo
 
-    /// An edit to another line made after the task was listed survives the flip: the flip reads the
-    /// note afresh and saves through the conflict-aware save, so the external line is kept.
+    /// An edit to another line landing after the flip's own read (the `afterRead` seam writes it there,
+    /// deterministically, in the race window between the read and the save) survives the flip: the save is
+    /// conflict-aware, so the flip merges instead of writing its stale-based text over the edit — a plain
+    /// `writeNote` of the flipped text would lose the external line.
     func testFlipPreservesExternalEditToAnotherLine() async throws {
         let note = try touch("Tasks.md", "- [ ] Buy milk\nplain\n")
         let task = try XCTUnwrap(tasksInNote(text: try store.readNote(at: note)).first)
-        try Data("- [ ] Buy milk\nexternal\nplain\n".utf8).write(to: note)
 
-        let tick = try await TaskBook.shared.flip(
-            path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store
+        let tick = try await TaskBook().flip(
+            path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store,
+            afterRead: {
+                try? Data("- [ ] Buy milk\nexternal\n".utf8).write(to: note)
+            }
         )
         XCTAssertTrue(tick.done)
-        XCTAssertEqual(try store.readNote(at: note), "- [x] Buy milk\nexternal\nplain\n")
+        XCTAssertEqual(try store.readNote(at: note), "- [x] Buy milk\nexternal\n")
     }
 
     /// The task line itself changed outside the list: the flip refuses and writes nothing.
@@ -109,12 +113,18 @@ final class VaultWriteSafetyTests: XCTestCase {
         XCTAssertEqual(try store.readNote(at: note), "- [ ] Buy oat milk\n")
     }
 
-    /// Undoing a roll puts the line back and leaves an edit to another line alone.
+    /// Undoing a roll puts the line back, and an edit to another line landing after undo's own read (the
+    /// `afterRead` seam again) survives: a plain `writeNote` of the restored text would lose it.
     func testUndoRollRestoresTheLineAndKeepsExternalEdits() async throws {
-        let note = try touch("Tasks.md", "external\n- [x] Water plants\n")
+        let note = try touch("Tasks.md", "- [x] Water plants\nplain\n")
         let tick = TaskBook.Tick(done: false, lineBefore: "- [ ] Water plants", lineAfter: "- [x] Water plants")
-        try await TaskBook.shared.undoRoll(path: "Tasks.md", line: 1, tick: tick, in: store)
-        XCTAssertEqual(try store.readNote(at: note), "external\n- [ ] Water plants\n")
+        try await TaskBook().undoRoll(
+            path: "Tasks.md", line: 0, tick: tick, in: store,
+            afterRead: {
+                try? Data("- [x] Water plants\nexternal\n".utf8).write(to: note)
+            }
+        )
+        XCTAssertEqual(try store.readNote(at: note), "- [ ] Water plants\nexternal\n")
     }
 
     // MARK: Boot and placeholder notes
