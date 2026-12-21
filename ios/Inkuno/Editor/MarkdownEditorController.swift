@@ -1130,10 +1130,11 @@ final class MarkdownEditorController: NSObject {
         contentHeight > 0 && pointY > contentHeight - bottomInset
     }
 
-    /// A tap inside a figure view belongs to the figure, not to the text under it.
-    private func figureViewHit(at point: CGPoint) -> Bool {
-        let content = CGPoint(x: point.x + textView.contentOffset.x, y: point.y + textView.contentOffset.y)
-        return figureViews.values.contains { $0.frame.contains(content) }
+    /// A tap inside a figure view belongs to the figure, not to the text under it. `point` is a recognizer's
+    /// `location(in: textView)`, already in the text view's content coordinates — the space the figure
+    /// views' frames live in — so no scroll offset is added.
+    func figureViewHit(at point: CGPoint) -> Bool {
+        figureViews.values.contains { $0.frame.contains(point) }
     }
 
     // MARK: Edits

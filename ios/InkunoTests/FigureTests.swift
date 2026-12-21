@@ -874,6 +874,27 @@ final class FigureControllerTests: XCTestCase {
         XCTAssertEqual(editing, [true])
     }
 
+    func testFigureHitUsesContentCoordinatesWithoutAddingTheScrollOffsetAgain() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "failure lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\n[invalid mermaid syntax\n```\n")
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        let frame = views[0].frame
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+        // As a recognizer reports it (`location(in:)` is in content coordinates) it hits the figure,
+        // scrolled or not: adding the offset again would miss by exactly that much.
+        controller.textView.contentOffset = CGPoint(x: 0, y: 250)
+        XCTAssertTrue(controller.figureViewHit(at: centre), "the figure's centre in content coordinates hits")
+        XCTAssertFalse(controller.figureViewHit(at: CGPoint(x: centre.x, y: centre.y - 250)),
+                       "the same point in bounds coordinates does not")
+        XCTAssertFalse(controller.figureViewHit(at: CGPoint(x: frame.midX, y: frame.maxY + 40)))
+    }
+
     func testReadingAfterFigureEditingDrawsTheFigureAndDropsTheDonePill() {
         let controller = MarkdownEditorController()
         hosted(controller)
