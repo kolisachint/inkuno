@@ -842,7 +842,9 @@ struct NoteView: View {
             linkOrigin = to
             followsTitle = false
             loadedH1 = h1Of(content: text)
-            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: from, userInfo: ["to": to])
+            // No `inkunoNoteRenamed` post here: `FileActions` already posted it for this from→to (its rename,
+            // its move, and the move Undo alike) before handing the result to `onDone`, so a second post
+            // would rename the routes twice.
         case .createdFolder:
             break
         }
