@@ -307,7 +307,7 @@ final class Navigator {
     /// follows a name under it. The stacks keep their routes, which `reachable` trims on the next tab switch.
     func itemTrashed(_ url: URL) {
         openNotes.closeUnder(url)
-        renamed.removeAll { PathRebase.isAtOrUnder($0.key, url) || PathRebase.isAtOrUnder($0.value, url) }
+        renamed = renamed.filter { !PathRebase.isAtOrUnder($0.key, url) && !PathRebase.isAtOrUnder($0.value, url) }
     }
 
     /// The item at `old` is now at `new` (a note renamed or moved, a folder renamed or moved): the open notes and
