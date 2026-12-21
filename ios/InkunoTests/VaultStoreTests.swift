@@ -271,3 +271,70 @@ final class VaultStoreTests: XCTestCase {
         bookmarkDefaults.removePersistentDomain(forName: suite)
     }
 }
+
+/// The cached index bodies (`IndexBodyCache`) and the first build that reuses them: a body answers only
+/// while its file still has the modification time it was read with.
+final class IndexBodyCacheTests: XCTestCase {
+    private var root: URL!
+    private var directory: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-index-cache-\(UUID().uuidString)", isDirectory: true)
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-index-cache-disk-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: directory)
+        try await super.tearDown()
+    }
+
+    func testBodiesRoundTripThroughDisk() {
+        let inputs = [
+            "a.md": NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1_700_000_000),
+            "B/b.md": NoteInput(path: "B/b.md", body: "# B\n", mtimeUnix: 1_700_000_100),
+        ]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), inputs)
+    }
+
+    func testABodyCacheOfAnotherVersionLoadsEmpty() throws {
+        let inputs = ["a.md": NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1)]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        let file = IndexBodyStore.fileURL(vaultRoot: root, directory: directory)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        object["version"] = 999
+        try JSONSerialization.data(withJSONObject: object).write(to: file)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), [:])
+    }
+
+    func testBodiesPastTheCapAreNotWritten() {
+        let inputs = ["big.md": NoteInput(path: "big.md", body: String(repeating: "x", count: IndexBodyCache.maxBodyBytes + 1), mtimeUnix: 1)]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), [:])
+    }
+
+    func testFirstBuildReusesACachedBodyOnlyWhileTheFileDidNotMove() throws {
+        let url = root.appendingPathComponent("a.md")
+        try Data("# On disk\n".utf8).write(to: url)
+        let modified = Date(timeIntervalSince1970: 1_700_000_000)
+        let entry = VaultEntry(url: url, kind: .note, modified: modified)
+
+        let reused = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: 1_700_000_000)]
+        )
+        XCTAssertEqual(reused.inputs.map(\.body), ["# Cached\n"], "the file has the cached body's time, so it is not read")
+
+        let moved = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: 1_700_000_100)]
+        )
+        XCTAssertEqual(moved.inputs.map(\.body), ["# On disk\n"], "the file moved since the body was read, so it is read again")
+    }
+}

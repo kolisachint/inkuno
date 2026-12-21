@@ -175,6 +175,10 @@ final class VaultStore {
     /// The modification date each indexed note had when it was read, by vault-relative path: a refresh reads again
     /// only the notes whose date moved.
     private var indexedDates: [String: Date?] = [:]
+    /// The bodies the built index was made from, by vault-relative path, when they are known in full: kept so the
+    /// next build (or the next launch, through `IndexBodyStore`) reuses a body whose file still has its
+    /// modification time instead of reading the note again. Nil until a build in this session made it whole.
+    private var indexBodies: [String: NoteInput]?
     /// The background build or refresh under way, which every caller of `loadIndex` waits on instead of starting
     /// another.
     private var indexLoad: Task<VaultIndex, Error>?
@@ -295,6 +299,7 @@ final class VaultStore {
         vaultURL = url
         restoredAtLaunch = false
         index = nil
+        indexBodies = nil
         lastError = nil
         markChanged()
     }
@@ -496,11 +501,16 @@ final class VaultStore {
     @discardableResult
     func rebuildIndex() throws -> VaultIndex {
         guard let root = vaultURL else { throw VaultError.noVault }
-        let read = try Self.readIndex(root: root, notes: try Self.walk(from: root).notes, known: [:])
+        let read = try Self.readIndex(root: root, notes: try Self.walk(from: root).notes, known: [:], cachedBodies: indexBodies ?? [:])
         let built = VaultIndex(notes: read.inputs)
         index = built
         indexedDates = read.dates
         indexVersion += 1
+        // The bodies of this build are the cache the next launch builds from (written off the main thread:
+        // this read already happened on it). No body is loaded from disk here, only reused in memory.
+        let bodies = Dictionary(read.inputs.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
+        indexBodies = bodies
+        Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
         return built
     }
 
@@ -524,8 +534,11 @@ final class VaultStore {
             // into the live index here.
             let fresh = current == nil
             let (read, built) = try await Task.detached(priority: .userInitiated) {
+                // A first build reuses the bodies the last launch cached, where each file still has the
+                // modification time its body was read with; a refresh reads its changed notes as before.
+                let cachedBodies = fresh ? IndexBodyStore.load(vaultRoot: root) : [:]
                 let notes = try Self.walk(from: root).notes
-                let read = try Self.readIndex(root: root, notes: notes, known: known)
+                let read = try Self.readIndex(root: root, notes: notes, known: known, cachedBodies: cachedBodies)
                 return (read, fresh ? VaultIndex(notes: read.inputs) : nil)
             }.value
             let target: VaultIndex
@@ -536,11 +549,21 @@ final class VaultStore {
                 for input in read.inputs { target.update(note: input) }
                 for gone in Set(known.keys).subtracting(read.dates.keys) { target.remove(path: gone) }
             }
+            // The bodies the cache is kept from, mirroring the index: a first build's are whole, a
+            // refresh merges its changed notes into the whole set and drops the gone. When no whole set
+            // is known the cache file is left alone rather than overwritten with a partial one.
+            var bodies = fresh ? [String: NoteInput]() : (self.indexBodies ?? [:])
+            let haveWholeBodies = fresh || self.indexBodies != nil
+            for input in read.inputs { bodies[input.path] = input }
+            for gone in Set(known.keys).subtracting(read.dates.keys) { bodies.removeValue(forKey: gone) }
             for write in self.writesDuringLoad {
                 if let body = write.body {
-                    target.update(note: NoteInput(path: write.path, body: body, mtimeUnix: Self.nowUnix()))
+                    let input = NoteInput(path: write.path, body: body, mtimeUnix: Self.nowUnix())
+                    target.update(note: input)
+                    bodies[input.path] = input
                 } else {
                     target.remove(path: write.path)
+                    bodies.removeValue(forKey: write.path)
                 }
             }
             self.writesDuringLoad = []
@@ -548,6 +571,10 @@ final class VaultStore {
             self.indexedDates = read.dates
             self.indexVersion += 1
             self.restoredAtLaunch = false
+            if haveWholeBodies {
+                self.indexBodies = bodies
+                Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
+            }
             return target
         }
         indexLoad = load
@@ -561,6 +588,7 @@ final class VaultStore {
                 defaults.removeObject(forKey: Self.bookmarkKey)
                 stopScopedAccess()
                 vaultURL = nil
+                indexBodies = nil
                 restoredAtLaunch = false
                 lastError = "The notes folder could not be opened. Choose it again."
             }
@@ -572,10 +600,11 @@ final class VaultStore {
     /// `known` is empty), several at once since a coordinated read can wait on the file provider. Off the main
     /// thread. Returns the downloaded notes read and every downloaded note's date.
     nonisolated static func readIndex(
-        root: URL, notes: [VaultEntry], known: [String: Date?]
+        root: URL, notes: [VaultEntry], known: [String: Date?], cachedBodies: [String: NoteInput] = [:]
     ) throws -> (inputs: [NoteInput], dates: [String: Date?]) {
         let rootPath = canonicalPath(root)
         var dates: [String: Date?] = [:]
+        var inputs: [NoteInput] = []
         var stale: [(path: String, entry: VaultEntry)] = []
         for entry in notes {
             let path = canonicalPath(entry.url)
@@ -588,7 +617,13 @@ final class VaultStore {
             // indexing "" for it.
             if entry.notDownloaded { continue }
             dates[relative] = entry.modified
-            if known[relative] == nil || known[relative]! != entry.modified {
+            // A first build (no known date) reuses the cached body when the file still has the modification
+            // time it was read with; the body cache is the last launch's, and a moved time means a read.
+            if known[relative] == nil,
+               let cached = cachedBodies[relative],
+               cached.mtimeUnix == Int64((entry.modified ?? .distantPast).timeIntervalSince1970) {
+                inputs.append(cached)
+            } else if known[relative] == nil || known[relative]! != entry.modified {
                 stale.append((relative, entry))
             }
         }
@@ -598,7 +633,7 @@ final class VaultStore {
             bodies.set(i, (try? coordinatedNoteText(at: entry.url)) ?? "")
         }
         let read = bodies.values
-        let inputs = stale.enumerated().map { i, note in
+        inputs += stale.enumerated().map { i, note in
             NoteInput(
                 path: note.path,
                 body: read[i],
@@ -636,8 +671,10 @@ final class VaultStore {
         guard let path = relativePath(of: url) else { return }
         if indexLoad != nil { writesDuringLoad.append((path, text)) }
         guard let index else { return }
-        index.update(note: NoteInput(path: path, body: text, mtimeUnix: Self.nowUnix()))
+        let input = NoteInput(path: path, body: text, mtimeUnix: Self.nowUnix())
+        index.update(note: input)
         indexedDates[path] = Date()
+        if indexBodies != nil { indexBodies?[path] = input }
     }
 
     /// Keeps the index current after `url` left its place: a note is taken out of the index; a folder's
@@ -649,9 +686,11 @@ final class VaultStore {
         if isFolder {
             index = nil
             indexedDates = [:]
+            indexBodies = nil
         } else if let path = relativePath(of: url) {
             index?.remove(path: path)
             indexedDates[path] = nil
+            if indexBodies != nil { indexBodies?[path] = nil }
         }
     }
 

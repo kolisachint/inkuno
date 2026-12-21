@@ -80,11 +80,19 @@ struct TreeSnapshot {
     var excerpts: [URL: String]
 }
 
-/// The results the Home, Tasks and Notes views show, kept between two showings of their tab, in memory only. A view
+// The snapshots cross to the background writer (`persist`), so they are `Sendable`: every field already is.
+extension HomeSnapshot: Sendable {}
+extension TasksSnapshot: Sendable {}
+extension TreeSnapshot: Sendable {}
+
+/// The results the Home, Tasks and Notes views show, kept between two showings of their tab. A view
 /// shows its kept result at once; it reads again only when the vault changed since the result was read (the change
 /// count of `VaultStore`) or when the result is older than `maxAge`. The read that follows replaces the shown result
 /// only where it differs (stale-while-revalidate). The vault walk is kept too, so Home, Tasks and the Notes count
-/// share one walk per change. Nothing is written to disk: a launch reads again.
+/// share one walk per change. After each successful read the result is also written to Caches
+/// (`ViewSnapshotStore`, one file per vault), and a cold launch seeds itself from those files, marked stale
+/// (their stamp is at the dawn of time, so `isFresh` is false and every tab re-reads in the background):
+/// the lists render at once and are replaced in place. The cache is never the truth for a write.
 @MainActor
 final class ViewCache {
     /// The app's cache: every view reads and fills this one.
@@ -105,12 +113,52 @@ final class ViewCache {
     private var storedHome: Stamped<HomeSnapshot>?
     /// What Tasks showed last.
     private var storedTasks: Stamped<TasksSnapshot>?
+    /// Whether the vault's cached Tasks snapshot was already declined or taken: it is seeded on first
+    /// access, not with the others, because it holds every note's text and decoding it must not delay
+    /// the first frame (Home and Notes seed at once; Tasks seeds when its tab first asks).
+    private var tasksSeedAttempted = false
     /// What each folder of the tree showed last, by its standardized URL.
     private var storedTrees: [URL: Stamped<TreeSnapshot>] = [:]
+    /// Where the cached snapshots live; nil reads the default Caches folder. The tests pass their own.
+    private let snapshotDirectory: URL?
 
-    /// A cache whose clock is `now`. The app uses `shared`; the tests make their own.
-    init(now: @escaping () -> Date = { Date.now }) {
+    /// A cache whose clock is `now`, keeping its snapshots in `snapshotDirectory` (Caches by default). The app
+    /// uses `shared`; the tests make their own.
+    init(now: @escaping () -> Date = { Date.now }, snapshotDirectory: URL? = nil) {
         self.now = now
+        self.snapshotDirectory = snapshotDirectory
+    }
+
+    /// The folder of the cached snapshots.
+    private var snapshotsDirectory: URL {
+        snapshotDirectory ?? VaultCacheFiles.cachesDirectory()
+    }
+
+    /// Seeds the kept results from the vault's cached snapshots, when they are not seeded yet: the app calls
+    /// this before its first frame, and `sync` calls it on the first access for a vault. A seeded result is
+    /// stale by construction (see the type), never fresh.
+    func seedIfNeeded(in vault: VaultStore) {
+        sync(vault)
+    }
+
+    /// Writes every kept result to Caches now, on the calling thread: the setters write in the background,
+    /// and the tests use this to make the write land before they read it back.
+    func persistNow(in vault: VaultStore) {
+        sync(vault)
+        guard let root = vault.vaultURL else { return }
+        let directory = snapshotsDirectory
+        if let storedHome {
+            ViewSnapshotStore.saveHome(storedHome.value, vaultRoot: root, directory: directory)
+        }
+        if let storedTasks {
+            ViewSnapshotStore.saveTasks(storedTasks.value, vaultRoot: root, directory: directory)
+        }
+        if let storedWalk {
+            ViewSnapshotStore.saveWalk(storedWalk.value, vaultRoot: root, directory: directory)
+        }
+        if let rootStamped = storedTrees[root.standardizedFileURL] {
+            ViewSnapshotStore.saveTree(rootStamped.value, vaultRoot: root, directory: directory)
+        }
     }
 
     /// The state of `vault` now, for a read about to begin: its folder, its change count and the time. The results are
@@ -151,6 +199,7 @@ final class ViewCache {
         }
         let walk = try await task.value
         storedWalk = Stamped(value: walk, stamp: started)
+        persistWalk(walk)
         return walk
     }
 
@@ -171,12 +220,23 @@ final class ViewCache {
     func setHome(_ snapshot: HomeSnapshot, started: ReadStamp, in vault: VaultStore) {
         sync(vault)
         storedHome = Stamped(value: snapshot, stamp: started)
+        persist { directory, root in ViewSnapshotStore.saveHome(snapshot, vaultRoot: root, directory: directory) }
     }
 
     /// What Tasks showed at its last read, whatever its age; nil before one.
     func tasks(in vault: VaultStore) -> Stamped<TasksSnapshot>? {
         sync(vault)
+        seedTasksIfNeeded(in: vault)
         return storedTasks
+    }
+
+    /// Seeds the cached Tasks snapshot on its first ask for this vault (see `tasksSeedAttempted`).
+    private func seedTasksIfNeeded(in vault: VaultStore) {
+        guard !tasksSeedAttempted, storedTasks == nil, let root else { return }
+        tasksSeedAttempted = true
+        if let tasks = ViewSnapshotStore.loadTasks(vaultRoot: root, directory: snapshotsDirectory) {
+            storedTasks = Stamped(value: tasks, stamp: seededStamp(for: root, in: vault))
+        }
     }
 
     /// Keeps `snapshot` as what Tasks shows, read from the state `started`. The filter results kept for the previous
@@ -184,6 +244,7 @@ final class ViewCache {
     func setTasks(_ snapshot: TasksSnapshot, started: ReadStamp, in vault: VaultStore) {
         sync(vault)
         storedTasks = Stamped(value: snapshot, stamp: started)
+        persist { directory, root in ViewSnapshotStore.saveTasks(snapshot, vaultRoot: root, directory: directory) }
     }
 
     /// The list kept for `key` under the read `read`, when that read is still the kept one; nil otherwise.
@@ -211,6 +272,10 @@ final class ViewCache {
     func setTree(_ snapshot: TreeSnapshot, for folder: URL, started: ReadStamp, in vault: VaultStore) {
         sync(vault)
         storedTrees[folder.standardizedFileURL] = Stamped(value: snapshot, stamp: started)
+        // Only the root is cached: it is the folder a relaunch shows first.
+        if folder.standardizedFileURL == vault.vaultURL?.standardizedFileURL {
+            persist { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
+        }
     }
 
     /// Keeps the previews `excerpts` of the folder `folder`, read after its last `setTree`. The read's date stays, so the
@@ -221,9 +286,36 @@ final class ViewCache {
         guard var stored = storedTrees[key] else { return }
         stored.value.excerpts = excerpts
         storedTrees[key] = stored
+        if key == vault.vaultURL?.standardizedFileURL {
+            let snapshot = stored.value
+            persist { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
+        }
     }
 
-    /// Clears every result when `vault` is another folder than the results were kept for.
+    /// Writes the walk to Caches in the background (see `persist`).
+    private func persistWalk(_ walk: VaultStore.VaultWalk) {
+        persist { directory, root in ViewSnapshotStore.saveWalk(walk, vaultRoot: root, directory: directory) }
+    }
+
+    /// Writes one cached snapshot off the main thread: encoding a Tasks snapshot (every note's text) must
+    /// not hold up the list it was just kept for. A vault switched away meanwhile writes under the vault
+    /// its read came from (`root` captured here), which is the file that vault seeds from next time.
+    private func persist(write: @escaping @Sendable (URL, URL) -> Void) {
+        guard let root else { return }
+        let directory = snapshotsDirectory
+        // One serial queue, so writes land in the order their reads landed: a quick setTree followed by
+        // its excerpts cannot be overwritten by the older write finishing last.
+        Self.persistQueue.async {
+            write(directory, root)
+        }
+    }
+
+    /// The serial queue every cache write runs on (see `persist`).
+    private static let persistQueue = DispatchQueue(label: "inkuno.view-cache-write", qos: .utility)
+
+    /// Clears every result when `vault` is another folder than the results were kept for, and seeds the
+    /// results from that vault's cached snapshots: a cold launch (or a vault chosen again) renders Home,
+    /// Tasks and the Notes root at once, each stamped stale so its tab re-reads in the background.
     private func sync(_ vault: VaultStore) {
         guard vault.vaultURL != root else { return }
         root = vault.vaultURL
@@ -231,6 +323,32 @@ final class ViewCache {
         walkInFlight = nil
         storedHome = nil
         storedTasks = nil
+        tasksSeedAttempted = false
         storedTrees = [:]
+        guard let root else { return }
+        seed(root: root, in: vault)
+    }
+
+    /// The stamp of a result seeded from a cache file: the vault it was read for and its change count as it
+    /// stands now, but at the dawn of time, so it is never fresh (a view shows it and reads again) and
+    /// never from another vault.
+    private func seededStamp(for root: URL, in vault: VaultStore) -> ReadStamp {
+        ReadStamp(root: root, changeCount: vault.changeCount, date: .distantPast)
+    }
+
+    /// Seeds the kept results the cache files of `root` hold, except Tasks (see `tasksSeedAttempted`). A
+    /// file that is missing, unreadable or of another format version seeds nothing (see `VaultCacheFiles.load`).
+    private func seed(root: URL, in vault: VaultStore) {
+        let directory = snapshotsDirectory
+        let stamp = seededStamp(for: root, in: vault)
+        if let walk = ViewSnapshotStore.loadWalk(vaultRoot: root, directory: directory) {
+            storedWalk = Stamped(value: walk, stamp: stamp)
+        }
+        if let home = ViewSnapshotStore.loadHome(vaultRoot: root, directory: directory) {
+            storedHome = Stamped(value: home, stamp: stamp)
+        }
+        if let tree = ViewSnapshotStore.loadTree(vaultRoot: root, directory: directory) {
+            storedTrees[root.standardizedFileURL] = Stamped(value: tree, stamp: stamp)
+        }
     }
 }
