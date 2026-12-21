@@ -200,7 +200,7 @@ final class ViewCache {
     /// again even when the kept walk is fresh (a pull to refresh).
     func walk(in vault: VaultStore, force: Bool = false) async throws -> VaultStore.VaultWalk {
         sync(vault)
-        seedWalkIfNeeded(in: vault)
+        // No seeding here: a seeded walk is never fresh, so it would be decoded only to be walked again.
         if !force, isFresh(storedWalk, in: vault), let storedWalk {
             return storedWalk.value
         }

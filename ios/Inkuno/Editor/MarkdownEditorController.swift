@@ -214,6 +214,9 @@ final class MarkdownEditorController: NSObject {
     /// until the window ends, the user scrolls, or editing starts (`pinPendingReveal`).
     private var pendingRevealLine: Int?
     private var pendingRevealUntil = Date.distantPast
+    /// A reveal asked for a line near the end to reach the top: the note then keeps a screen of room under
+    /// its last line (`textViewDidLayout`). A note opened plainly ends at its last line.
+    private var revealPadding = false
 
     // MARK: Setup
 
@@ -500,6 +503,10 @@ final class MarkdownEditorController: NSObject {
         // after the jump would otherwise push it down out of the screen with the heights above it.
         pendingRevealLine = index
         pendingRevealUntil = Date().addingTimeInterval(5)
+        if !revealPadding {
+            revealPadding = true
+            applyRevealPadding()
+        }
         pinPendingReveal()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -598,14 +605,18 @@ final class MarkdownEditorController: NSObject {
     /// The text view laid out: the views follow the text. A column that changed width since the last styling
     /// restyles first (the fitted sizes and the reserved room depend on the width); the restyle runs after the
     /// layout pass, never inside it.
-    private func textViewDidLayout() {
-        // Bottom scroll padding of a full screen, so the note's last lines can scroll to the top (where a
-        // reveal lands them) instead of stopping a screenful short at the clamped offset. Only ever set on
-        // change, so setting it here cannot re-enter this layout pass.
-        let padding = textView.bounds.height
-        if padding > 0, abs(textView.contentInset.bottom - padding) > 0.5 {
+    /// Bottom scroll padding of a full screen once a reveal asked for it, so the note's last lines can scroll
+    /// to the top (where the reveal lands them) instead of stopping a screenful short at the clamped offset.
+    /// Only ever set on change, so setting it from the layout pass cannot re-enter it.
+    private func applyRevealPadding() {
+        let padding = revealPadding ? textView.bounds.height : 0
+        if abs(textView.contentInset.bottom - padding) > 0.5 {
             textView.contentInset.bottom = padding
         }
+    }
+
+    private func textViewDidLayout() {
+        applyRevealPadding()
         let width = textView.textContainer.size.width
         if width != styledColumnWidth, width > 0 {
             DispatchQueue.main.async { [weak self] in
@@ -1136,10 +1147,16 @@ final class MarkdownEditorController: NSObject {
     /// figure tap, a slash block, the backlink picker). The keyboard comes up.
     func beginEditing(at location: Int) {
         pendingRevealLine = nil
+        let wasReading = reading
         enterEditing()
         textView.selectedRange = NSRange(location: max(0, min(location, (textView.text as NSString).length)), length: 0)
         _ = textView.becomeFirstResponder()
         selectionChanged()
+        // Leaving reading on the line the caret was left on changes no line index, so `selectionChanged`
+        // restyles nothing: the line (and a figure on it) would stay drawn over the source being typed.
+        if wasReading {
+            style([layouts.lineIndex(containing: styledCaret)])
+        }
     }
 
     /// A long press on the text while reading: the caret goes where the finger is, and the keyboard comes up.
