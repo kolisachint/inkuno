@@ -602,7 +602,14 @@ final class MarkdownEditorController: NSObject {
             }
             let view = figureViews[key] ?? {
                 let created = FigureView()
-                created.onTap = { [weak self] in self?.revealFigure(placed.figure) }
+                created.onTap = { [weak self] fraction in
+                    guard let self else { return }
+                    // The view is reused across restyles, so resolve the figure it draws now, not at creation.
+                    let current = figureLayout.placed.first {
+                        $0.figure.range.location == placed.figure.range.location
+                    }?.figure ?? placed.figure
+                    revealFigure(current, tapFraction: fraction)
+                }
                 created.onMagnify = { [weak self] in self?.openFigure(placed) }
                 created.onShowSource = { [weak self] in self?.revealFigure(placed.figure) }
                 textView.addSubview(created)
@@ -855,9 +862,13 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// A tap on a figure shows its source: the caret moves into the block and the figure previews below it.
-    private func revealFigure(_ figure: FigureBlock) {
+    /// `tapFraction` is the tap within the drawn image (`FigureView.onTap`): the caret lands on the source
+    /// line/character tapped (`FigureLayout.caretLocation`), not always the block's first line.
+    private func revealFigure(_ figure: FigureBlock, tapFraction: CGPoint? = nil) {
         let location: Int
-        if figure.kind == .mathInline {
+        if let tapFraction {
+            location = FigureLayout.caretLocation(figure: figure, layouts: layouts, fraction: tapFraction)
+        } else if figure.kind == .mathInline {
             location = figure.range.location
         } else {
             location = layouts[figure.lines.lowerBound].startUTF16

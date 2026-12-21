@@ -147,6 +147,30 @@ public struct FigureLayout: Equatable {
         return CGSize(width: pixels.width / pixelsPerPoint, height: pixels.height / pixelsPerPoint)
     }
 
+    /// The caret location a tap on a drawn figure reveals: `fraction` is the tap within the image (0...1 on
+    /// both axes, clamped). A block figure taps down to a body line between its fences (never a fence line
+    /// while the body is non-empty; an empty body keeps the opening fence), scaled by the tap's height. An
+    /// inline formula taps across to a character inside its `$…$` run, scaled by the tap's width. Pure.
+    public static func caretLocation(figure: FigureBlock, layouts: [LineLayout], fraction: CGPoint) -> Int {
+        func clamped(_ value: CGFloat) -> CGFloat {
+            value.isNaN ? 0 : min(max(value, 0), 1)
+        }
+        switch figure.kind {
+        case .mermaid, .mathDisplay:
+            guard layouts.indices.contains(figure.lines.lowerBound) else { return figure.range.location }
+            let bodyCount = figure.lines.upperBound - figure.lines.lowerBound - 1
+            guard bodyCount > 0 else { return layouts[figure.lines.lowerBound].startUTF16 }
+            let index = figure.lines.lowerBound + 1
+                + min(bodyCount - 1, Int(clamped(fraction.y) * CGFloat(bodyCount)))
+            guard layouts.indices.contains(index) else { return layouts[figure.lines.lowerBound].startUTF16 }
+            return layouts[index].startUTF16
+        case .mathInline:
+            guard figure.range.length > 0 else { return figure.range.location }
+            let offset = min(figure.range.length - 1, Int(clamped(fraction.x) * CGFloat(figure.range.length)))
+            return figure.range.location + offset
+        }
+    }
+
     /// Whether a figure's source shows: the caret is in its lines, or its lines are revealed (the block menu's Show
     /// Markdown). The one rule for both the layout and the styler, so `PlacedFigure.live` always matches what the
     /// styler hides. The "Show Markdown on the live line" setting does not gate it: a tap on a figure shows its

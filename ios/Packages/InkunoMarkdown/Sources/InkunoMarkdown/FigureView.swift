@@ -3,8 +3,10 @@ import UIKit
 /// A figure drawn under its block (or in its line): the rendered image with a magnifier, or the error
 /// with Show source. Taps go to the editor (reveal the source, open fullscreen); the view never edits text.
 public final class FigureView: UIView {
-    /// A tap on the figure itself (not a button): reveal its source.
-    public var onTap: (() -> Void)?
+    /// A tap on the figure itself (not a button): reveal its source. The point is the tap's fraction
+    /// (0...1 on both axes) within the drawn image, so the editor can put the caret on the source line
+    /// (block) or character (inline) the user tapped.
+    public var onTap: ((CGPoint) -> Void)?
     /// A tap on the magnifier: open the fullscreen viewer.
     public var onMagnify: (() -> Void)?
     /// A tap on Show source: reveal the source of an unreadable figure.
@@ -26,6 +28,9 @@ public final class FigureView: UIView {
     private let showSource = UIButton(type: .system)
 
     private var contentWidth: CGFloat = 0
+    /// The drawn image's frame in this view's bounds, as last laid out (0 while nothing draws): the area
+    /// `onTap` fractions are taken within.
+    private var imageRect: CGRect = .zero
     /// The bar of a figure in a quote, drawn at the quote's left edge: the view starts `quoteInset` past it. 0 off a quote,
     /// and then no bar is drawn.
     public var quoteInset: CGFloat = 0 {
@@ -151,6 +156,7 @@ public final class FigureView: UIView {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
+        imageRect = .zero
         // The quote's bar sits left of the view, in the quote's inset (`quoteInset`), over the whole figure.
         quoteBar.frame = CGRect(x: -quoteInset, y: 0, width: MarkdownLayoutFragment.quoteBarWidth, height: bounds.height)
         calloutTint.frame = CGRect(x: -quoteInset, y: 0, width: quoteInset + bounds.width, height: bounds.height)
@@ -192,6 +198,8 @@ public final class FigureView: UIView {
                     width: min(contentWidth, scrollView.bounds.width), height: imageHeight
                 )
             }
+            imageRect = imageView.frame.offsetBy(dx: scrollView.frame.minX - scrollView.contentOffset.x,
+                                                 dy: scrollView.frame.minY - scrollView.contentOffset.y)
             indicator.frame = CGRect(x: 0, y: scrollView.frame.maxY + 4, width: bounds.width, height: 2)
             updateFade()
         }
@@ -225,8 +233,20 @@ public final class FigureView: UIView {
         calloutTint.isHidden = quoteInset <= 0
     }
 
-    @objc private func tapped() {
-        onTap?()
+    /// The tap's fraction within the drawn image, clamped to 0...1 on both axes (within the view when
+    /// no image draws, as for an error box).
+    private func imageFraction(for point: CGPoint) -> CGPoint {
+        let rect = imageRect.width > 0 && imageRect.height > 0 ? imageRect : bounds
+        guard rect.width > 0, rect.height > 0 else { return .zero }
+        func fraction(_ value: CGFloat, _ origin: CGFloat, _ length: CGFloat) -> CGFloat {
+            min(max((value - origin) / length, 0), 1)
+        }
+        return CGPoint(x: fraction(point.x, rect.minX, rect.width),
+                       y: fraction(point.y, rect.minY, rect.height))
+    }
+
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        onTap?(imageFraction(for: recognizer.location(in: self)))
     }
 
     @objc private func magnify() {

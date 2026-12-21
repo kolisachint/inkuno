@@ -355,6 +355,51 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
     }
 
+    func testTapFractionMapsToABlockBodyLineNeverAFence() {
+        let provider = CoreMarkdownProvider()
+        let text = "before\n```mermaid\nA --> B\nC --> D\nE --> F\n```\nafter\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        // The tap's height within the image scales over the three body lines (2, 3, 4), never the fences (1, 5).
+        for (fraction, line) in [(0.0, 2), (0.33, 2), (0.34, 3), (0.9, 4), (1.0, 4), (-1, 2), (2, 4)] {
+            let location = FigureLayout.caretLocation(
+                figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0.5, y: CGFloat(fraction)))
+            XCTAssertEqual(location, layouts[line].startUTF16, "fraction \(fraction)")
+        }
+        // Every body line's start is a first-body-line tap, never a fence line's start.
+        XCTAssertNotEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 0)), layouts[1].startUTF16)
+        XCTAssertNotEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 1)), layouts[5].startUTF16)
+    }
+
+    func testTapFractionMapsToACharacterInsideAnInlineRun() {
+        let provider = CoreMarkdownProvider()
+        let text = "see $a+b$ here\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        let run = figures[0].range
+        for fraction in [0.0, 0.25, 0.5, 0.99, 1.0, -1, 2] {
+            let location = FigureLayout.caretLocation(
+                figure: figures[0], layouts: layouts, fraction: CGPoint(x: CGFloat(fraction), y: 0.5))
+            XCTAssertTrue(run.contains(location), "fraction \(fraction) -> \(location)")
+        }
+        XCTAssertEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 0)), run.location)
+    }
+
+    func testTapOnAnEmptyBlockKeepsTheOpeningFence() {
+        let provider = CoreMarkdownProvider()
+        let text = "```mermaid\n```\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        XCTAssertEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0.5, y: 0.9)), layouts[0].startUTF16)
+    }
+
     func testLivenessIsCaretOrRevealedLines() {
         let figure = FigureBlock(kind: .mathDisplay, source: "x", lines: 2...4, range: NSRange(location: 0, length: 1))
         XCTAssertTrue(FigureLayout.isLive(figure, caretLine: 3, revealedLines: []))
@@ -673,6 +718,27 @@ final class FigureControllerTests: XCTestCase {
         controller.textView.selectedRange = NSRange(location: 10, length: 0)
         controller.selectionChanged()
         XCTAssertEqual(editing, [true])
+    }
+
+    func testTapOnABlockFigurePutsTheCaretOnTheTappedBodyLine() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let text = "before\n\n```mermaid\nA --> B\nC --> D\n```\n\nafter\n"
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        // A tap near the bottom of the image reveals the last body line, not the opening fence.
+        views[0].onTap?(CGPoint(x: 0.5, y: 0.95))
+        let layouts = CoreMarkdownProvider().documentLayout(text)
+        XCTAssertEqual(controller.textView.selectedRange.location, layouts[4].startUTF16)
+        // A tap near the top reveals the first body line.
+        views[0].onTap?(CGPoint(x: 0.5, y: 0.05))
+        XCTAssertEqual(controller.textView.selectedRange.location, layouts[3].startUTF16)
     }
 
     func testInlineFigureViewSitsOverItsRun() {
