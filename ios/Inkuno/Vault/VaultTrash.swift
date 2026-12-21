@@ -3,6 +3,23 @@ import InkunoCore
 import Observation
 import InkunoMarkdown
 
+/// What rename a relink plan was made for: the renamed note's vault-relative path now, its file name
+/// before and after, and every note path the plan knew. `applyRelink` replans from this on fresh text
+/// (the core `relinkPlan` needs the same arguments the plan was made with). See `relinkPlan`.
+struct RelinkContext {
+    let currentRel: String
+    let oldFileName: String
+    let newFileName: String
+    let allNotePaths: [String]
+}
+
+/// A relink plan with the context it was planned under: `applyRelink` replans each rewrite from fresh
+/// text using that context, so applying a plan never depends on whichever plan was made last.
+struct PlannedRelink {
+    let plan: RelinkPlan
+    let context: RelinkContext
+}
+
 extension Notification.Name {
     /// Posted with no object after a note or folder moves to or from the vault's trash, so open folder lists reload.
     static let inkunoVaultChanged = Notification.Name("inkunoVaultChanged")
@@ -272,9 +289,11 @@ extension VaultStore {
         guard let file = renameTargetName(input: typed, isDir: isFolder) else { throw VaultError.badName(name) }
         guard file != url.lastPathComponent else { return url }
         let target = url.deletingLastPathComponent().appendingPathComponent(file, isDirectory: isFolder)
-        if isNote, relinkPlan(from: url, current: url, to: target).refused { throw VaultError.linkPending }
+        if isNote, relinkPlan(from: url, current: url, to: target)?.plan.refused == true { throw VaultError.linkPending }
         let renamed = try renameItem(at: url, to: typed)
-        if isNote { applyRelink(relinkPlan(from: url, current: renamed, to: renamed)) }
+        if isNote, let planned = relinkPlan(from: url, current: renamed, to: renamed) {
+            applyRelink(planned)
+        }
         NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
         return renamed
     }
@@ -311,29 +330,66 @@ extension VaultStore {
     /// `oldURL`), is now on disk at `current` and goes to `newURL`, all three in one folder (a title renames in
     /// place); the open note itself is left out (its editor holds its text). Nothing is written: `refused` when a
     /// link to rewrite sits in a pending change, as the desktop refuses the rename then. This reads the notes.
-    func relinkPlan(from oldURL: URL, current: URL, to newURL: URL) -> RelinkPlan {
+    /// Nil when the note is outside the vault or the vault cannot be listed: there is no plan to apply.
+    func relinkPlan(from oldURL: URL, current: URL, to newURL: URL) -> PlannedRelink? {
         let none = RelinkPlan(rewrites: [], refused: false)
-        guard let currentRel = relativePath(of: current), let notes = try? allNotes() else { return none }
+        guard let currentRel = relativePath(of: current), let notes = try? allNotes() else { return nil }
         let paths = notes.compactMap { relativePath(of: $0.url) }
+        let context = RelinkContext(
+            currentRel: currentRel, oldFileName: oldURL.lastPathComponent,
+            newFileName: newURL.lastPathComponent, allNotePaths: paths
+        )
         guard sibling(of: currentRel, named: oldURL.lastPathComponent) != sibling(of: currentRel, named: newURL.lastPathComponent)
-        else { return none }
+        else { return PlannedRelink(plan: none, context: context) }
         let candidates: [RelinkCandidate] = notes.compactMap { note in
             guard !note.notDownloaded, let path = relativePath(of: note.url), path != currentRel,
                   let base = try? readNote(at: note.url) else { return nil }
             return RelinkCandidate(path: path, base: base, pending: pendingEntries(for: note.url))
         }
-        return InkunoCore.relinkPlan(
+        let plan = InkunoCore.relinkPlan(
             currentRel: currentRel, oldFileName: oldURL.lastPathComponent, newFileName: newURL.lastPathComponent,
             allNotePaths: paths, candidates: candidates
         )
+        return PlannedRelink(plan: plan, context: context)
     }
 
-    /// Writes the rewrites of a plan. Their pending lists stay as they are: a rewrite never takes a change off
-    /// its place (`relinkNote` refuses one that would). A note that cannot be written keeps its links.
-    func applyRelink(_ plan: RelinkPlan) {
+    /// Writes the rewrites of a plan, replanned from fresh text like the desktop's `apply_links`
+    /// (`notes.rs`): the scan ran earlier, so a note edited since (an autosave, another device) must not
+    /// lose that edit to the plan's stale text. Per note: re-read it now, re-run the core relink the plan
+    /// used (`relinkPlan` on the one fresh candidate), skip it when nothing changes or the rewrite is
+    /// refused, and save through `saveNote` with the fresh text as base, so a racing edit merges or is
+    /// kept in a conflict copy instead of being clobbered. Their pending lists stay as they are: a
+    /// rewrite never takes a change off its place (`relinkNote` refuses one that would). A note that
+    /// cannot be read or written keeps its links. The renamed note itself is not a candidate (its
+    /// editor holds its text), as the plan left it out.
+    func applyRelink(_ planned: PlannedRelink) {
+        applyRelinkReplanning(
+            planned.plan, currentRel: planned.context.currentRel, oldFileName: planned.context.oldFileName,
+            newFileName: planned.context.newFileName, knownPaths: planned.context.allNotePaths
+        )
+    }
+
+    private func applyRelinkReplanning(
+        _ plan: RelinkPlan, currentRel: String, oldFileName: String, newFileName: String, knownPaths: [String]
+    ) {
         guard let root = vaultURL else { return }
+        // The paths the core decides the `[[links]]` by, read now; the plan's own paths when the vault
+        // cannot be listed (`knownPaths` is empty only when even those are unknown).
+        let listed = (try? allNotes())?.compactMap { relativePath(of: $0.url) }
+        let allNotePaths = listed.flatMap { $0.isEmpty ? nil : $0 } ?? knownPaths
         for rewrite in plan.rewrites {
-            try? writeNote(rewrite.text, to: root.appendingPathComponent(rewrite.path))
+            let url = root.appendingPathComponent(rewrite.path)
+            guard let fresh = try? readNote(at: url) else { continue }
+            let candidate = RelinkCandidate(path: rewrite.path, base: fresh, pending: pendingEntries(for: url))
+            let replanned = InkunoCore.relinkPlan(
+                currentRel: currentRel, oldFileName: oldFileName, newFileName: newFileName,
+                allNotePaths: allNotePaths, candidates: [candidate]
+            )
+            guard !replanned.refused,
+                  let rewritten = replanned.rewrites.first(where: { $0.path == rewrite.path })?.text,
+                  rewritten != fresh
+            else { continue }
+            _ = try? saveNote(rewritten, to: url, base: fresh)
         }
     }
 

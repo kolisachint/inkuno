@@ -17,6 +17,12 @@ reverse (`CONTRIBUTING.md`).
   panel; the process and `comment --file` are in `cli.md` (Decisions).
 - **`ios.md` — iPhone app.** Status, owner and build decisions, v1 scope and risks for the
   native iPhone app (`ios/`, UniFFI over `inkuno-logic`); the iPhone UI itself is `app-ui.md` §23.
+- **`ios-platform-map.md` — iOS platform map.** Where the iPhone app keeps its vault I/O,
+  index, editor and platform code, and which Rust call each place uses.
+- **`ios-ui-spec.md` — iPhone UI spec.** The v6.4 prototype's tokens, type scale,
+  metrics and the differences between the prototype and the Swift code.
+- **`ffi-api.md` — UniFFI surface.** The functions, records and enums of
+  `crates/inkuno-ffi`, and the iOS editor's styling call order.
 - **`revisions.md` — saved versions.** The revision file format, where the
   history lives (`.inkuno/revisions/`), the diffs, and the dated decisions of
   idea refinement (2026-11-14).

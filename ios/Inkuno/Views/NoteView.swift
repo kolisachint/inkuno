@@ -73,6 +73,9 @@ struct NoteView: View {
     @State private var savedText = ""
     @State private var loaded = false
     @State private var error: String?
+    /// The text already rescued into a new scratch note after a failed save on leave, so leaving again does not
+    /// rescue the same text twice.
+    @State private var rescuedText: String?
     @State private var saveTask: Task<Void, Never>?
     /// Watches the file for another device's version (Dropbox, iCloud), made on first appearance.
     @State private var presenter: NoteFilePresenter?
@@ -285,6 +288,16 @@ struct NoteView: View {
         .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteChanged)) { note in
             guard (note.object as? URL) == file else { return }
             reloadFromDisk()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteRenamed)) { note in
+            // A folder holding this note was renamed or moved (from another tab, say): the editor goes on at the
+            // note's new file, keeping its text, caret and undo, as it does for its own rename (`followFileAction`).
+            guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL,
+                  let rebased = PathRebase.rebased(file, from: old, to: new) else { return }
+            file = rebased
+            if let origin = linkOrigin, let rebasedOrigin = PathRebase.rebased(origin, from: old, to: new) {
+                linkOrigin = rebasedOrigin
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoAppBecameActive)) { _ in checkDisk() }
         .onReceive(NotificationCenter.default.publisher(for: .inkunoAppWentBackground)) { _ in flush() }
@@ -500,9 +513,10 @@ struct NoteView: View {
         .animation(InkMotion.resolved(.easeOut(duration: 0.2), reduceMotion: reduceMotion), value: showExitFocus)
     }
 
-    /// Back: the note is saved, and the page under it shows.
+    /// Back: the note is saved, and the page under it shows. A save that fails keeps the note open with the error
+    /// showing, unless its text was rescued into a scratch note (`rescueUnsavedText`).
     private func goBack() {
-        flush()
+        if !flush(), !rescueUnsavedText() { return }
         dismiss()
     }
 
@@ -659,16 +673,18 @@ struct NoteView: View {
         }
     }
 
-    private func flush() {
+    @discardableResult
+    private func flush() -> Bool {
         saveTask?.cancel()
-        save()
+        return save()
     }
 
     /// Writes the text, folding in a change another device made to the file since it was read (`saveNote`): the
     /// Mac's edit synced by Dropbox is merged, never overwritten. The same lines changed on both sides keep this
     /// text in the note and the other version next to it, as the desktop does.
-    private func save() {
-        guard loaded, !trashed, text != savedText else { return }
+    @discardableResult
+    private func save() -> Bool {
+        guard loaded, !trashed, text != savedText else { return true }
         followTitle()
         do {
             switch try vault.saveNote(text, to: file, base: savedText) {
@@ -689,8 +705,37 @@ struct NoteView: View {
                     flash("This note also changed on another device. That version is kept as \(copy.deletingPathExtension().lastPathComponent).")
                 }
             }
+            error = nil
+            return true
         } catch {
             self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// The last resort of a note being left after its final save failed: the text goes to a new scratch note, so it
+    /// is not lost. Nothing is rescued when the text is unchanged or blank. False when the rescue also failed: the
+    /// caller keeps the note open with the error showing.
+    private func rescueUnsavedText() -> Bool {
+        guard loaded, !trashed, text != savedText, !InkunoCore.scratchIsBlank(text: text) else { return true }
+        guard rescuedText != text else { return true }
+        do {
+            let rescued = try ScratchStore.create(in: ScratchStore.folder(forVault: vault.vaultURL))
+            do {
+                try Data(text.utf8).write(to: rescued, options: .atomic)
+            } catch {
+                try? FileManager.default.removeItem(at: rescued)
+                throw error
+            }
+            rescuedText = text
+            savedText = text // Written to Scratch now: leaving must not save or rescue it again.
+            error = nil
+            NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+            flash("Could not save this note. Its text is in Scratch.")
+            return true
+        } catch {
+            self.error = "Could not save this note, and its text could not be kept in Scratch. \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -737,7 +782,7 @@ struct NoteView: View {
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
         // As the desktop's save: no rename while a link to the note sits in a pending change of a linking note.
         // The text is saved under the current name.
-        guard !vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target).refused else {
+        guard vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target)?.plan.refused != true else {
             flash("A note that links here has a pending change on that link: accept or reject it first.")
             return
         }
@@ -752,7 +797,11 @@ struct NoteView: View {
     private func leave() {
         guard !trashed else { return }
         let before = savedText
-        flush()
+        // The final save failed as the note goes (the edge swipe pops without `goBack`): rescue the text into
+        // Scratch. When that fails too the screen is already going, so the error rides in the stack's notice.
+        if !flush(), !rescueUnsavedText() {
+            flash(error ?? "Could not save this note.")
+        }
         relinkFollowingTitle()
         // The lists keep what they showed (`ViewCache`) and checked it as the stack popped, before this runs: a save
         // or a dropped scratch note here tells them to read again.
@@ -770,7 +819,9 @@ struct NoteView: View {
     /// whose link sits in a pending change keeps it, as the desktop's `apply_links` keeps it.
     private func relinkFollowingTitle() {
         guard !isScratch, let origin = linkOrigin, origin != file else { return }
-        vault.applyRelink(vault.relinkPlan(from: origin, current: file, to: file))
+        if let planned = vault.relinkPlan(from: origin, current: file, to: file) {
+            vault.applyRelink(planned)
+        }
         linkOrigin = file
     }
 
@@ -784,15 +835,18 @@ struct NoteView: View {
 
     /// The note was renamed or moved from the more menu, or moved back by the notice's Undo: the editor goes on with
     /// its new file, keeping its text, caret and undo. The name chosen by hand stays until the `#` title changes.
+    /// (The live `inkunoNoteRenamed` follow may already have moved `file`; that counts as followed.)
     private func followFileAction(_ result: FileActionResult) {
         switch result {
         case .renamed(let from, let to), .moved(let from, let to):
-            guard from == file, !trashed else { return }
+            guard !trashed, from == file || to == file else { return }
             file = to
             linkOrigin = to
             followsTitle = false
             loadedH1 = h1Of(content: text)
-            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: from, userInfo: ["to": to])
+            // No `inkunoNoteRenamed` post here: `FileActions` already posted it for this from→to (its rename,
+            // its move, and the move Undo alike) before handing the result to `onDone`, so a second post
+            // would rename the routes twice.
         case .createdFolder:
             break
         }
@@ -1058,7 +1112,7 @@ struct NoteView: View {
                 }
             }
             trashed = true
-            nav.closeOpenNote(file)
+            nav.itemTrashed(file)
             dismiss()
         } catch {
             self.error = error.localizedDescription

@@ -130,10 +130,10 @@ final class VaultOpsTests: XCTestCase {
         let renamed = try touch("Final.md", "# Final\nsee [[Draft]]\n")
         let linking = try touch("Journal.md", "See [[Draft]], [[draft|it]] and [the draft](Draft.md).\n")
         let other = try touch("Other.md", "[[Elsewhere]]\n")
-        let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
-        XCTAssertFalse(plan.refused)
-        XCTAssertEqual(plan.rewrites.map(\.path), ["Journal.md"])
-        store.applyRelink(plan)
+        let planned = try XCTUnwrap(store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed))
+        XCTAssertFalse(planned.plan.refused)
+        XCTAssertEqual(planned.plan.rewrites.map(\.path), ["Journal.md"])
+        store.applyRelink(planned)
         XCTAssertEqual(try store.readNote(at: linking), "See [[Final]], [[Final|it]] and [the draft](Final.md).\n")
         XCTAssertEqual(try store.readNote(at: other), "[[Elsewhere]]\n")
         XCTAssertEqual(try store.readNote(at: renamed), "# Final\nsee [[Draft]]\n", "the open note is its editor's")
@@ -148,9 +148,9 @@ final class VaultOpsTests: XCTestCase {
         let sidecar = root.appendingPathComponent(".inkuno/pending/Journal.md.json")
         try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(sidecarRender(entries: [entry]).utf8).write(to: sidecar)
-        let plan = store.relinkPlan(from: note, current: note, to: root.appendingPathComponent("Final.md"))
-        XCTAssertTrue(plan.refused)
-        XCTAssertTrue(plan.rewrites.isEmpty)
+        let planned = try XCTUnwrap(store.relinkPlan(from: note, current: note, to: root.appendingPathComponent("Final.md")))
+        XCTAssertTrue(planned.plan.refused)
+        XCTAssertTrue(planned.plan.rewrites.isEmpty)
     }
 
     // MARK: New folder — refuses taken and bad names, numbers the default name

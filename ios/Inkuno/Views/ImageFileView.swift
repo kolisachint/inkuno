@@ -220,6 +220,7 @@ struct ImageFileView: View {
         guard !target.isEmpty else { return }
         do {
             let renamed = try vault.renameItem(at: currentURL, to: target)
+            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: currentURL, userInfo: ["to": renamed])
             currentURL = renamed
             notice = InkNotice("Renamed to “\(renamed.lastPathComponent)”")
         } catch {
@@ -233,6 +234,7 @@ struct ImageFileView: View {
         let title = currentURL.lastPathComponent
         do {
             let trashedURL = try vault.trashItem(at: currentURL)
+            NotificationCenter.default.post(name: .inkunoItemTrashed, object: currentURL)
             notice = InkNotice("Moved “\(title)” to Trash", duration: 4, actionTitle: "Undo") {
                 do {
                     try vault.restoreFromTrash(at: trashedURL)

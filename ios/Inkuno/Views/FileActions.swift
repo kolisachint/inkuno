@@ -123,6 +123,8 @@ enum FileOps {
     static func trash(_ url: URL, vault: VaultStore, notice: Binding<InkNotice?>) throws {
         let name = Self.title(of: url)
         let trashed = try vault.trashItem(at: url)
+        // The open notes follow: a trashed folder takes every open note in it off the list (`Navigator.itemTrashed`).
+        NotificationCenter.default.post(name: .inkunoItemTrashed, object: url)
         notice.wrappedValue = InkNotice("Moved “\(name)” to Trash", duration: 4, actionTitle: "Undo") {
             do {
                 try vault.restoreFromTrash(at: trashed)
@@ -223,10 +225,12 @@ private struct FileActionsModifier: ViewModifier {
     }
 
     /// Renames the item; a note's links follow (`renameRelinking`). An unchanged name changes nothing.
+    /// The rename is posted so open notes and routes under a renamed folder follow (`Navigator.noteRenamed`).
     private func rename(_ url: URL, to name: String) throws {
         let renamed = try vault.renameRelinking(at: url, to: name)
         guard renamed != url else { return }
         finished = .renamed(from: url, to: renamed)
+        NotificationCenter.default.post(name: .inkunoNoteRenamed, object: url, userInfo: ["to": renamed])
         notice = InkNotice("Renamed to “\(FileOps.title(of: renamed))”", duration: 2.2)
     }
 
@@ -238,6 +242,7 @@ private struct FileActionsModifier: ViewModifier {
             let moved = try vault.moveItem(at: url, toFolder: destination)
             NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
             finished = .moved(from: url, to: moved)
+            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: url, userInfo: ["to": moved])
             // The Undo can run after this screen has gone: it holds the store, the callback and the binding itself.
             let store = vault
             let done = onDone
@@ -248,6 +253,7 @@ private struct FileActionsModifier: ViewModifier {
                 do {
                     let back = try store.moveItem(at: moved, toFolder: origin)
                     NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+                    NotificationCenter.default.post(name: .inkunoNoteRenamed, object: moved, userInfo: ["to": back])
                     done(.moved(from: moved, to: back))
                 } catch {
                     FileOps.show(error, in: shown)
