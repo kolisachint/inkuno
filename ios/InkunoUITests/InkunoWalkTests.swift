@@ -439,7 +439,12 @@ final class InkunoWalkTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a long press opens the keyboard")
         shot("43-long-press-edit")
         // The accessory bar's Done (`editor.done`, AccessoryBar.swift) hides the keyboard again.
-        expect(app.buttons["editor.done"], "accessory bar Done").tap()
+        let done = expect(app.buttons["editor.done"], "accessory bar Done")
+        done.tap()
+        // A slow runner can still be settling the long press (its loupe or menu takes the first tap): tap once more.
+        if !app.keyboards.firstMatch.waitForNonExistence(timeout: 3), done.exists {
+            done.tap()
+        }
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done hides the keyboard")
         shot("43b-long-press-done")
         goBack(app)
