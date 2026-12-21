@@ -5,7 +5,7 @@
 use inkuno_logic::{lang::date_name, markdown as md};
 
 use crate::notes::{DateSuggestion, Ymd, date_suggestions};
-use crate::text::{offset_utf16, utf16_len};
+use crate::text::{byte_offset, offset_utf16, utf16_len};
 
 /// What a figure is.
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +59,41 @@ pub fn note_figures(text: String) -> Vec<FigureInfo> {
             len_utf16: utf16_len(&text[figure.range]),
             source: figure.source,
         })
+        .collect()
+}
+
+/// A caret or selection range, in UTF-16 code units over the whole text (see `live_figures`).
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct Utf16Range {
+    pub start_utf16: u64,
+    pub len_utf16: u64,
+}
+
+/// The indices (into `note_figures(text)`) of the figures that show their source: any caret or
+/// selection in `carets_utf16` intersects the figure's lines (a block figure's whole span, an
+/// inline formula's line), or one of `revealed_lines` (0-based) lies in them. The one «is this
+/// figure live» rule (`inkuno_logic::markdown::live_figures`), so every platform folds alike.
+#[uniffi::export]
+pub fn live_figures(
+    text: String,
+    carets_utf16: Vec<Utf16Range>,
+    revealed_lines: Vec<u32>,
+) -> Vec<u32> {
+    let carets: Vec<std::ops::Range<usize>> = carets_utf16
+        .iter()
+        .map(|range| {
+            let start = byte_offset(&text, range.start_utf16);
+            let end = byte_offset(&text, range.start_utf16 + range.len_utf16);
+            start..end.max(start)
+        })
+        .collect();
+    let revealed: Vec<usize> = revealed_lines
+        .into_iter()
+        .map(|line| line as usize)
+        .collect();
+    md::live_figures(&text, &carets, &revealed)
+        .into_iter()
+        .map(|index| index as u32)
         .collect()
 }
 
@@ -244,6 +279,30 @@ mod tests {
         assert_eq!(found[1].len_utf16, "```mermaid\nA --> B\n```".len() as u64);
         assert_eq!(found[2].source, "y");
         assert_eq!((found[2].first_line, found[2].last_line), (6, 8));
+    }
+
+    #[test]
+    fn live_figures_follow_the_caret_and_revealed_lines() {
+        // UTF-16 over "é $a$\n\n```mermaid\nB\n```": the formula (0), the diagram (1).
+        let text = "é $a$\n\n```mermaid\nB\n```".to_string();
+        let at = |start: u64| {
+            vec![Utf16Range {
+                start_utf16: start,
+                len_utf16: 0,
+            }]
+        };
+        // `é` is one unit and two bytes: unit 3 is inside `$a$`'s line.
+        assert_eq!(live_figures(text.clone(), at(3), vec![]), [0]);
+        assert_eq!(live_figures(text.clone(), at(6), vec![]), Vec::<u32>::new());
+        // The mermaid body line (unit 17) and a revealed line both make it live.
+        assert_eq!(live_figures(text.clone(), at(17), vec![]), [1]);
+        assert_eq!(live_figures(text.clone(), vec![], vec![3]), [1]);
+        // A selection from the formula's line into the blank line still reaches only the formula.
+        let span = vec![Utf16Range {
+            start_utf16: 2,
+            len_utf16: 4,
+        }];
+        assert_eq!(live_figures(text, span, vec![2]), [0, 1]);
     }
 
     #[test]

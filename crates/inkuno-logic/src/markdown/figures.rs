@@ -155,6 +155,67 @@ pub fn figures(text: &str) -> Vec<Figure> {
     found
 }
 
+/// Whether `figure` shows its source («live»): any caret/selection line range in `caret_lines`
+/// intersects the figure's line span, or a revealed line lies in it. Line ranges are inclusive
+/// (`start..=end` lines), as are selections. This is the one rule both platforms use: a block
+/// figure is live while the caret is anywhere between its first and last line, an inline formula
+/// while the caret is on its line.
+pub fn figure_live(
+    figure: &Figure,
+    caret_lines: &[Range<usize>],
+    revealed_lines: &[usize],
+) -> bool {
+    caret_lines
+        .iter()
+        .any(|c| c.start <= figure.last_line && figure.first_line <= c.end)
+        || revealed_lines
+            .iter()
+            .any(|line| (figure.first_line..=figure.last_line).contains(line))
+}
+
+/// Whether the byte span `span` shows its source: any caret/selection in `carets` intersects it
+/// (the ends included, so a caret at the span's last byte is in), or a revealed byte offset in
+/// `revealed` lies in it. The byte twin of `figure_live`, for an editor that already tracks the
+/// span it folds instead of re-reading `figures`.
+pub fn span_live(span: &Range<usize>, carets: &[Range<usize>], revealed: &[usize]) -> bool {
+    carets
+        .iter()
+        .any(|c| c.start <= span.end && span.start <= c.end)
+        || revealed
+            .iter()
+            .any(|at| span.start <= *at && *at <= span.end)
+}
+
+/// The indices (into `figures(text)`) of the figures of `text` that show their source, given the
+/// caret/selection byte ranges and the revealed 0-based lines. A caret's line is the line of its
+/// first byte; a selection's, every line it touches.
+pub fn live_figures(text: &str, carets: &[Range<usize>], revealed_lines: &[usize]) -> Vec<usize> {
+    let line_at = |at: usize| {
+        text[..at.min(text.len())]
+            .bytes()
+            .filter(|b| *b == b'\n')
+            .count()
+    };
+    let caret_lines: Vec<Range<usize>> = carets
+        .iter()
+        .map(|c| {
+            let lo = line_at(c.start);
+            let hi = if c.end > c.start {
+                line_at(c.end.saturating_sub(1))
+            } else {
+                lo
+            };
+            lo..hi
+        })
+        .collect();
+    figures(text)
+        .iter()
+        .enumerate()
+        .filter(|(_, figure)| figure_live(figure, &caret_lines, revealed_lines))
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The formulas of a line that are drawn: past its marker, out of code spans.
 fn inline_maths(line: &Line) -> Vec<(Range<usize>, String)> {
     let flags = flags(line.text, line.marker);
@@ -484,6 +545,56 @@ mod tests {
             figures("$\\unknowncommand$\n")[0].source,
             "\\unknowncommand"
         );
+    }
+
+    #[test]
+    fn a_figure_is_live_on_its_lines_or_revealed() {
+        let text = "before $a$ here\n\n```mermaid\nA --> B\nC --> D\n```\n\n$$\nx\n$$\nafter";
+        let found = figures(text);
+        // Inline (line 0), mermaid (2..=5), display (7..=9).
+        let live = |at: usize, revealed: &[usize]| live_figures(text, &[at..at], revealed);
+        assert_eq!(live(0, &[]), [0], "caret at the line's start");
+        assert_eq!(live(text.find("$a$").unwrap() + 2, &[]), [0]);
+        assert_eq!(
+            live(text.find("here").unwrap(), &[]),
+            [0],
+            "anywhere on the line"
+        );
+        assert_eq!(
+            live(text.find("```mermaid").unwrap(), &[]),
+            [1],
+            "the opening fence"
+        );
+        assert_eq!(live(text.find("A --> B").unwrap(), &[]), [1], "a body line");
+        assert_eq!(live(text.find("C --> D").unwrap() + 3, &[]), [1]);
+        assert_eq!(
+            live(text.rfind("```").unwrap(), &[]),
+            [1],
+            "the closing fence"
+        );
+        assert_eq!(live(text.find("\nx\n").unwrap() + 1, &[]), [2]);
+        assert_eq!(live(text.find("after").unwrap(), &[]), Vec::<usize>::new());
+        // A selection touching a figure's lines makes it live; one ending at its first byte does not
+        // reach the line below.
+        let mermaid = text.find("```mermaid").unwrap();
+        assert_eq!(live_figures(text, &[mermaid - 1..mermaid + 1], &[]), [1]);
+        assert_eq!(live_figures(text, &[0..mermaid], &[]), [0]);
+        // Revealed lines, as the block menu's Show Markdown passes them.
+        assert_eq!(live_figures(text, &[], &[3]), [1]);
+        assert_eq!(live_figures(text, &[], &[0, 8]), [0, 2]);
+        assert_eq!(live_figures(text, &[], &[1, 6]), Vec::<usize>::new());
+        // `figure_live` itself, on line ranges.
+        let mermaid_fig = &found[1];
+        assert!(figure_live(mermaid_fig, &[4..4], &[]));
+        assert!(!figure_live(mermaid_fig, &[6..7], &[]));
+        assert!(figure_live(mermaid_fig, &[], &[2]));
+        assert!(!figure_live(mermaid_fig, &[], &[6]));
+        // The byte twin: inclusive ends, a caret just past the span is out.
+        assert!(span_live(&(2..9), &[9..9], &[]));
+        assert!(span_live(&(2..9), &[0..2], &[]));
+        assert!(!span_live(&(2..9), &[10..10], &[]));
+        assert!(span_live(&(2..9), &[], &[9]));
+        assert!(!span_live(&(2..9), &[], &[10]));
     }
 
     #[test]

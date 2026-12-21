@@ -1701,6 +1701,13 @@ impl Editor {
     pub(super) fn relayout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let t = self.theme;
         let cursor = self.cursor();
+        // Every caret, and the revealed line's byte: whether a folded span shows its source is the
+        // core's rule (`md::span_live`), the same one iOS folds by. The spans themselves still come
+        // from the scans below (a code fence's too, which `md::figures` does not give).
+        let carets: Vec<Range<usize>> = std::iter::once(self.sel.clone())
+            .chain(self.more.iter().map(|(sel, _)| sel.clone()))
+            .collect();
+        let revealed_offsets: Vec<usize> = self.revealed.into_iter().collect();
         let width = (bounds.size.width - SIDE * 2.)
             .min(t.page.measure(t.size))
             .max(px(40.));
@@ -3297,7 +3304,7 @@ impl Editor {
                 let fold = match &fold_span {
                     None => Fold::None,
                     Some((span, whole)) => {
-                        let shown = (span.start..=span.end).contains(&cursor);
+                        let shown = md::span_live(span, &carets, &revealed_offsets);
                         if shown {
                             Fold::Show(span.clone())
                         } else if *whole {
