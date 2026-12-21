@@ -412,9 +412,12 @@ const FOOT_RAISE: f32 = 0.35;
 const GAP: &str = "                                                                                                                                                                                                                                                                ";
 
 /// A formula drawn over its gap in the line: the offset of its source in the line, its picture, the
-/// size on screen, and the room around its box (on the left, before the gap).
+/// size on screen, and the room around its box (on the left, before the gap). In a preview strip
+/// `at` is instead the strip x in pixels from the column's left edge (its inset included) and
+/// `dy` the top of its strip row within the strip.
 pub(super) struct Inline {
     pub(super) at: usize,
+    pub(super) dy: Pixels,
     pub(super) image: Arc<RenderImage>,
     pub(super) size: Size<Pixels>,
     pub(super) room: Pixels,
@@ -587,11 +590,12 @@ impl Row {
         self.image.is_some() && !self.drawn && !self.live && self.shaped.picture.is_some()
     }
 
-    /// Room taken under the line by its preview strip: a gap, then the tallest formula in it.
+    /// Room taken under the line by its preview strip: a gap, then its rows (each as tall as its
+    /// tallest formula, `dy` being the row's top in the strip).
     pub(super) fn preview_height(&self) -> Pixels {
         self.preview
             .iter()
-            .fold(px(0.), |h, p| h.max(p.size.height))
+            .fold(px(0.), |h, p| h.max(p.dy + p.size.height))
             .max(px(0.))
             + if self.preview.is_empty() {
                 px(0.)
@@ -831,12 +835,15 @@ pub(super) type Figures = FastMap<u64, (u64, Drawing)>;
 
 /// The figure with key `key`, reused from the previous frame or drawn by `make`; if `lazy`,
 /// only reused. As long as `make` has nothing (drawing in a background task), the previous version
-/// of the same source (`family`), if there is one.
+/// of the same source (`family`), if there is one. With `stale_on_invalid` (the caret is in the
+/// figure, editing it), an invalid new source does the same: the last good drawing stays up, no
+/// failed entry is kept, and the error shows only once the caller stops asking.
 pub(super) fn cached(
     old: &mut Figures,
     kept: &mut Figures,
     (key, family): (u64, u64),
     lazy: bool,
+    stale_on_invalid: bool,
     make: impl FnOnce() -> Option<Drawing>,
 ) -> Drawing {
     if let Some(entry) = old.remove(&key).or_else(|| kept.get(&key).cloned()) {
@@ -846,17 +853,24 @@ pub(super) fn cached(
     if lazy {
         return None;
     }
-    if let Some(drawing) = make() {
-        kept.insert(key, (family, drawing.clone()));
-        return drawing;
+    let drawing = make();
+    let invalid = drawing.as_ref().is_some_and(|d| d.is_none());
+    let stale = (drawing.is_none() || (stale_on_invalid && invalid))
+        .then(|| {
+            old.iter()
+                .find(|(_, (f, d))| *f == family && d.is_some())
+                .map(|(k, _)| *k)
+        })
+        .flatten();
+    if let Some(stale) = stale
+        && let Some(entry) = old.remove(&stale)
+    {
+        kept.insert(stale, entry.clone());
+        return entry.1;
     }
-    let stale = *old
-        .iter()
-        .find(|(_, (f, d))| *f == family && d.is_some())?
-        .0;
-    let entry = old.remove(&stale)?;
-    kept.insert(stale, entry.clone());
-    entry.1
+    let drawing = drawing?;
+    kept.insert(key, (family, drawing.clone()));
+    drawing
 }
 
 /// The figure with this key was drawn, and it is invalid (not one that is still being drawn, which has no entry).
@@ -1723,12 +1737,13 @@ impl Editor {
     pub(super) fn relayout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let t = self.theme;
         let cursor = self.cursor();
-        // Every caret, and the revealed line's byte: whether a folded span shows its source is the
-        // core's rule (`md::span_live`), the same one iOS folds by. The spans themselves still come
-        // from the scans below (a code fence's too, which `md::figures` does not give).
-        let carets: Vec<Range<usize>> = std::iter::once(self.sel.clone())
-            .chain(self.more.iter().map(|(sel, _)| sel.clone()))
-            .collect();
+        // The main selection, and the revealed line's byte: whether a folded span shows its source is
+        // the core's rule (`md::span_live`), the same one iOS folds by (its caret-line rule). The
+        // extra cursors do not count: `LayoutKey` and the dirty plan track only `sel`, so a span
+        // kept live by one of them would never be laid out again when it goes away. The spans
+        // themselves still come from the scans below (a code fence's too, which `md::figures` does
+        // not give).
+        let carets: Vec<Range<usize>> = vec![self.sel.clone()];
         let revealed_offsets: Vec<usize> = self.revealed.into_iter().collect();
         let width = (bounds.size.width - SIDE * 2.)
             .min(t.page.measure(t.size))
@@ -2171,7 +2186,12 @@ impl Editor {
                             hasher.finish()
                         };
                         let (k, look) = ((key(0, &source).0, family), look.clone());
-                        drawing = cached(&mut old, &mut kept, k, false, || {
+                        // While the caret is in the block, an invalid intermediate source keeps the
+                        // last drawing; the error shows once the caret leaves.
+                        let edited = fold_span.as_ref().is_some_and(|(span, _)| {
+                            md::span_live(span, &carets, &revealed_offsets)
+                        });
+                        drawing = cached(&mut old, &mut kept, k, false, edited, || {
                             drawn(
                                 job(k, Arc::new(move || figure::mermaid(&source, &look).ok())),
                                 &before,
@@ -2180,8 +2200,8 @@ impl Editor {
                                 cx,
                             )
                         });
-                        broken =
-                            failed(&kept, k.0).then(|| tr("Unreadable figure", "Figure illisible"));
+                        broken = (!edited && failed(&kept, k.0))
+                            .then(|| tr("Unreadable figure", "Figure illisible"));
                     }
                 }
                 // Quiet's gutter: a fenced block keeps the width of its lines from its opening fence (a Mermaid
@@ -2229,9 +2249,19 @@ impl Editor {
                     math = true;
                     dollars -= 1;
                     match block.take() {
-                        Some((_, source)) => {
-                            let k = key(1, &source);
-                            drawing = cached(&mut old, &mut kept, k, false, || {
+                        Some((start, source)) => {
+                            // As for ```: the family is the block's place, so an edited source keeps
+                            // its last drawing (see the mermaid above).
+                            let family = {
+                                let mut hasher = Fast::default();
+                                (1u8, start).hash(&mut hasher);
+                                hasher.finish()
+                            };
+                            let k = (key(1, &source).0, family);
+                            let edited = fold_span.as_ref().is_some_and(|(span, _)| {
+                                md::span_live(span, &carets, &revealed_offsets)
+                            });
+                            drawing = cached(&mut old, &mut kept, k, false, edited, || {
                                 vector(figure::latex(
                                     &source,
                                     true,
@@ -2239,7 +2269,7 @@ impl Editor {
                                     t.size * MATH_SCALE,
                                 ))
                             });
-                            broken = failed(&kept, k.0)
+                            broken = (!edited && failed(&kept, k.0))
                                 .then(|| tr("Unreadable formula", "Formule illisible"));
                             enlarge = drawing.is_some().then_some(Source::Formula(source, true));
                         }
@@ -2790,28 +2820,24 @@ impl Editor {
                             signs.sort_unstable_by_key(|sign| sign.0);
                         }
                         // On the caret's line the source shows, and its formulas are kept for the
-                        // preview strip under the line (`Row::preview`), at the same capped scale
-                        // as over their gaps.
-                        let placed: Vec<(usize, String, bool, f32)> = if placed.is_empty()
-                            && math_live
-                        {
-                            let (lh_px, em) = (f32::from(lh), t.size * MATH_SCALE);
-                            formulas
-                                .iter()
-                                .filter_map(|(range, source, display)| {
-                                    let (_, _, h) = figure::latex(source, *display, [0; 3], em)?;
-                                    let scale = (1.6 * lh_px / h).min(1.);
-                                    Some((range.start, source.clone(), *display, scale))
-                                })
-                                .collect()
-                        } else {
-                            placed
-                                .into_iter()
-                                .map(|(range, _, source, display, scale)| {
-                                    (range.start, source, display, scale)
-                                })
-                                .collect()
-                        };
+                        // preview strip under the line (`Row::preview`). No measuring pass here: the
+                        // strip caps each formula from its rendered size, as it draws it.
+                        let placed: Vec<(usize, String, bool, f32)> =
+                            if placed.is_empty() && math_live {
+                                formulas
+                                    .iter()
+                                    .map(|(range, source, display)| {
+                                        (range.start, source.clone(), *display, 1.)
+                                    })
+                                    .collect()
+                            } else {
+                                placed
+                                    .into_iter()
+                                    .map(|(range, _, source, display, scale)| {
+                                        (range.start, source, display, scale)
+                                    })
+                                    .collect()
+                            };
                         let elide = if hide {
                             elided(line, prefix, kind, &flags)
                         } else if prefix_only && marker > md::indent_len(line) {
@@ -3144,11 +3170,23 @@ impl Editor {
                 // the caption (like iOS's), at most the column wide apiece; off it, over their gaps.
                 let mut inline = Vec::new();
                 let mut preview = Vec::new();
-                let mut strip_x =
-                    px(52.) * (t.size / Prefs::SIZE) + px(8.) * (t.size / Prefs::SIZE);
+                // The strip's left edge and where its formulas start (past the caption): the one
+                // left offset the fit below and paint use (`row.inset` there is this `quote_base`).
+                let strip_gap = px(8.) * (t.size / Prefs::SIZE);
+                let strip_start = quote_base + px(52.) * (t.size / Prefs::SIZE) + strip_gap;
+                let mut strip_x = strip_start;
+                let mut strip_top = px(0.);
+                let mut strip_row = px(0.);
                 for (at, source, display, scale) in &made.formulas {
-                    let k = key(1 + *display as u8, source);
-                    let drawn = cached(&mut old, &mut kept, k, false, || {
+                    // The family is the formula's place, so an edited source keeps its last preview
+                    // while the caret is on the line (see the mermaid above).
+                    let place = {
+                        let mut hasher = Fast::default();
+                        (1 + *display as u8, offset + *at).hash(&mut hasher);
+                        hasher.finish()
+                    };
+                    let k = (key(1 + *display as u8, source).0, place);
+                    let drawn = cached(&mut old, &mut kept, k, false, math_live, || {
                         vector(figure::latex(
                             source,
                             *display,
@@ -3156,9 +3194,8 @@ impl Editor {
                             t.size * MATH_SCALE,
                         ))
                     });
-                    broken = broken
-                        .or(failed(&kept, k.0)
-                            .then(|| tr("Unreadable formula", "Formule illisible")));
+                    broken = broken.or((!math_live && failed(&kept, k.0))
+                        .then(|| tr("Unreadable formula", "Formule illisible")));
                     let Some((image, s)) = drawn else {
                         continue;
                     };
@@ -3167,21 +3204,33 @@ impl Editor {
                         continue;
                     };
                     if math_live {
-                        let fit =
-                            ((width - quote_base - strip_x).max(px(0.)) / s.width).min(*scale);
+                        // Capped from the rendered size, as over a gap: at most 1.6 line heights,
+                        // at most a row of its own past the caption. One that does not fit the
+                        // current row starts the next strip row (like iOS).
+                        let fit = ((width - strip_start).max(px(0.)) / s.width)
+                            .min((lh * 1.6 / s.height).min(1.));
                         let size = size(s.width * fit, s.height * fit);
+                        if strip_x > strip_start && strip_x + size.width > width {
+                            strip_top += strip_row + strip_gap;
+                            strip_x = strip_start;
+                            strip_row = px(0.);
+                        }
                         preview.push(Inline {
-                            // The strip x rides in `at` (whole pixels): a preview is laid out,
-                            // not addressed by a text byte like an inline formula.
+                            // The strip x rides in `at` (whole pixels, from the column's left
+                            // edge, its inset included): a preview is laid out, not addressed by
+                            // a text byte like an inline formula.
                             at: f32::from(strip_x) as usize,
+                            dy: strip_top,
                             image: rendered,
                             size,
                             room: px(0.),
                         });
-                        strip_x += size.width + px(8.) * (t.size / Prefs::SIZE);
+                        strip_x += size.width + strip_gap;
+                        strip_row = strip_row.max(size.height);
                     } else {
                         inline.push(Inline {
                             at: *at,
+                            dy: px(0.),
                             image: rendered,
                             size: size(s.width * *scale, s.height * *scale),
                             room: px(figure::FORMULA_ROOM * t.size * MATH_SCALE * scale),
@@ -3232,7 +3281,7 @@ impl Editor {
                         key(3, &file.display().to_string()).1,
                     );
                     let (path, dark) = (file.clone(), look.dark);
-                    let own = cached(&mut old, &mut kept, (k, family), false, || {
+                    let own = cached(&mut old, &mut kept, (k, family), false, false, || {
                         let make = move || {
                             let text = fs::read_to_string(&path).ok()?;
                             Some(svg::readable(&text, dark))
@@ -4547,6 +4596,112 @@ mod tests {
         );
     }
 
+    /// A live line with more formulas than its strip row holds wraps them onto further strip
+    /// rows, each row inside the column, starting again at the caption's offset.
+    #[gpui::test]
+    fn a_live_lines_preview_strip_wraps_onto_further_rows(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        let mut text = r"$\frac{a}{b}+\gamma^2$ ".repeat(16);
+        text.push_str("tail\n\nplain");
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        // On the line: every formula previews, wrapping when the row fills.
+        editor.update(cx, |e, cx| e.place_cursor(8, cx));
+        draw(cx);
+        let (preview, strip_h, width) = editor.read_with(cx, |e, _| {
+            let r = e.rows.iter().find(|r| r.start == 0).unwrap();
+            (
+                r.preview
+                    .iter()
+                    .map(|p| (p.at, p.dy, p.size.width, p.size.height))
+                    .collect::<Vec<_>>(),
+                r.preview_height(),
+                e.width,
+            )
+        });
+        assert_eq!(preview.len(), 16, "every formula previews: {preview:?}");
+        let rows: Vec<Pixels> = preview.iter().map(|p| p.1).collect();
+        let mut distinct = rows.clone();
+        distinct.dedup();
+        assert!(
+            distinct.len() >= 2,
+            "the strip wrapped onto further rows: {preview:?}"
+        );
+        assert!(
+            preview
+                .iter()
+                .all(|(at, _, w, _)| *at as f32 + f32::from(*w) <= f32::from(width) + 1.),
+            "every row stays inside the column (width {width:?}): {preview:?}"
+        );
+        // A new row starts again at the first row's offset, and the strip took the rows' room.
+        let first_at = preview[0].0;
+        let second_row = preview.iter().find(|p| p.1 != px(0.)).unwrap();
+        assert_eq!(second_row.0, first_at);
+        let tallest = preview.iter().map(|p| p.3).max().unwrap();
+        assert!(strip_h > tallest + IMAGE_GAP, "strip room {strip_h:?}");
+    }
+
+    /// An invalid intermediate formula keeps its last drawing while the caret is in the block;
+    /// the error shows only once the caret leaves.
+    #[gpui::test]
+    fn an_edited_formula_keeps_its_drawing_until_the_caret_leaves(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 `$$`, 1 body, 2 `$$`, 3 blank, 4 below.
+        let text = "$$\nx^2\n$$\n\nbelow\n".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        draw(cx);
+        let state = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                let lines = starts(&e.content);
+                let r = e.rows.iter().find(|r| r.start == lines[2]).unwrap();
+                (r.image.is_some(), e.unreadable())
+            })
+        };
+        let (drawn, unreadable) = state(cx);
+        assert!(
+            drawn && unreadable.is_empty(),
+            "the formula is drawn folded"
+        );
+        // Step inside and make the source invalid: the last drawing stays, no error yet.
+        let body = text.find("x^2").unwrap();
+        editor.update(cx, |e, cx| {
+            e.place_cursor(body + 1, cx);
+            e.edit(body..body + 3, r"\frac{1}{", cx);
+        });
+        draw(cx);
+        let (drawn, unreadable) = state(cx);
+        assert!(drawn, "the last drawing stays up while editing");
+        assert!(
+            unreadable.is_empty(),
+            "no error while the caret is in the block: {unreadable:?}"
+        );
+        // The caret leaves (and the edited line is no longer revealed): the error shows.
+        let below = editor.read_with(cx, |e, _| e.content.len());
+        editor.update(cx, |e, cx| {
+            e.revealed = None;
+            e.place_cursor(below, cx);
+        });
+        draw(cx);
+        let (drawn, unreadable) = state(cx);
+        assert!(!drawn, "no drawing off the caret: {unreadable:?}");
+        assert_eq!(unreadable, ["Unreadable formula"]);
+    }
+
     /// Start of each line of `text`, in order.
     #[gpui::test]
     fn inline_math_shows_its_source_on_the_carets_line(cx: &mut gpui::TestAppContext) {
@@ -4596,6 +4751,54 @@ mod tests {
         let (off, _) = shown(cx);
         assert!(!off.contains('$'), "off again: {off:?}");
         assert_eq!(inline(cx), 1);
+    }
+
+    /// Several cursors do not keep a formula live: only the main selection (and the revealed line)
+    /// decides, as on iOS. Clearing the extra cursors (Escape) and moving then lays out exactly
+    /// what a full layout would (the reuse comparison in `layout` asserts it on every frame).
+    #[gpui::test]
+    fn several_cursors_do_not_keep_a_formula_live(cx: &mut gpui::TestAppContext) {
+        let text = "one $zz$ here\ntwo $zz$ there\nplain end\n".to_string();
+        let (editor, cx) = laid_out(cx, &text);
+        let lines = starts(&text);
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        let shown = |cx: &mut gpui::VisualTestContext, line: usize| {
+            editor.read_with(cx, |e, _| displayed(e, lines[line]))
+        };
+        // Select the first `zz`, then its next occurrence: two cursors, one per line. (No line is
+        // revealed: reached by keyboard, as Cmd+D is.)
+        let first = text.find("zz").unwrap();
+        editor.update(cx, |e, cx| {
+            e.revealed = None;
+            e.move_to(first, cx);
+            e.select_to(first + 2, cx);
+            e.select_next(cx);
+        });
+        draw(cx);
+        assert_eq!(editor.read_with(cx, |e, _| e.cursors()), 2);
+        // Only the main selection's line shows its source; the extra cursor's line folds.
+        assert!(
+            shown(cx, 1).0.contains("$zz$"),
+            "main cursor's line: {:?}",
+            shown(cx, 1)
+        );
+        assert!(
+            !shown(cx, 0).0.contains('$'),
+            "extra cursor's line folds: {:?}",
+            shown(cx, 0)
+        );
+        // Escape back to one cursor, then a plain move: the reused layout must match a full one.
+        editor.update(cx, |e, cx| {
+            e.more.clear();
+            cx.notify();
+        });
+        draw(cx);
+        editor.update(cx, |e, cx| e.place_cursor(lines[2] + 1, cx));
+        draw(cx);
+        assert!(!shown(cx, 0).0.contains('$') && !shown(cx, 1).0.contains('$'));
     }
 
     #[gpui::test]

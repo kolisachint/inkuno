@@ -403,12 +403,12 @@ impl Editor {
         if last < first + 2 {
             return Some(self.rows[first].start);
         }
-        let body = first + 1..last;
+        // The tap's height within the drawing, scaled across the body lines by the core's rule
+        // (`md::figure_tap_line`, the same one iOS taps by). No drawing yet: its first body line.
         let line = match row.image.as_ref() {
             Some((_, s)) if s.height > px(0.) => {
-                let frac = ((at.y - (self.origin.y + row.image_top())) / s.height).clamp(0., 1.);
-                let index = (frac * body.len() as f32) as usize;
-                first + 1 + index.min(body.len() - 1)
+                let frac = f64::from((at.y - (self.origin.y + row.image_top())) / s.height);
+                md::figure_tap_line(first, last, frac)
             }
             _ => first + 1,
         };

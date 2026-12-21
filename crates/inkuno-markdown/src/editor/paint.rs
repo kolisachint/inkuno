@@ -194,6 +194,37 @@ impl Editor {
             .ok();
     }
 
+    /// The "Preview" caption of a live line's strip, shaped once per text and colour and then
+    /// reused: `paint` shapes it per live row every frame otherwise.
+    fn preview_caption(&self, color: Hsla, window: &mut Window) -> ShapedLine {
+        let text = tr("Preview", "Aperçu");
+        let bits = (
+            color.h.to_bits(),
+            color.s.to_bits(),
+            color.l.to_bits(),
+            color.a.to_bits(),
+        );
+        if let Some((said, tint, line)) = &*self.preview_caption.borrow()
+            && said == text
+            && *tint == bits
+        {
+            return line.clone();
+        }
+        let run = TextRun {
+            len: text.len(),
+            font: font(sans()),
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window
+            .text_system()
+            .shape_line(SharedString::from(text), px(14.), &[run], None);
+        *self.preview_caption.borrow_mut() = Some((text.to_string(), bits, line.clone()));
+        line
+    }
+
     fn paint_chip(&self, row: &Row, window: &mut Window, cx: &mut App) {
         let t = self.theme;
         let s = t.size / crate::logic::prefs::Prefs::SIZE;
@@ -881,14 +912,22 @@ impl Editor {
                     .ok();
             }
             // A live line's inline formulas preview in a strip under it, after their caption, each
-            // centred in the strip: the source stays readable above while the rendering shows.
+            // centred in its strip row: the source stays readable above while the rendering shows.
+            // `preview.at` is from the column's left edge (the inset included), the same left
+            // offset the layout fitted to; the caption starts at the inset.
             if !row.preview.is_empty() {
-                let strip_h = row.preview_height() - IMAGE_GAP;
                 let strip_top =
                     o.y + row.y + row.height - row.gap - row.preview_height() + IMAGE_GAP;
-                label(tr("Preview", "Aperçu"), t.soft, window)
+                // Each row's height, for centring its formulas in it.
+                let row_h = |dy: Pixels| {
+                    row.preview
+                        .iter()
+                        .filter(|p| p.dy == dy)
+                        .fold(px(0.), |h, p| h.max(p.size.height))
+                };
+                self.preview_caption(t.soft, window)
                     .paint(
-                        point(o.x + row.inset, strip_top + (strip_h - px(18.)) / 2.),
+                        point(o.x + row.inset, strip_top + (row_h(px(0.)) - px(18.)) / 2.),
                         px(18.),
                         TextAlign::Left,
                         None,
@@ -898,8 +937,8 @@ impl Editor {
                     .ok();
                 for preview in &row.preview {
                     let at = block(
-                        row.inset + px(preview.at as f32),
-                        strip_top + (strip_h - preview.size.height) / 2.,
+                        px(preview.at as f32),
+                        strip_top + preview.dy + (row_h(preview.dy) - preview.size.height) / 2.,
                         preview.size.width,
                         preview.size.height,
                     );
