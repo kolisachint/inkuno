@@ -144,6 +144,8 @@ final class MarkdownEditorController: NSObject {
     /// True while `update(text:)` assigns the text. The selection change that assignment fires must not restyle: the
     /// restyle after it styles everything.
     private var replacingText = false
+    /// The transient wash shown on a line opened from elsewhere (`scrollLineToTop`); it fades on its own.
+    private var lineHighlight: UIView?
 
     // MARK: Setup
 
@@ -381,6 +383,8 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
+    /// For an explicit jump to edit there (the outline, a picture); opening a note at a linked line
+    /// (`scrollLineToTop`) only scrolls, with no caret and no keyboard.
     func reveal(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
@@ -388,6 +392,70 @@ final class MarkdownEditorController: NSObject {
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
+    }
+
+    /// Scrolls so `line` (0-based) sits at the top of the visible area, a small margin below the top
+    /// content inset, clamped to the scrollable range. A note opened from a task or a link lands here:
+    /// reading first, so no selection is set and the text view does not become first responder; the line
+    /// is washed briefly so the eye finds it. The line's layout is made current first, as the text view
+    /// may not have laid it out yet on the first frame.
+    func scrollLineToTop(line: Int) {
+        guard !layouts.isEmpty else { return }
+        let index = min(max(0, line), layouts.count - 1)
+        ensureLayout(lines: index...index)
+        let start = layouts[index].startUTF16
+        let textLength = (textView.text as NSString).length
+        guard textLength > 0 else { return }
+        // An empty last line starts at the end of the text: read the frame of the character before it.
+        let location = min(start, textLength - 1)
+        let length = min(max(1, layouts[index].lenUTF16), textLength - location)
+        let range = NSRange(location: location, length: length)
+        guard let frame = segmentFrame(for: range) else { return }
+        scrollTop(of: frame)
+        // The frames of the lines above may still be estimates: once this scroll lays them out the
+        // target's frame settles, so the offset is set once more from it and the wash shown there.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let settled = self.segmentFrame(for: range) else { return }
+            self.scrollTop(of: settled)
+            self.flashLine(frame: settled)
+        }
+    }
+
+    /// Scrolls so `frame` (content space) sits a small margin below the top content inset, clamped to the
+    /// scrollable range.
+    private func scrollTop(of frame: CGRect) {
+        let margin: CGFloat = 12
+        let topInset = textView.adjustedContentInset.top
+        let minOffsetY = -topInset
+        var offsetY = frame.minY - topInset - margin
+        if textView.bounds.height > 0 {
+            let maxOffsetY = max(minOffsetY, textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
+            offsetY = min(max(offsetY, minOffsetY), maxOffsetY)
+        }
+        textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offsetY), animated: false)
+    }
+
+    /// A brief wash over the line just scrolled to, fading out over about a second. A view over the text,
+    /// not an attribute: the styling pass owns the text's attributes, and a landed edit must not strand it.
+    private func flashLine(frame: CGRect) {
+        lineHighlight?.removeFromSuperview()
+        let wash = UIView(frame: CGRect(
+            x: textView.textContainerInset.left,
+            y: frame.minY,
+            width: textView.textContainer.size.width,
+            height: frame.height
+        ))
+        wash.backgroundColor = UIColor(InkColor.accent).withAlphaComponent(0.16)
+        wash.layer.cornerRadius = 4
+        wash.isUserInteractionEnabled = false
+        textView.addSubview(wash)
+        lineHighlight = wash
+        UIView.animate(withDuration: 1, delay: 0.15, options: .curveEaseOut, animations: {
+            wash.alpha = 0
+        }, completion: { [weak self] _ in
+            if self?.lineHighlight === wash { self?.lineHighlight = nil }
+            wash.removeFromSuperview()
+        })
     }
 
     /// The text column width the figures and pictures were last styled for. A change (rotation, a split view,

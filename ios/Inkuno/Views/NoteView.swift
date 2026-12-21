@@ -647,13 +647,14 @@ struct NoteView: View {
         loaded = true
     }
 
-    /// Scrolls to the line a link opened the note at, once.
+    /// Scrolls to the line a link opened the note at, once: to the top of the screen, reading first,
+    /// with no caret placed and no keyboard.
     private func revealPendingLine() {
         if let line = pendingLine {
             // The text view lays out the new text after this turn, so a scroll now would find no layout.
             // It runs on the next main-queue turn instead.
             let reveal = editor
-            DispatchQueue.main.async { reveal.reveal(line: line) }
+            DispatchQueue.main.async { reveal.scrollLineToTop(line: line) }
             pendingLine = nil
         }
     }
