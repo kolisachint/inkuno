@@ -165,12 +165,26 @@ pub fn figure_live(
     caret_lines: &[Range<usize>],
     revealed_lines: &[usize],
 ) -> bool {
+    lines_live(
+        figure.first_line..figure.last_line,
+        caret_lines,
+        revealed_lines,
+    )
+}
+
+/// `figure_live` on a figure's inclusive line span (`first..last` lines), for a platform that
+/// already holds the figure's lines instead of the `Figure`.
+pub fn lines_live(
+    lines: Range<usize>,
+    caret_lines: &[Range<usize>],
+    revealed_lines: &[usize],
+) -> bool {
     caret_lines
         .iter()
-        .any(|c| c.start <= figure.last_line && figure.first_line <= c.end)
+        .any(|c| c.start <= lines.end && lines.start <= c.end)
         || revealed_lines
             .iter()
-            .any(|line| (figure.first_line..=figure.last_line).contains(line))
+            .any(|line| (lines.start..=lines.end).contains(line))
 }
 
 /// Whether the byte span `span` shows its source: any caret/selection in `carets` intersects it

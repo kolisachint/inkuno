@@ -175,9 +175,14 @@ public struct FigureLayout: Equatable {
     /// Markdown). The one rule for both the layout and the styler, so `PlacedFigure.live` always matches what the
     /// styler hides. The "Show Markdown on the live line" setting does not gate it: a tap on a figure shows its
     /// source for editing whatever the setting. Pure.
+    /// The rule itself is the core's (`figureLinesLive`), shared with the desktop editor.
     public static func isLive(_ figure: FigureBlock, caretLine: Int?, revealedLines: Set<Int>) -> Bool {
-        if let caretLine, figure.lines.contains(caretLine) { return true }
-        return !revealedLines.isDisjoint(with: figure.lines)
+        InkunoCore.figureLinesLive(
+            firstLine: UInt32(figure.lines.lowerBound),
+            lastLine: UInt32(figure.lines.upperBound),
+            caretLine: caretLine.flatMap { $0 >= 0 ? UInt32($0) : nil },
+            revealedLines: revealedLines.compactMap { $0 >= 0 ? UInt32($0) : nil }
+        )
     }
 
     /// Scales `size` down to `columnWidth` when it is wider, keeping its aspect; a size that fits is unchanged.

@@ -323,6 +323,11 @@ RustBuffer uniffi_inkuno_ffi_fn_func_attachment_renamed(RustBuffer path, RustBuf
 RustBuffer uniffi_inkuno_ffi_fn_func_day_named(RustBuffer word, RustBuffer today, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_LINES_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_LINES_LIVE
+int8_t uniffi_inkuno_ffi_fn_func_figure_lines_live(uint32_t first_line, uint32_t last_line, RustBuffer caret_line, RustBuffer revealed_lines, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_IMAGE_DISPLAY_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_IMAGE_DISPLAY_SIZE
 RustBuffer uniffi_inkuno_ffi_fn_func_image_display_size(double natural_w, double natural_h, double text_width, RustCallStatus *_Nonnull out_status
@@ -331,6 +336,11 @@ RustBuffer uniffi_inkuno_ffi_fn_func_image_display_size(double natural_w, double
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LINE_DATE_RUNS
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LINE_DATE_RUNS
 RustBuffer uniffi_inkuno_ffi_fn_func_line_date_runs(RustBuffer line, RustBuffer today, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LIVE_FIGURES
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LIVE_FIGURES
+RustBuffer uniffi_inkuno_ffi_fn_func_live_figures(RustBuffer text, RustBuffer carets_utf16, RustBuffer revealed_lines, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_NOTE_FIGURES
@@ -1586,6 +1596,12 @@ uint16_t uniffi_inkuno_ffi_checksum_func_day_named(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_LINES_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_LINES_LIVE
+uint16_t uniffi_inkuno_ffi_checksum_func_figure_lines_live(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_IMAGE_DISPLAY_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_IMAGE_DISPLAY_SIZE
 uint16_t uniffi_inkuno_ffi_checksum_func_image_display_size(void
@@ -1595,6 +1611,12 @@ uint16_t uniffi_inkuno_ffi_checksum_func_image_display_size(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LINE_DATE_RUNS
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LINE_DATE_RUNS
 uint16_t uniffi_inkuno_ffi_checksum_func_line_date_runs(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LIVE_FIGURES
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LIVE_FIGURES
+uint16_t uniffi_inkuno_ffi_checksum_func_live_figures(void
     
 );
 #endif

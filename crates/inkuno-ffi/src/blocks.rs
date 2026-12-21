@@ -97,6 +97,27 @@ pub fn live_figures(
         .collect()
 }
 
+/// Whether a figure spanning lines `first_line..=last_line` (0-based) shows its source, for a
+/// platform that already holds the figure's lines: the caret's line (if any) is in them, or one of
+/// `revealed_lines` is. The same rule as `live_figures` (`inkuno_logic::markdown::lines_live`).
+#[uniffi::export]
+pub fn figure_lines_live(
+    first_line: u32,
+    last_line: u32,
+    caret_line: Option<u32>,
+    revealed_lines: Vec<u32>,
+) -> bool {
+    let carets: Vec<std::ops::Range<usize>> = caret_line
+        .map(|line| line as usize..line as usize)
+        .into_iter()
+        .collect();
+    let revealed: Vec<usize> = revealed_lines
+        .into_iter()
+        .map(|line| line as usize)
+        .collect();
+    md::lines_live(first_line as usize..last_line as usize, &carets, &revealed)
+}
+
 /// A picture the note embeds (`![alt](src)`, `![[src]]`, `<img src>`), in UTF-16 over the text.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct PictureInfo {
@@ -303,6 +324,16 @@ mod tests {
             len_utf16: 4,
         }];
         assert_eq!(live_figures(text, span, vec![2]), [0, 1]);
+    }
+
+    #[test]
+    fn figure_lines_live_follows_the_caret_line_and_revealed_lines() {
+        assert!(figure_lines_live(2, 4, Some(3), vec![]));
+        assert!(figure_lines_live(2, 4, Some(2), vec![]));
+        assert!(!figure_lines_live(2, 4, Some(5), vec![]));
+        assert!(!figure_lines_live(2, 4, None, vec![1, 5]));
+        assert!(figure_lines_live(2, 4, None, vec![4]));
+        assert!(figure_lines_live(0, 0, Some(0), vec![]));
     }
 
     #[test]
