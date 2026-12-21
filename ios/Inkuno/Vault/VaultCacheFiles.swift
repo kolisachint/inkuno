@@ -55,6 +55,56 @@ enum VaultCacheFiles {
         try data.write(to: url, options: .atomic)
     }
 
+    /// Removes the cache files of the vault at `root` in `directory` (`<kind>-<key>.json`): called when a
+    /// vault is left or forgotten, since nothing reads its files again and they can hold every note's body.
+    static func remove(vaultRoot root: URL, directory: URL) {
+        let key = key(for: root)
+        for file in files(in: directory) where file.lastPathComponent.hasSuffix("-\(key).json") {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Caps `directory` at the vault at `root` (all its files) and `previous` other vaults (the ones whose
+    /// files are newest), deleting the files of every other vault: a long-lived install that saw many vaults
+    /// must not keep a cache for each of them.
+    static func prune(directory: URL, keeping root: URL?, previous: Int = 1) {
+        let current = root.map { key(for: $0) }
+        var byKey: [String: (files: [URL], newest: Date)] = [:]
+        for file in files(in: directory) {
+            guard let key = vaultKey(of: file) else { continue }
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            var entry = byKey[key] ?? (files: [], newest: .distantPast)
+            entry.files.append(file)
+            entry.newest = max(entry.newest, modified ?? .distantPast)
+            byKey[key] = entry
+        }
+        let others = byKey.keys
+            .filter { $0 != current }
+            .sorted { (byKey[$0]?.newest ?? .distantPast) > (byKey[$1]?.newest ?? .distantPast) }
+        for key in others.dropFirst(max(previous, 0)) {
+            for file in byKey[key]?.files ?? [] {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    /// The files of `directory`; none when it does not exist yet.
+    private static func files(in directory: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+    }
+
+    /// The vault key of a cache file's name (`<kind>-<key>.json`), or nil for a file that is not one.
+    private static func vaultKey(of file: URL) -> String? {
+        let name = file.lastPathComponent
+        guard name.hasSuffix(".json") else { return nil }
+        let stem = name.dropLast(".json".count)
+        guard let dash = stem.lastIndex(of: "-") else { return nil }
+        let key = String(stem[stem.index(after: dash)...])
+        return key.isEmpty ? nil : key
+    }
+
     /// The payload of the versioned envelope at `url`; nil when there is no file, it cannot be read, or its
     /// version is not `version` (a format from another build is ignored, never migrated).
     static func load<Payload: Codable>(_ type: Payload.Type, from url: URL) -> Payload? {

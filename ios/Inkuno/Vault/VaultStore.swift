@@ -286,6 +286,7 @@ final class VaultStore {
 
     /// Remembers a folder the user picked in the Files app. Replaces any earlier choice.
     func chooseVault(_ url: URL) throws {
+        let previous = vaultURL
         stopScopedAccess()
         let granted = url.startAccessingSecurityScopedResource()
         do {
@@ -302,6 +303,26 @@ final class VaultStore {
         indexBodies = nil
         lastError = nil
         markChanged()
+        // The cache files of the vault left behind go (they can hold every note's body), and the cache folders
+        // are capped at the new vault and one previous one.
+        if let previous, Self.canonicalPath(previous) != Self.canonicalPath(url) {
+            removeCachedFiles(of: previous)
+        }
+        pruneCachedFiles(keeping: url)
+    }
+
+    /// The cache files of the vault at `root` go: nothing reads them again once that vault is left or forgotten.
+    private func removeCachedFiles(of root: URL) {
+        for directory in [VaultCacheFiles.cachesDirectory(), VaultCacheFiles.supportDirectory()] {
+            VaultCacheFiles.remove(vaultRoot: root, directory: directory)
+        }
+    }
+
+    /// Caps the cache folders at the vault at `root` and one previous vault (see `VaultCacheFiles.prune`).
+    private func pruneCachedFiles(keeping root: URL?) {
+        for directory in [VaultCacheFiles.cachesDirectory(), VaultCacheFiles.supportDirectory()] {
+            VaultCacheFiles.prune(directory: directory, keeping: root)
+        }
     }
 
     private func restoreBookmark() {
@@ -325,7 +346,9 @@ final class VaultStore {
         } catch {
             // Unresolvable (folder deleted, or the bookmark came from another device): forget it and ask again.
             defaults.removeObject(forKey: Self.bookmarkKey)
+            if let lost = vaultURL { removeCachedFiles(of: lost) }
             vaultURL = nil
+            pruneCachedFiles(keeping: nil)
             lastError = "The notes folder could not be opened. Choose it again."
         }
     }
@@ -593,7 +616,9 @@ final class VaultStore {
             if restoredAtLaunch, current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
                 defaults.removeObject(forKey: Self.bookmarkKey)
                 stopScopedAccess()
+                removeCachedFiles(of: root)
                 vaultURL = nil
+                pruneCachedFiles(keeping: nil)
                 indexBodies = nil
                 restoredAtLaunch = false
                 lastError = "The notes folder could not be opened. Choose it again."
