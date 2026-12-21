@@ -552,7 +552,9 @@ mod tests {
         let text = "before $a$ here\n\n```mermaid\nA --> B\nC --> D\n```\n\n$$\nx\n$$\nafter";
         let found = figures(text);
         // Inline (line 0), mermaid (2..=5), display (7..=9).
-        let live = |at: usize, revealed: &[usize]| live_figures(text, &[at..at], revealed);
+        let live = |at: usize, revealed: &[usize]| {
+            live_figures(text, std::slice::from_ref(&(at..at)), revealed)
+        };
         assert_eq!(live(0, &[]), [0], "caret at the line's start");
         assert_eq!(live(text.find("$a$").unwrap() + 2, &[]), [0]);
         assert_eq!(
@@ -577,24 +579,49 @@ mod tests {
         // A selection touching a figure's lines makes it live; one ending at its first byte does not
         // reach the line below.
         let mermaid = text.find("```mermaid").unwrap();
-        assert_eq!(live_figures(text, &[mermaid - 1..mermaid + 1], &[]), [1]);
-        assert_eq!(live_figures(text, &[0..mermaid], &[]), [0]);
+        assert_eq!(
+            live_figures(text, std::slice::from_ref(&(mermaid - 1..mermaid + 1)), &[]),
+            [1]
+        );
+        assert_eq!(
+            live_figures(text, std::slice::from_ref(&(0..mermaid)), &[]),
+            [0]
+        );
         // Revealed lines, as the block menu's Show Markdown passes them.
         assert_eq!(live_figures(text, &[], &[3]), [1]);
         assert_eq!(live_figures(text, &[], &[0, 8]), [0, 2]);
         assert_eq!(live_figures(text, &[], &[1, 6]), Vec::<usize>::new());
         // `figure_live` itself, on line ranges.
         let mermaid_fig = &found[1];
-        assert!(figure_live(mermaid_fig, &[4..4], &[]));
-        assert!(!figure_live(mermaid_fig, &[6..7], &[]));
-        assert!(figure_live(mermaid_fig, &[], &[2]));
-        assert!(!figure_live(mermaid_fig, &[], &[6]));
+        for (line, want) in [(4, true), (6, false)] {
+            assert_eq!(
+                figure_live(mermaid_fig, std::slice::from_ref(&(line..line)), &[]),
+                want,
+                "caret line {line}"
+            );
+        }
+        for (line, want) in [(2, true), (6, false)] {
+            assert_eq!(
+                figure_live(mermaid_fig, &[], std::slice::from_ref(&line)),
+                want,
+                "revealed line {line}"
+            );
+        }
         // The byte twin: inclusive ends, a caret just past the span is out.
-        assert!(span_live(&(2..9), &[9..9], &[]));
-        assert!(span_live(&(2..9), &[0..2], &[]));
-        assert!(!span_live(&(2..9), &[10..10], &[]));
-        assert!(span_live(&(2..9), &[], &[9]));
-        assert!(!span_live(&(2..9), &[], &[10]));
+        for ((lo, hi), want) in [((9, 9), true), ((0, 2), true), ((10, 10), false)] {
+            assert_eq!(
+                span_live(&(2..9), std::slice::from_ref(&(lo..hi)), &[]),
+                want,
+                "caret {lo}..{hi}"
+            );
+        }
+        for (at, want) in [(9, true), (10, false)] {
+            assert_eq!(
+                span_live(&(2..9), &[], std::slice::from_ref(&at)),
+                want,
+                "revealed byte {at}"
+            );
+        }
     }
 
     #[test]
