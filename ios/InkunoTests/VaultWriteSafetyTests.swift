@@ -75,4 +75,45 @@ final class VaultWriteSafetyTests: XCTestCase {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         XCTAssertFalse(names.contains { $0.contains("(conflict") }, "no half-written conflict copy: \(names)")
     }
+
+    // MARK: Task flip / undo
+
+    /// An edit to another line made after the task was listed survives the flip: the flip reads the
+    /// note afresh and saves through the conflict-aware save, so the external line is kept.
+    func testFlipPreservesExternalEditToAnotherLine() async throws {
+        let note = try touch("Tasks.md", "- [ ] Buy milk\nplain\n")
+        let task = try XCTUnwrap(tasksInNote(text: try store.readNote(at: note)).first)
+        try Data("- [ ] Buy milk\nexternal\nplain\n".utf8).write(to: note)
+
+        let tick = try await TaskBook.shared.flip(
+            path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store
+        )
+        XCTAssertTrue(tick.done)
+        XCTAssertEqual(try store.readNote(at: note), "- [x] Buy milk\nexternal\nplain\n")
+    }
+
+    /// The task line itself changed outside the list: the flip refuses and writes nothing.
+    func testFlipRefusesWhenTheTaskChangedExternally() async throws {
+        let note = try touch("Tasks.md", "- [ ] Buy milk\n")
+        let task = try XCTUnwrap(tasksInNote(text: try store.readNote(at: note)).first)
+        try Data("- [ ] Buy oat milk\n".utf8).write(to: note)
+
+        do {
+            _ = try await TaskBook.shared.flip(
+                path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store
+            )
+            XCTFail("expected the flip to refuse")
+        } catch TaskBookError.moved {
+            // Refused, as it should be.
+        }
+        XCTAssertEqual(try store.readNote(at: note), "- [ ] Buy oat milk\n")
+    }
+
+    /// Undoing a roll puts the line back and leaves an edit to another line alone.
+    func testUndoRollRestoresTheLineAndKeepsExternalEdits() async throws {
+        let note = try touch("Tasks.md", "external\n- [x] Water plants\n")
+        let tick = TaskBook.Tick(done: false, lineBefore: "- [ ] Water plants", lineAfter: "- [x] Water plants")
+        try await TaskBook.shared.undoRoll(path: "Tasks.md", line: 1, tick: tick, in: store)
+        XCTAssertEqual(try store.readNote(at: note), "external\n- [ ] Water plants\n")
+    }
 }
