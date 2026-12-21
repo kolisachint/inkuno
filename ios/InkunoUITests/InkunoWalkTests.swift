@@ -209,9 +209,9 @@ final class InkunoWalkTests: XCTestCase {
         app.launch()
         appearance = .dark
         expect(app.buttons["home.today"], "home after the relaunch in Dark")
-        // Settings is under More at the bottom of the Notes tab.
-        app.buttons["tab-notes"].tap()
-        scrollToRow(app, "Settings").tap()
+        // Settings is the gear at the top right of Home's header.
+        expect(app.buttons["home.settings"], "home settings button")
+        app.buttons["home.settings"].tap()
         expect(app.navigationBars["Settings"], "settings title")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Dark"].isSelected, "Dark is the saved theme")
         shot("17-settings")
@@ -227,13 +227,9 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.buttons["Restore"], "trash Restore button")
         shot("18-trash")
 
-        // 19 Back to home in Dark: Trash and Settings pop back to the Notes tab; Home is its own tab.
+        // 19 Back to home in Dark: Trash and Settings pop back to Home (Settings was pushed from Home's gear).
         goBack(app)
         goBack(app)
-        // The Notes list kept its scroll position (the tab's stack is no longer rebuilt), so the title row may
-        // be scrolled off and unbuilt: the tab being selected and the list's foot prove the page.
-        expect(app.staticTexts["notes.count"], "the Notes tab again")
-        app.buttons["tab-home"].tap()
         expect(app.buttons["home.today"], "home again")
         shot("19-home")
 

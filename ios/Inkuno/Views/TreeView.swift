@@ -4,8 +4,8 @@ import InkunoCore
 import InkunoMarkdown
 
 /// One folder of the vault: the Notes tab's first page (the root) or a folder pushed from it: folders, then notes,
-/// and at the root the Scratch section (new scratch note, then the scratch notes, newest first), then More (Trash and
-/// Settings) and the count of notes. The root and a folder under it have their name as a big serif title in the list
+/// and at the root the Scratch section (new scratch note, then the scratch notes, newest first), then More (Trash)
+/// and the count of notes. The root and a folder under it have their name as a big serif title in the list
 /// (prototype v6.3), a folder's with a ▾ that opens its path (prototype v6.2 row 9); the section labels are in sentence
 /// case. Each note's row has the start of its text under its title. An empty folder shows "This folder is empty. Tap the options button to add a note or a folder."
 /// The compose button adds a note here; the options menu (sliders) adds a note or a folder here, and renames, moves or
@@ -299,7 +299,7 @@ struct TreeView: View {
         .environment(\.defaultMinListHeaderHeight, 0)
     }
 
-    /// At the root: Trash with its count, and Settings (prototype v6.2 Notes "More"), then the count of notes.
+    /// At the root: Trash with its count, then the count of notes. Settings is the gear at Home's top right.
     private var moreSection: some View {
         Section {
             NavigationLink(value: Route.trash) {
@@ -320,18 +320,6 @@ struct TreeView: View {
                 .frame(minHeight: InkMetrics.rowMinHeight)
             }
             .accessibilityIdentifier("notes.trash")
-            NavigationLink(value: Route.settings) {
-                HStack(spacing: 12) {
-                    Image(systemName: "gearshape")
-                        .frame(width: InkMetrics.markerIconSize)
-                        .foregroundStyle(InkColor.icon)
-                    Text("Settings")
-                        .font(InkType.rowTitle)
-                        .foregroundStyle(InkColor.ink)
-                }
-                .frame(minHeight: InkMetrics.rowMinHeight)
-            }
-            .accessibilityIdentifier("notes.settings")
         } header: {
             InkSectionTitle("More", uppercase: false)
         } footer: {
