@@ -348,6 +348,19 @@ final class IndexBodyCacheTests: XCTestCase {
         )
         XCTAssertEqual(moved.inputs.map(\.body), ["# On disk\n"], "the file moved since the body was read, so it is read again")
     }
+
+    /// A file with no modification date proves nothing about a cached body: both dates would read as the
+    /// dawn of time, and the old body would be taken for the file's own.
+    func testABodyIsNotReusedForAFileWithNoModificationDate() throws {
+        let url = root.appendingPathComponent("a.md")
+        try Data("# On disk\n".utf8).write(to: url)
+        let entry = VaultEntry(url: url, kind: .note, modified: nil)
+        let read = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: Int64(Date.distantPast.timeIntervalSince1970))]
+        )
+        XCTAssertEqual(read.inputs.map(\.body), ["# On disk\n"], "the file is read, never the cached body")
+    }
 }
 
 /// The per-vault cache files: a vault left behind or forgotten takes its files with it, and a cache folder
@@ -424,5 +437,31 @@ final class VaultCacheFilesTests: XCTestCase {
 
         XCTAssertFalse(exists("home", for: vaults[1]))
         XCTAssertTrue(exists("home", for: vaults[2]), "the newest of the previous vaults stays")
+    }
+
+    /// A scratch note lives in the app container, whose path changes with every app update: it is stored by
+    /// its path in the scratch folder, never by the container path.
+    func testAScratchNoteIsStoredRelativeToTheScratchFolder() throws {
+        let scratchFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-cache-scratch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratchFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratchFolder) }
+        let note = scratchFolder.appendingPathComponent("2026-12-20 101010.md")
+
+        let cached = CachedPath(url: note, root: vaults[0], scratchFolder: scratchFolder)
+        XCTAssertEqual(cached.base, .scratch)
+        XCTAssertEqual(cached.path, "2026-12-20 101010.md")
+        let encoded = String(decoding: try JSONEncoder().encode(cached), as: UTF8.self)
+        XCTAssertFalse(encoded.contains(scratchFolder.path), "the container path is not kept")
+        XCTAssertEqual(cached.url(root: vaults[0], scratchFolder: scratchFolder), note)
+
+        // The same path under a moved container (the next app update) still names the note.
+        let moved = CachedPath(path: "2026-12-20 101010.md", base: .scratch)
+        XCTAssertEqual(moved.url(root: vaults[0], scratchFolder: scratchFolder), note)
+
+        // A file inside the vault stays vault-relative.
+        let inVault = CachedPath(url: vaults[0].appendingPathComponent("A/a.md"), root: vaults[0], scratchFolder: scratchFolder)
+        XCTAssertEqual(inVault.base, .vault)
+        XCTAssertEqual(inVault.path, "A/a.md")
     }
 }

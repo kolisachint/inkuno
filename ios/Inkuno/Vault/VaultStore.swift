@@ -657,8 +657,9 @@ final class VaultStore {
             // A first build (no known date) reuses the cached body when the file still has the modification
             // time it was read with; the body cache is the last launch's, and a moved time means a read.
             if known[relative] == nil,
+               let modified = entry.modified,
                let cached = cachedBodies[relative],
-               cached.mtimeUnix == Int64((entry.modified ?? .distantPast).timeIntervalSince1970) {
+               cached.mtimeUnix == Int64(modified.timeIntervalSince1970) {
                 inputs.append(cached)
             } else if known[relative] == nil || known[relative]! != entry.modified {
                 stale.append((relative, entry))

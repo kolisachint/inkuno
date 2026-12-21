@@ -9,7 +9,7 @@ import Foundation
 enum VaultCacheFiles {
     /// The version of every cache file written now. A file whose version differs is ignored (read as absent),
     /// so a format change never has to migrate old files.
-    static let version = 1
+    static let version = 2
 
     /// The folder of the cache files under Caches, created on first write.
     static func cachesDirectory() -> URL {
@@ -123,47 +123,77 @@ struct CacheEnvelope<Payload: Codable>: Codable {
     let payload: Payload
 }
 
-/// A file or folder of the vault as a path a cache file can hold across launches: the vault-relative path
-/// when the file is inside the vault, its absolute path otherwise (a scratch note left in Application
-/// Support while no vault was open). Rebuilt against the vault the cache was read for.
+/// A file or folder of the vault as a path a cache file can hold across launches: relative to the vault when
+/// the file is inside the vault, relative to the scratch folder when it is in the app's own scratch folder
+/// (which sits in the app container, a path that changes with every update), and absolute otherwise.
+/// Rebuilt against the vault the cache was read for.
 struct CachedPath: Codable, Equatable {
-    /// The vault-relative path, or the absolute path when `absolute` is true. Empty for the vault root itself.
-    let path: String
-    /// Whether `path` is absolute.
-    let absolute: Bool
+    /// What `path` is relative to.
+    enum Base: String, Codable {
+        /// The vault's folder.
+        case vault
+        /// The scratch folder (`ScratchStore.folder(forVault:)`).
+        case scratch
+        /// Nothing: `path` is an absolute path.
+        case absolute
+    }
 
-    /// `url` as a cached path against the vault at `root`.
-    init(url: URL, root: URL) {
+    /// The path relative to `base`.
+    let path: String
+    /// What `path` is relative to.
+    let base: Base
+
+    /// `url` as a cached path against the vault at `root`, whose scratch folder is `scratchFolder` (the
+    /// vault's own by default).
+    init(url: URL, root: URL, scratchFolder: URL? = nil) {
         let rootPath = VaultStore.canonicalPath(root)
         let path = VaultStore.canonicalPath(url)
         if path == rootPath {
             self.path = ""
-            absolute = false
+            base = .vault
         } else if path.hasPrefix(rootPath + "/") {
             self.path = String(path.dropFirst(rootPath.count + 1))
-            absolute = false
+            base = .vault
+        } else if let scratchFolder {
+            let scratchPath = VaultStore.canonicalPath(scratchFolder)
+            if path == scratchPath {
+                self.path = ""
+                base = .scratch
+            } else if path.hasPrefix(scratchPath + "/") {
+                self.path = String(path.dropFirst(scratchPath.count + 1))
+                base = .scratch
+            } else {
+                self.path = path
+                base = .absolute
+            }
         } else {
             self.path = path
-            absolute = true
+            base = .absolute
         }
     }
 
-    init(path: String, absolute: Bool) {
+    init(path: String, base: Base) {
         self.path = path
-        self.absolute = absolute
+        self.base = base
     }
 
-    /// The URL this path names under the vault at `root`.
-    func url(root: URL) -> URL {
-        if absolute {
+    /// The URL this path names under the vault at `root`, whose scratch folder is `scratchFolder` (the app's
+    /// own scratch folder when no vault is open).
+    func url(root: URL, scratchFolder: URL? = nil) -> URL {
+        switch base {
+        case .absolute:
             return URL(fileURLWithPath: path)
+        case .vault:
+            return path.isEmpty ? root : root.appendingPathComponent(path)
+        case .scratch:
+            let folder = scratchFolder ?? ScratchStore.folder(forVault: nil)
+            return path.isEmpty ? folder : folder.appendingPathComponent(path)
         }
-        return path.isEmpty ? root : root.appendingPathComponent(path)
     }
 
     /// Whether the file or folder exists as itself (a note still in iCloud has its placeholder file instead).
-    @MainActor func exists(root: URL) -> Bool {
-        let url = self.url(root: root)
+    @MainActor func exists(root: URL, scratchFolder: URL? = nil) -> Bool {
+        let url = url(root: root, scratchFolder: scratchFolder)
         return FileManager.default.fileExists(atPath: url.path)
             || FileManager.default.fileExists(atPath: VaultStore.placeholderURL(for: url).path)
     }

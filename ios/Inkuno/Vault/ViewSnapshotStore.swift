@@ -204,7 +204,12 @@ struct TreeSnapshotDTO: Codable {
         entries = tree.entries.map { VaultEntryDTO($0, vaultRoot: root) }
         childCounts = tree.childCounts.map { Keyed(file: CachedPath(url: $0.key, root: root), value: $0.value) }
         pageTitles = tree.pageTitles.map { Keyed(file: CachedPath(url: $0.key, root: root), value: $0.value) }
-        scratches = tree.scratches.map { Scratch(file: CachedPath(url: $0.url, root: root), title: $0.title, modified: $0.modified) }
+        scratches = tree.scratches.map {
+            Scratch(
+                file: CachedPath(url: $0.url, root: root, scratchFolder: ScratchStore.folder(forVault: root)),
+                title: $0.title, modified: $0.modified
+            )
+        }
         trashCount = tree.trashCount
         noteCount = tree.noteCount
         excerpts = tree.excerpts.map { Keyed(file: CachedPath(url: $0.key, root: root), value: $0.value) }
@@ -218,7 +223,12 @@ struct TreeSnapshotDTO: Codable {
             entries: entries.map { $0.entry(vaultRoot: root) },
             childCounts: urls(childCounts),
             pageTitles: urls(pageTitles),
-            scratches: scratches.map { ScratchItem(url: $0.file.url(root: root), title: $0.title, modified: $0.modified) },
+            scratches: scratches.map {
+                ScratchItem(
+                    url: $0.file.url(root: root, scratchFolder: ScratchStore.folder(forVault: root)),
+                    title: $0.title, modified: $0.modified
+                )
+            },
             trashCount: trashCount,
             noteCount: noteCount,
             excerpts: urls(excerpts)
