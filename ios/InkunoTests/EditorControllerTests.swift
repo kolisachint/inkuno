@@ -253,12 +253,52 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertGreaterThan(view.contentOffset.y, 0)
     }
 
+    /// A reveal holds its line at the top across a restyle: figures landing (and the width settling) change
+    /// the heights above the line after the jump, and the line must not be pushed down out of the screen.
+    func testScrollLineToTopStaysAtTheTopAcrossARestyle() {
+        hosted()
+        controller.update(text: (0..<60).map { "Line \($0)" }.joined(separator: "\n"))
+        view.layoutIfNeeded()
+        place(5)
+
+        controller.scrollLineToTop(line: 40)
+        // A restyle as a landing render causes, taller now so every line above the target grows.
+        controller.textSize = 22
+        let settled = expectation(description: "the scroll settles after the restyle")
+        DispatchQueue.main.async { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+        view.layoutIfNeeded()
+
+        XCTAssertEqual(view.selectedRange, NSRange(location: 5, length: 0), "the caret stays where it was")
+        XCTAssertFalse(view.isFirstResponder)
+        let start = (0..<40).reduce(0) { $0 + ("Line \($1)\n" as NSString).length }
+        guard let manager = view.textLayoutManager, let content = manager.textContentManager,
+              let at = content.location(content.documentRange.location, offsetBy: start),
+              let next = content.location(at, offsetBy: ("Line 40\n" as NSString).length),
+              let range = NSTextRange(location: at, end: next) else {
+            return XCTFail("the target line has no laid-out range")
+        }
+        manager.ensureLayout(for: range)
+        var segment: CGRect?
+        manager.enumerateTextSegments(in: range, type: .standard, options: []) { _, frame, _, _ in
+            segment = segment?.union(frame) ?? frame
+            return true
+        }
+        guard let segment else { return XCTFail("the target line laid out no segment") }
+        let belowTop = segment.minY + view.textContainerInset.top - view.contentOffset.y
+        XCTAssertGreaterThanOrEqual(belowTop, -1, "the opened line is not cut off at the top")
+        XCTAssertLessThanOrEqual(belowTop, 60, "the opened line is still at the top after the restyle, not pushed down")
+    }
+
     func testScrollLineToTopClampsToTheScrollableRange() {
         hosted()
         controller.update(text: (0..<60).map { "Line \($0)" }.joined(separator: "\n"))
         view.layoutIfNeeded()
 
         controller.scrollLineToTop(line: 59)
+        // Settled, so the content size and the adjusted insets (the bottom scroll padding included) are
+        // the range the scroll view itself enforces: the offset stays within it.
+        view.layoutIfNeeded()
 
         let maxOffsetY = view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom
         XCTAssertLessThanOrEqual(view.contentOffset.y, maxOffsetY + 0.5)

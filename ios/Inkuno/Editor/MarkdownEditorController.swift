@@ -209,6 +209,11 @@ final class MarkdownEditorController: NSObject {
     private var replacingText = false
     /// The transient wash shown on a line opened from elsewhere (`scrollLineToTop`); it fades on its own.
     private var lineHighlight: UIView?
+    /// The line a reading reveal is holding at the top of the screen, and until when. Figures and pictures
+    /// landing after the reveal change the heights above the line, so it is re-pinned after every restyle
+    /// until the window ends, the user scrolls, or editing starts (`pinPendingReveal`).
+    private var pendingRevealLine: Int?
+    private var pendingRevealUntil = Date.distantPast
 
     // MARK: Setup
 
@@ -323,6 +328,8 @@ final class MarkdownEditorController: NSObject {
         replacingText = true
         textView.text = text
         replacingText = false
+        // A new text has no pending reveal: the line it named belongs to the note that was showing.
+        pendingRevealLine = nil
         tableOffsets = [:]
         restyleAll()
     }
@@ -473,6 +480,7 @@ final class MarkdownEditorController: NSObject {
             scrollLineToTop(line: index)
             return
         }
+        pendingRevealLine = nil
         let location = layouts[index].startUTF16
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
@@ -487,23 +495,58 @@ final class MarkdownEditorController: NSObject {
     func scrollLineToTop(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
-        ensureLayout(lines: index...index)
-        let start = layouts[index].startUTF16
-        let textLength = (textView.text as NSString).length
-        guard textLength > 0 else { return }
-        // An empty last line starts at the end of the text: read the frame of the character before it.
-        let location = min(start, textLength - 1)
-        let length = min(max(1, layouts[index].lenUTF16), textLength - location)
-        let range = NSRange(location: location, length: length)
-        guard let frame = segmentFrame(for: range) else { return }
-        scrollTop(of: frame)
-        // The frames of the lines above may still be estimates: once this scroll lays them out the
-        // target's frame settles, so the offset is set once more from it and the wash shown there.
+        guard (textView.text as NSString).length > 0 else { return }
+        // The line is held at the top for a short window (`pinPendingReveal`): renders landing and restyles
+        // after the jump would otherwise push it down out of the screen with the heights above it.
+        pendingRevealLine = index
+        pendingRevealUntil = Date().addingTimeInterval(5)
+        pinPendingReveal()
         DispatchQueue.main.async { [weak self] in
-            guard let self, let settled = self.segmentFrame(for: range) else { return }
-            self.scrollTop(of: settled)
+            guard let self else { return }
+            self.pinPendingReveal()
+            guard self.pendingRevealLine == index,
+                  let settled = self.segmentFrame(for: self.lineRange(index)) else { return }
             self.flashLine(frame: settled)
         }
+        // One later re-pin for a layout that settles without a restyle of its own (the content size and the
+        // adjusted insets catching up after the first layout).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.pinPendingReveal()
+        }
+    }
+
+    /// The range of `index` for reading its frame, clamped to the text: an empty last line starts at the
+    /// end of the text, so the character before it is read.
+    private func lineRange(_ index: Int) -> NSRange {
+        let textLength = (textView.text as NSString).length
+        let location = min(layouts[index].startUTF16, max(0, textLength - 1))
+        let length = min(max(1, layouts[index].lenUTF16), max(0, textLength - location))
+        return NSRange(location: location, length: length)
+    }
+
+    /// True while a reveal is holding its line at the top: not expired, not superseded by editing, and the
+    /// user is not scrolling (a drag or a deceleration is theirs, never fought).
+    private var pendingRevealIsActive: Bool {
+        guard let index = pendingRevealLine, layouts.indices.contains(index),
+              Date() <= pendingRevealUntil, !textView.isFirstResponder,
+              !textView.isDragging, !textView.isDecelerating else { return false }
+        return true
+    }
+
+    /// Puts the pending reveal's line back at the top. The layout is made current from the start of the
+    /// document through the line first: TextKit 2 reports estimated frames for a line whose predecessors
+    /// are not laid out, and the estimates are far off once figures and tables above it reserve their room.
+    private func pinPendingReveal() {
+        guard pendingRevealIsActive, let index = pendingRevealLine else {
+            if pendingRevealLine != nil, !layouts.indices.contains(pendingRevealLine ?? -1) {
+                pendingRevealLine = nil
+            }
+            return
+        }
+        ensureLayout(lines: 0...index)
+        textView.layoutIfNeeded()
+        guard let frame = segmentFrame(for: lineRange(index)) else { return }
+        scrollTop(of: frame)
     }
 
     /// Scrolls so `frame` (content space) sits a small margin below the top content inset, clamped to the
@@ -514,7 +557,12 @@ final class MarkdownEditorController: NSObject {
         let minOffsetY = -topInset
         var offsetY = frame.minY - topInset - margin
         if textView.bounds.height > 0 {
-            let maxOffsetY = max(minOffsetY, textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
+            // The laid-out usage bounds count beside the content size, as in `restoreScrollAnchor`: a stale,
+            // too-small height would clamp a line near the end below the top it was scrolled to.
+            let laidOut = (textView.textLayoutManager?.usageBoundsForTextContainer.height ?? 0)
+                + textView.textContainerInset.top + textView.textContainerInset.bottom
+            let contentHeight = max(textView.contentSize.height, laidOut)
+            let maxOffsetY = max(minOffsetY, contentHeight - textView.bounds.height + textView.adjustedContentInset.bottom)
             offsetY = min(max(offsetY, minOffsetY), maxOffsetY)
         }
         textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offsetY), animated: false)
@@ -551,6 +599,13 @@ final class MarkdownEditorController: NSObject {
     /// restyles first (the fitted sizes and the reserved room depend on the width); the restyle runs after the
     /// layout pass, never inside it.
     private func textViewDidLayout() {
+        // Bottom scroll padding of a full screen, so the note's last lines can scroll to the top (where a
+        // reveal lands them) instead of stopping a screenful short at the clamped offset. Only ever set on
+        // change, so setting it here cannot re-enter this layout pass.
+        let padding = textView.bounds.height
+        if padding > 0, abs(textView.contentInset.bottom - padding) > 0.5 {
+            textView.contentInset.bottom = padding
+        }
         let width = textView.textContainer.size.width
         if width != styledColumnWidth, width > 0 {
             DispatchQueue.main.async { [weak self] in
@@ -595,6 +650,10 @@ final class MarkdownEditorController: NSObject {
         )
         undo?.enableUndoRegistration()
         syncFigureViews()
+        // A reveal still holding its line at the top wins over every restyle: the heights above it changed
+        // with this pass, so the line is pinned again from its settled frame (not during a table pan, whose
+        // own pass re-lays the rows out after styling).
+        if !keepingFigureRows { pinPendingReveal() }
     }
 
     /// The passage of each comment of `text` with its UTF-16 range, and the comment. A comment on its own has no
@@ -710,6 +769,12 @@ final class MarkdownEditorController: NSObject {
     /// its screen y, clamped to the scrollable range. A caret that was on screen and is off screen after
     /// clamping is scrolled back into view, minimally; a caret that was off screen stays off screen.
     private func restoreScrollAnchor(_ anchor: ScrollAnchor?, caretLocation: Int) {
+        // A pending reveal's line, not the captured anchor, is where the note is meant to stand: re-pin it
+        // and leave the anchor (measured against the frames before this restyle) alone.
+        if pendingRevealIsActive {
+            pinPendingReveal()
+            return
+        }
         guard let anchor, textView.bounds.height > 0, !layouts.isEmpty else { return }
         let length = (textView.text as NSString).length
         let line = layouts.lineIndex(containing: min(max(0, anchor.location), max(0, length - 1)))
@@ -1070,6 +1135,7 @@ final class MarkdownEditorController: NSObject {
     /// Starts editing with the caret at `location`: a long press on the text, or an explicit edit request (a
     /// figure tap, a slash block, the backlink picker). The keyboard comes up.
     func beginEditing(at location: Int) {
+        pendingRevealLine = nil
         enterEditing()
         textView.selectedRange = NSRange(location: max(0, min(location, (textView.text as NSString).length)), length: 0)
         _ = textView.becomeFirstResponder()
@@ -1769,6 +1835,8 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // The user is scrolling: the reveal lets go, so no later restyle pulls the note back to its line.
+        if textView.isDragging || textView.isDecelerating { pendingRevealLine = nil }
         onScroll?(scrollView.contentOffset.y)
     }
 
