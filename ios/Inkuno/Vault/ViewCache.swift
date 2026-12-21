@@ -122,6 +122,20 @@ final class ViewCache {
     private var walkSeedAttempted = false
     /// What each folder of the tree showed last, by its standardized URL.
     private var storedTrees: [URL: Stamped<TreeSnapshot>] = [:]
+    /// How long a cache write waits before it lands: a burst of changes (each task tick, a folder read
+    /// with its previews) writes each file once, with the value of its last change.
+    static let writeDelay: Duration = .seconds(2)
+
+    /// A cache write waiting for `writeDelay` to pass (see `persist`): the vault it is for, and the write.
+    private struct PendingWrite {
+        let root: URL
+        let write: @Sendable (URL, URL) -> Void
+    }
+
+    /// The latest write of each kind (`home`, `tree`, `walk`) not yet on disk, by kind.
+    private var pendingWrites: [String: PendingWrite] = [:]
+    /// The task that flushes `pendingWrites` after `writeDelay`; nil when no write waits.
+    private var writeFlush: Task<Void, Never>?
     /// Where the cached snapshots live; nil reads the default Caches folder. The tests pass their own.
     private let snapshotDirectory: URL?
 
@@ -144,17 +158,15 @@ final class ViewCache {
         sync(vault)
     }
 
-    /// Writes every kept result to Caches now, on the calling thread: the setters write in the background,
-    /// and the tests use this to make the write land before they read it back.
+    /// Writes every kept result to Caches now, on the calling thread: the setters queue their writes for
+    /// after `writeDelay`, and the tests use this to make them land before they read them back.
     func persistNow(in vault: VaultStore) {
+        flushPendingWrites()
         sync(vault)
         guard let root = vault.vaultURL else { return }
         let directory = snapshotsDirectory
         if let storedHome {
             ViewSnapshotStore.saveHome(storedHome.value, vaultRoot: root, directory: directory)
-        }
-        if let storedTasks {
-            ViewSnapshotStore.saveTasks(storedTasks.value, vaultRoot: root, directory: directory)
         }
         if let storedWalk {
             ViewSnapshotStore.saveWalk(storedWalk.value, vaultRoot: root, directory: directory)
@@ -226,7 +238,7 @@ final class ViewCache {
     func setHome(_ snapshot: HomeSnapshot, started: ReadStamp, in vault: VaultStore) {
         sync(vault)
         storedHome = Stamped(value: snapshot, stamp: started)
-        persist { directory, root in ViewSnapshotStore.saveHome(snapshot, vaultRoot: root, directory: directory) }
+        persist("home") { directory, root in ViewSnapshotStore.saveHome(snapshot, vaultRoot: root, directory: directory) }
     }
 
     /// What Tasks showed at its last read, whatever its age; nil before one. A cached snapshot is not read
@@ -236,9 +248,9 @@ final class ViewCache {
         return storedTasks
     }
 
-    /// The cached Tasks snapshot of `vault`, decoded off the main thread (the file holds every note's text),
-    /// or nil when there is none. The snapshot is kept only when no fresh read landed while it decoded: the
-    /// tab shows it and reads the vault again, as with every seeded result.
+    /// The cached Tasks snapshot of `vault`, decoded off the main thread from the index body cache (the file
+    /// holds every note's text), or nil when there is none. The snapshot is kept only when no fresh read
+    /// landed while it decoded: the tab shows it and reads the vault again, as with every seeded result.
     func seedTasks(in vault: VaultStore) async -> Stamped<TasksSnapshot>? {
         sync(vault)
         if let storedTasks { return storedTasks }
@@ -262,11 +274,11 @@ final class ViewCache {
     }
 
     /// Keeps `snapshot` as what Tasks shows, read from the state `started`. The filter results kept for the previous
-    /// read go with it.
+    /// read go with it. Nothing is written: the Tasks snapshot is every note's text, which the index body cache
+    /// already holds (the next launch seeds Tasks from it), so a tick writes no cache file.
     func setTasks(_ snapshot: TasksSnapshot, started: ReadStamp, in vault: VaultStore) {
         sync(vault)
         storedTasks = Stamped(value: snapshot, stamp: started)
-        persist { directory, root in ViewSnapshotStore.saveTasks(snapshot, vaultRoot: root, directory: directory) }
     }
 
     /// The list kept for `key` under the read `read`, when that read is still the kept one; nil otherwise.
@@ -296,7 +308,7 @@ final class ViewCache {
         storedTrees[folder.standardizedFileURL] = Stamped(value: snapshot, stamp: started)
         // Only the root is cached: it is the folder a relaunch shows first.
         if folder.standardizedFileURL == vault.vaultURL?.standardizedFileURL {
-            persist { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
+            persist("tree") { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
         }
     }
 
@@ -310,25 +322,45 @@ final class ViewCache {
         storedTrees[key] = stored
         if key == vault.vaultURL?.standardizedFileURL {
             let snapshot = stored.value
-            persist { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
+            persist("tree") { directory, root in ViewSnapshotStore.saveTree(snapshot, vaultRoot: root, directory: directory) }
         }
     }
 
     /// Writes the walk to Caches in the background (see `persist`).
     private func persistWalk(_ walk: VaultStore.VaultWalk) {
-        persist { directory, root in ViewSnapshotStore.saveWalk(walk, vaultRoot: root, directory: directory) }
+        persist("walk") { directory, root in ViewSnapshotStore.saveWalk(walk, vaultRoot: root, directory: directory) }
     }
 
-    /// Writes one cached snapshot off the main thread: encoding a Tasks snapshot (every note's text) must
-    /// not hold up the list it was just kept for. A vault switched away meanwhile writes under the vault
+    /// Queues one cached snapshot to be written off the main thread after `writeDelay`. Only the latest write
+    /// of each kind is kept: a burst of changes (a folder read with its previews, a task tick) writes the
+    /// file once, with the value of its last change. A vault switched away meanwhile writes under the vault
     /// its read came from (`root` captured here), which is the file that vault seeds from next time.
-    private func persist(write: @escaping @Sendable (URL, URL) -> Void) {
+    private func persist(_ kind: String, write: @escaping @Sendable (URL, URL) -> Void) {
         guard let root else { return }
+        pendingWrites[kind] = PendingWrite(root: root, write: write)
+        guard writeFlush == nil else { return }
+        writeFlush = Task { [weak self] in
+            try? await Task.sleep(for: Self.writeDelay)
+            guard !Task.isCancelled else { return }
+            self?.flushPendingWrites()
+        }
+    }
+
+    /// Writes every pending snapshot to Caches now, off the main thread. The app calls this when it goes to
+    /// the background (it may be killed from there); a pending write is never waited on otherwise.
+    func flushPendingWrites() {
+        writeFlush?.cancel()
+        writeFlush = nil
+        guard !pendingWrites.isEmpty else { return }
+        let writes = pendingWrites
+        pendingWrites = [:]
         let directory = snapshotsDirectory
-        // One serial queue, so writes land in the order their reads landed: a quick setTree followed by
-        // its excerpts cannot be overwritten by the older write finishing last.
-        Self.persistQueue.async {
-            write(directory, root)
+        // One serial queue, so writes land in the order they were queued: a quick setTree followed by its
+        // excerpts cannot be overwritten by the older write finishing last.
+        for pending in writes.values {
+            Self.persistQueue.async {
+                pending.write(directory, pending.root)
+            }
         }
     }
 

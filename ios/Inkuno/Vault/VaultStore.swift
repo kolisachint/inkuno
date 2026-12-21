@@ -554,8 +554,10 @@ final class VaultStore {
             // is known the cache file is left alone rather than overwritten with a partial one.
             var bodies = fresh ? [String: NoteInput]() : (self.indexBodies ?? [:])
             let haveWholeBodies = fresh || self.indexBodies != nil
+            let gone = Set(known.keys).subtracting(read.dates.keys)
+            let wroteDuringLoad = !self.writesDuringLoad.isEmpty
             for input in read.inputs { bodies[input.path] = input }
-            for gone in Set(known.keys).subtracting(read.dates.keys) { bodies.removeValue(forKey: gone) }
+            for gonePath in gone { bodies.removeValue(forKey: gonePath) }
             for write in self.writesDuringLoad {
                 if let body = write.body {
                     let input = NoteInput(path: write.path, body: body, mtimeUnix: Self.nowUnix())
@@ -573,7 +575,11 @@ final class VaultStore {
             self.restoredAtLaunch = false
             if haveWholeBodies {
                 self.indexBodies = bodies
-                Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
+                // A refresh that read no new note, dropped none and took no write during the load changed
+                // nothing the cache holds: the whole file (every note's body) is left as it is.
+                if Self.indexCacheChanged(fresh: fresh, inputs: read.inputs, gone: gone.count, wroteDuringLoad: wroteDuringLoad) {
+                    Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
+                }
             }
             return target
         }
@@ -594,6 +600,12 @@ final class VaultStore {
             }
             throw error
         }
+    }
+
+    /// Whether a load changed what the index body cache holds: a first build, a note read again, a note gone
+    /// or a write that landed during the load. A refresh with none of them leaves the cache file alone.
+    nonisolated static func indexCacheChanged(fresh: Bool, inputs: [NoteInput], gone: Int, wroteDuringLoad: Bool) -> Bool {
+        fresh || !inputs.isEmpty || gone > 0 || wroteDuringLoad
     }
 
     /// The notes `notes` holds, read for the index: those whose date differs from `known` (all of them when

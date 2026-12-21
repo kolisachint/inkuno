@@ -172,6 +172,8 @@ struct RootView: View {
                     // The navigation is saved at once, not debounced: the app may be killed from here.
                     navSaveTask?.cancel()
                     NavigatorPersistence.save(nav, vaultRoot: root)
+                    // The cached snapshots wait for their debounce: they are written now too, for the same reason.
+                    ViewCache.shared.flushPendingWrites()
                     NotificationCenter.default.post(name: .inkunoAppWentBackground, object: nil)
                     UIApplication.shared.endBackgroundTask(task)
                 default:

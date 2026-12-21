@@ -319,6 +319,17 @@ final class IndexBodyCacheTests: XCTestCase {
         XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), [:])
     }
 
+    /// A refresh that read no new note, dropped none and took no write during the load changed nothing the
+    /// body cache holds: the whole file (every note's body) is left as it is.
+    func testARefreshThatReadNothingNewLeavesTheBodyCacheAlone() {
+        let read = [NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1)]
+        XCTAssertFalse(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 0, wroteDuringLoad: false))
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: true, inputs: [], gone: 0, wroteDuringLoad: false), "a first build writes")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: read, gone: 0, wroteDuringLoad: false), "a note read again")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 1, wroteDuringLoad: false), "a note gone")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 0, wroteDuringLoad: true), "a write during the load")
+    }
+
     func testFirstBuildReusesACachedBodyOnlyWhileTheFileDidNotMove() throws {
         let url = root.appendingPathComponent("a.md")
         try Data("# On disk\n".utf8).write(to: url)

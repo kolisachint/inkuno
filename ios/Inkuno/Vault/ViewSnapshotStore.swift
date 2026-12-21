@@ -117,38 +117,6 @@ struct HomeSnapshotDTO: Codable {
     }
 }
 
-/// What Tasks shows, as a cache file holds it: every note's path, date and text. The filter results are not
-/// kept: they are worked out again from the notes (off the main thread) when the list shows.
-struct TasksSnapshotDTO: Codable {
-    struct Note: Codable {
-        let path: String
-        let modified: Date?
-        let text: String
-    }
-
-    let notes: [Note]
-    let totalOpen: Int
-
-    init(_ tasks: TasksSnapshot) {
-        notes = tasks.snapshots.map { Note(path: $0.path, modified: $0.modified, text: $0.text) }
-        totalOpen = tasks.totalOpen
-    }
-
-    func tasks(vaultRoot root: URL) -> TasksSnapshot {
-        TasksSnapshot(
-            snapshots: notes.map {
-                NoteSnapshot(path: $0.path, url: root.appendingPathComponent($0.path), modified: $0.modified, text: $0.text)
-            },
-            totalOpen: totalOpen
-        )
-    }
-
-    /// The size of the note texts, the cap a cache write refuses past (see `ViewSnapshotStore.maxBodyBytes`).
-    var bodyBytes: Int {
-        notes.reduce(0) { $0 + $1.text.utf8.count }
-    }
-}
-
 /// One row of the tree or of the walk, as a cache file holds it.
 struct VaultEntryDTO: Codable {
     let file: CachedPath
@@ -258,16 +226,17 @@ struct TreeSnapshotDTO: Codable {
     }
 }
 
-/// The Home, Tasks, Notes-root and walk snapshots of one vault, in Caches. `ViewCache` writes them after
+/// The Home, Notes-root and walk snapshots of one vault, in Caches. `ViewCache` writes them after
 /// each successful refresh and seeds itself from them on a cold launch, so every tab renders at once and
-/// the stale-while-revalidate read replaces them in place. Writes run off the main thread and are best
-/// effort; a missing, unreadable or wrong-version file reads as no cache. None of this is ever written
-/// back to the vault: the vault's notes are the only truth.
+/// the stale-while-revalidate read replaces them in place. Writes run off the main thread, after a short
+/// delay that coalesces a burst of changes, and are best effort; a missing, unreadable or wrong-version
+/// file reads as no cache. None of this is ever written back to the vault: the vault's notes are the only
+/// truth.
+///
+/// The Tasks snapshot is not kept in a file of its own: it is every note's path, date and text, which the
+/// index body cache (`IndexBodyStore`) already holds, so a task tick writes nothing and the seed is rebuilt
+/// from those bodies (`loadTasks`).
 enum ViewSnapshotStore {
-    /// The most note text a Tasks cache may hold on disk. Past it the cache is not written at all (the list
-    /// still reads from the vault, in memory, as before).
-    static let maxBodyBytes = 20_000_000
-
     static func fileURL(_ kind: String, vaultRoot root: URL, directory: URL) -> URL {
         VaultCacheFiles.fileURL(kind, vaultRoot: root, directory: directory)
     }
@@ -280,14 +249,22 @@ enum ViewSnapshotStore {
         VaultCacheFiles.load(HomeSnapshotDTO.self, from: fileURL("home", vaultRoot: root, directory: directory))?.home(vaultRoot: root)
     }
 
-    static func saveTasks(_ tasks: TasksSnapshot, vaultRoot root: URL, directory: URL) {
-        let dto = TasksSnapshotDTO(tasks)
-        guard dto.bodyBytes <= maxBodyBytes else { return }
-        try? VaultCacheFiles.save(dto, to: fileURL("tasks", vaultRoot: root, directory: directory))
-    }
-
-    static func loadTasks(vaultRoot root: URL, directory: URL) -> TasksSnapshot? {
-        VaultCacheFiles.load(TasksSnapshotDTO.self, from: fileURL("tasks", vaultRoot: root, directory: directory))?.tasks(vaultRoot: root)
+    /// The Tasks snapshot the cached index bodies of `root` make: the notes of the last index build, sorted by
+    /// path, with the open tasks counted. Off the main thread only: the bodies can be every note's text. Nil
+    /// when nothing is cached (the tab then reads the vault, as before the cache existed).
+    nonisolated static func loadTasks(vaultRoot root: URL, directory: URL) -> TasksSnapshot? {
+        let inputs = IndexBodyStore.load(vaultRoot: root, directory: directory)
+        guard !inputs.isEmpty else { return nil }
+        let notes = inputs.values.sorted { $0.path < $1.path }.map { input in
+            NoteSnapshot(
+                path: input.path,
+                url: root.appendingPathComponent(input.path),
+                modified: Date(timeIntervalSince1970: TimeInterval(input.mtimeUnix)),
+                text: input.body
+            )
+        }
+        let totalOpen = notes.reduce(0) { sum, note in sum + tasksInNote(text: note.text).filter { !$0.done }.count }
+        return TasksSnapshot(snapshots: notes, totalOpen: totalOpen)
     }
 
     static func saveTree(_ tree: TreeSnapshot, vaultRoot root: URL, directory: URL) {
