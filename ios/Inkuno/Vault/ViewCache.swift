@@ -84,6 +84,7 @@ struct TreeSnapshot {
 extension HomeSnapshot: Sendable {}
 extension TasksSnapshot: Sendable {}
 extension TreeSnapshot: Sendable {}
+extension Stamped: Sendable where Value: Sendable {}
 
 /// The results the Home, Tasks and Notes views show, kept between two showings of their tab. A view
 /// shows its kept result at once; it reads again only when the vault changed since the result was read (the change
@@ -113,10 +114,12 @@ final class ViewCache {
     private var storedHome: Stamped<HomeSnapshot>?
     /// What Tasks showed last.
     private var storedTasks: Stamped<TasksSnapshot>?
-    /// Whether the vault's cached Tasks snapshot was already declined or taken: it is seeded on first
-    /// access, not with the others, because it holds every note's text and decoding it must not delay
-    /// the first frame (Home and Notes seed at once; Tasks seeds when its tab first asks).
-    private var tasksSeedAttempted = false
+    /// The cached Tasks snapshot being decoded off the main thread (see `seedTasks`): it holds every
+    /// note's text, so decoding it must not delay the first frame.
+    private var tasksSeed: (root: URL, task: Task<TasksSnapshot?, Never>)?
+    /// Whether the walk's cache file was looked at for this vault yet: the walk is seeded on its first
+    /// use, not at launch, so App.init decodes only the small Home and tree files.
+    private var walkSeedAttempted = false
     /// What each folder of the tree showed last, by its standardized URL.
     private var storedTrees: [URL: Stamped<TreeSnapshot>] = [:]
     /// Where the cached snapshots live; nil reads the default Caches folder. The tests pass their own.
@@ -184,6 +187,8 @@ final class ViewCache {
     /// thread, and a caller that asks in the same state waits for that walk instead of starting another. `force` reads
     /// again even when the kept walk is fresh (a pull to refresh).
     func walk(in vault: VaultStore, force: Bool = false) async throws -> VaultStore.VaultWalk {
+        sync(vault)
+        seedWalkIfNeeded(in: vault)
         if !force, isFresh(storedWalk, in: vault), let storedWalk {
             return storedWalk.value
         }
@@ -207,6 +212,7 @@ final class ViewCache {
     /// it up to date.
     func lastWalk(in vault: VaultStore) -> VaultStore.VaultWalk? {
         sync(vault)
+        seedWalkIfNeeded(in: vault)
         return storedWalk?.value
     }
 
@@ -223,20 +229,36 @@ final class ViewCache {
         persist { directory, root in ViewSnapshotStore.saveHome(snapshot, vaultRoot: root, directory: directory) }
     }
 
-    /// What Tasks showed at its last read, whatever its age; nil before one.
+    /// What Tasks showed at its last read, whatever its age; nil before one. A cached snapshot is not read
+    /// here: its file can hold every note's body, so `seedTasks` decodes it off the main thread.
     func tasks(in vault: VaultStore) -> Stamped<TasksSnapshot>? {
         sync(vault)
-        seedTasksIfNeeded(in: vault)
         return storedTasks
     }
 
-    /// Seeds the cached Tasks snapshot on its first ask for this vault (see `tasksSeedAttempted`).
-    private func seedTasksIfNeeded(in vault: VaultStore) {
-        guard !tasksSeedAttempted, storedTasks == nil, let root else { return }
-        tasksSeedAttempted = true
-        if let tasks = ViewSnapshotStore.loadTasks(vaultRoot: root, directory: snapshotsDirectory) {
-            storedTasks = Stamped(value: tasks, stamp: seededStamp(for: root, in: vault))
+    /// The cached Tasks snapshot of `vault`, decoded off the main thread (the file holds every note's text),
+    /// or nil when there is none. The snapshot is kept only when no fresh read landed while it decoded: the
+    /// tab shows it and reads the vault again, as with every seeded result.
+    func seedTasks(in vault: VaultStore) async -> Stamped<TasksSnapshot>? {
+        sync(vault)
+        if let storedTasks { return storedTasks }
+        guard let root else { return nil }
+        let task: Task<TasksSnapshot?, Never>
+        if let seed = tasksSeed, seed.root == root {
+            task = seed.task
+        } else {
+            let directory = snapshotsDirectory
+            task = Task.detached(priority: .userInitiated) {
+                ViewSnapshotStore.loadTasks(vaultRoot: root, directory: directory)
+            }
+            tasksSeed = (root: root, task: task)
         }
+        let loaded = await task.value
+        // A fresh read landing while the file decoded is the truth: the cached snapshot is dropped.
+        guard self.root == root, storedTasks == nil, let loaded else { return storedTasks }
+        let seeded = Stamped(value: loaded, stamp: seededStamp(for: root, in: vault))
+        storedTasks = seeded
+        return seeded
     }
 
     /// Keeps `snapshot` as what Tasks shows, read from the state `started`. The filter results kept for the previous
@@ -323,10 +345,20 @@ final class ViewCache {
         walkInFlight = nil
         storedHome = nil
         storedTasks = nil
-        tasksSeedAttempted = false
+        tasksSeed = nil
+        walkSeedAttempted = false
         storedTrees = [:]
         guard let root else { return }
         seed(root: root, in: vault)
+    }
+
+    /// Seeds the walk from its cache file on its first use for this vault (see `walkSeedAttempted`).
+    private func seedWalkIfNeeded(in vault: VaultStore) {
+        guard !walkSeedAttempted, storedWalk == nil, let root else { return }
+        walkSeedAttempted = true
+        if let walk = ViewSnapshotStore.loadWalk(vaultRoot: root, directory: snapshotsDirectory) {
+            storedWalk = Stamped(value: walk, stamp: seededStamp(for: root, in: vault))
+        }
     }
 
     /// The stamp of a result seeded from a cache file: the vault it was read for and its change count as it
@@ -336,14 +368,12 @@ final class ViewCache {
         ReadStamp(root: root, changeCount: vault.changeCount, date: .distantPast)
     }
 
-    /// Seeds the kept results the cache files of `root` hold, except Tasks (see `tasksSeedAttempted`). A
-    /// file that is missing, unreadable or of another format version seeds nothing (see `VaultCacheFiles.load`).
+    /// Seeds the kept results the cache files of `root` hold, except the walk (seeded on first use, see
+    /// `seedWalkIfNeeded`) and Tasks (decoded off the main thread, see `seedTasks`). A file that is
+    /// missing, unreadable or of another format version seeds nothing (see `VaultCacheFiles.load`).
     private func seed(root: URL, in vault: VaultStore) {
         let directory = snapshotsDirectory
         let stamp = seededStamp(for: root, in: vault)
-        if let walk = ViewSnapshotStore.loadWalk(vaultRoot: root, directory: directory) {
-            storedWalk = Stamped(value: walk, stamp: stamp)
-        }
         if let home = ViewSnapshotStore.loadHome(vaultRoot: root, directory: directory) {
             storedHome = Stamped(value: home, stamp: stamp)
         }
