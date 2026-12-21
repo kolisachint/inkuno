@@ -180,6 +180,9 @@ final class VaultStore {
     private var indexLoad: Task<VaultIndex, Error>?
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
+    /// The rename the last relink plan was made for (set by `relinkPlan`, VaultTrash), so `applyRelink` can
+    /// replan each rewrite from the note's fresh text instead of writing the plan's stale text over it.
+    @ObservationIgnored var lastRelinkContext: RelinkContext?
     /// The texts of the notes lately read or written, for `cachedNoteText`. Not observed: it changes on every read.
     @ObservationIgnored private var noteTexts = NoteTextCache()
     /// How many changes the vault has had under this store (`markChanged`). A view cache answers only while the count is
@@ -482,8 +485,9 @@ final class VaultStore {
         return try rebuildIndex()
     }
 
-    /// Reads every note of the vault and builds the index from them, on the calling (main) thread. A note that
-    /// cannot be read is indexed with an empty body.
+    /// Reads every note of the vault and builds the index from them, on the calling (main) thread. A downloaded
+    /// note that cannot be read is indexed with an empty body; a note still in iCloud is left out of the index
+    /// (it stays listed).
     @discardableResult
     func rebuildIndex() throws -> VaultIndex {
         guard let root = vaultURL else { throw VaultError.noVault }
@@ -497,7 +501,10 @@ final class VaultStore {
 
     /// The index, read in the background. The first call builds it from every note; with `refresh`, a built index
     /// reads again only the notes whose modification date moved, and drops the notes gone (a sync from another
-    /// device). Concurrent calls share one read; the index already built answers searches meanwhile.
+    /// device). Concurrent calls share one read; the index already built answers searches meanwhile. When that
+    /// first build fails and no index was ever built (the bookmark resolved but the vault cannot be read), the
+    /// vault is forgotten and `lastError` set, as `restoreBookmark` does on failure, so the app returns to
+    /// onboarding instead of showing an empty vault; a failed later refresh leaves the vault and its index alone.
     @discardableResult
     func loadIndex(refresh: Bool = false) async throws -> VaultIndex {
         if let index, !refresh { return index }
@@ -538,13 +545,27 @@ final class VaultStore {
         }
         indexLoad = load
         defer { indexLoad = nil }
-        return try await load.value
+        do {
+            return try await load.value
+        } catch {
+            // Only the initial build, and only while that vault is still the chosen one (a vault chosen
+            // during the load is not this load's to forget) and no index landed meanwhile.
+            if current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
+                if scopedURL != nil {
+                    defaults.removeObject(forKey: Self.bookmarkKey)
+                    stopScopedAccess()
+                }
+                vaultURL = nil
+                lastError = "The notes folder could not be opened. Choose it again."
+            }
+            throw error
+        }
     }
 
     /// The notes `notes` holds, read for the index: those whose date differs from `known` (all of them when
     /// `known` is empty), several at once since a coordinated read can wait on the file provider. Off the main
-    /// thread. Returns the notes read and every note's date.
-    nonisolated private static func readIndex(
+    /// thread. Returns the downloaded notes read and every downloaded note's date.
+    nonisolated static func readIndex(
         root: URL, notes: [VaultEntry], known: [String: Date?]
     ) throws -> (inputs: [NoteInput], dates: [String: Date?]) {
         let rootPath = canonicalPath(root)
@@ -554,6 +575,12 @@ final class VaultStore {
             let path = canonicalPath(entry.url)
             guard path.hasPrefix(rootPath + "/") else { continue }
             let relative = String(path.dropFirst(rootPath.count + 1))
+            // A note still in iCloud stays listed (the walk keeps it) but is not indexed: an empty body
+            // is not its content, and its date is not recorded, so once it downloads it reads as new —
+            // as the stamp cache refuses a text for a file it cannot stat. A downloaded note that becomes
+            // a placeholder drops out of `dates`, so a refresh takes it out of the index instead of
+            // indexing "" for it.
+            if entry.notDownloaded { continue }
             dates[relative] = entry.modified
             if known[relative] == nil || known[relative]! != entry.modified {
                 stale.append((relative, entry))
@@ -562,7 +589,7 @@ final class VaultStore {
         let bodies = Slots<String>(count: stale.count, empty: "")
         DispatchQueue.concurrentPerform(iterations: stale.count) { i in
             let entry = stale[i].entry
-            bodies.set(i, entry.notDownloaded ? "" : ((try? coordinatedNoteText(at: entry.url)) ?? ""))
+            bodies.set(i, (try? coordinatedNoteText(at: entry.url)) ?? "")
         }
         let read = bodies.values
         let inputs = stale.enumerated().map { i, note in
@@ -743,17 +770,36 @@ final class VaultStore {
 
     /// Saves the editor's text without losing a change another device made to the file since the editor read it
     /// (`base`): Dropbox or iCloud may have replaced the file while the note was open or the app was away. The read
-    /// and the write happen in one coordinated write, so no other coordinated writer slips between them.
+    /// and the write happen in one coordinated write, so no other coordinated writer slips between them. On a
+    /// clash the disk version goes to the conflict copy FIRST, inside that same coordinated write, before ours
+    /// overwrites the file: if the copy cannot be written the save throws and the file is left exactly as it
+    /// was, as the desktop's `take_outside` refuses to save then (`notes.rs`).
     func saveNote(_ text: String, to url: URL, base: String, now: Date = .now) throws -> SaveOutcome {
-        let reconciled = try coordinateWrite(url, options: .forReplacing) { coordinated -> Reconciled in
+        let written = try coordinateWrite(url, options: .forReplacing) { coordinated -> (result: Reconciled, conflictCopy: URL?) in
             let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
             let result = Self.reconcile(ours: text, base: base, disk: disk)
-            let written: String
-            if case .merged(let merged) = result { written = merged } else { written = text }
-            try Data(written.utf8).write(to: coordinated, options: .atomic)
-            return result
+            switch result {
+            case .ours:
+                try Data(text.utf8).write(to: coordinated, options: .atomic)
+                return (result, nil)
+            case .merged(let merged):
+                try Data(merged.utf8).write(to: coordinated, options: .atomic)
+                return (result, nil)
+            case .clash(let theirs):
+                // Theirs first, at a free name beside the note; a failure here throws out of the
+                // coordinated write before ours is written, so nothing is overwritten.
+                let folder = url.deletingLastPathComponent()
+                let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+                let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+                let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
+                let name = conflictCopyName(name: url.lastPathComponent, date: date)
+                let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
+                try Data(theirs.utf8).write(to: copy, options: .withoutOverwriting)
+                try Data(text.utf8).write(to: coordinated, options: .atomic)
+                return (result, copy)
+            }
         }
-        switch reconciled {
+        switch written.result {
         case .ours:
             indexNote(at: url, text: text)
             return .written
@@ -761,14 +807,10 @@ final class VaultStore {
             indexNote(at: url, text: merged)
             return .merged(merged)
         case .clash(let theirs):
+            guard let copy = written.conflictCopy else {
+                throw VaultError.coordination("the conflict copy was not written")
+            }
             indexNote(at: url, text: text)
-            let folder = url.deletingLastPathComponent()
-            let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-            let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
-            let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
-            let name = conflictCopyName(name: url.lastPathComponent, date: date)
-            let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
-            try coordinateWrite(copy) { try Data(theirs.utf8).write(to: $0, options: .withoutOverwriting) }
             indexNote(at: copy, text: theirs)
             NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
             return .keptBoth(conflictCopy: copy)
