@@ -112,6 +112,28 @@ final class FigureCacheTests: XCTestCase {
         XCTAssertEqual(cache.entry(for: request), .failed)
     }
 
+    func testRememberedEntryAnswersForASizeStillLoading() {
+        let cache = FigureCache()
+        let image = UIImage(systemName: "square")!
+        cache.render = { _ in .success((image, CGSize(width: 600, height: 300))) }
+        var probe = mermaidRequest()
+        probe.widthPx = 0
+        let done = expectation(description: "probe lands")
+        _ = cache.observeChanges { done.fulfill() }
+        _ = cache.entry(for: probe)
+        wait(for: [done], timeout: 5)
+        // A new width's render is in flight, but the same source's last ready render is remembered.
+        XCTAssertEqual(cache.entry(for: mermaidRequest(widthPx: 900)), .loading)
+        guard case .ready(_, let pixels) = cache.rememberedEntry(for: mermaidRequest(widthPx: 900)) else {
+            return XCTFail("expected the remembered probe render")
+        }
+        XCTAssertEqual(pixels, CGSize(width: 600, height: 300))
+        // Another source has no remembered render.
+        var other = mermaidRequest()
+        other.source = "graph TD\n  X --> Y"
+        XCTAssertNil(cache.rememberedEntry(for: other))
+    }
+
     func testStubbedRenderNeedsNoCore() {
         let cache = FigureCache()
         let image = UIImage(systemName: "square")!
@@ -307,6 +329,58 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
     }
 
+    func testLoadingBlockKeepsItsRememberedHeight() {
+        let text = "```mermaid\nA --> B\n```\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 600, height: 300)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            remembered: { _ in stub }, lookup: { _ in .loading }
+        )
+        // 600x300 probe px is a 300x150 natural diagram: the remembered height, not the 140 pt estimate,
+        // and the remembered image draws while the exact render loads.
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: FigureLayout.magnifierBand + 150))
+        XCTAssertEqual(layout.placed[0].entry, stub)
+        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
+    }
+
+    func testLoadingBlockStandsInItsLastDrawnSizeWhileEdited() {
+        // The source changed under the caret, so nothing remembers it by content: the per-position
+        // stand-in (last size and image) holds the preview open instead of the estimate.
+        let text = "```mermaid\nA --> B edited\n```\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 600, height: 300)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 1, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            fallback: { _ in (CGSize(width: 300, height: 150), stub) }, lookup: { _ in .loading }
+        )
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300)
+        XCTAssertEqual(layout.placed[0].displaySize.height, FigureLayout.magnifierBand + 150)
+        XCTAssertEqual(layout.placed[0].entry, stub)
+    }
+
+    func testLoadingInlineKeepsItsLastDrawnSizeWhileEdited() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 504, height: 144)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            fallback: { _ in (CGSize(width: 84, height: 24), stub) }, lookup: { _ in .loading }
+        )
+        XCTAssertEqual(layout.placed[0].entry, stub)
+        XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
+    }
+
     func testNaturalPointsDivideByThePixelsPerPoint() {
         XCTAssertEqual(
             FigureLayout.naturalPoints(pixels: CGSize(width: 600, height: 300), pixelsPerPoint: 2),
@@ -353,6 +427,51 @@ final class FigureLayoutTests: XCTestCase {
         XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
         // The width keeps the formula's aspect: 504 : 144 is 3.5, so 24 pt high is 84 pt wide.
         XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+    }
+
+    func testTapFractionMapsToABlockBodyLineNeverAFence() {
+        let provider = CoreMarkdownProvider()
+        let text = "before\n```mermaid\nA --> B\nC --> D\nE --> F\n```\nafter\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        // The tap's height within the image scales over the three body lines (2, 3, 4), never the fences (1, 5).
+        for (fraction, line) in [(0.0, 2), (0.33, 2), (0.34, 3), (0.9, 4), (1.0, 4), (-1, 2), (2, 4)] {
+            let location = FigureLayout.caretLocation(
+                figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0.5, y: CGFloat(fraction)))
+            XCTAssertEqual(location, layouts[line].startUTF16, "fraction \(fraction)")
+        }
+        // Every body line's start is a first-body-line tap, never a fence line's start.
+        XCTAssertNotEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 0)), layouts[1].startUTF16)
+        XCTAssertNotEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 1)), layouts[5].startUTF16)
+    }
+
+    func testTapFractionMapsToACharacterInsideAnInlineRun() {
+        let provider = CoreMarkdownProvider()
+        let text = "see $a+b$ here\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        let run = figures[0].range
+        for fraction in [0.0, 0.25, 0.5, 0.99, 1.0, -1, 2] {
+            let location = FigureLayout.caretLocation(
+                figure: figures[0], layouts: layouts, fraction: CGPoint(x: CGFloat(fraction), y: 0.5))
+            XCTAssertTrue(run.contains(location), "fraction \(fraction) -> \(location)")
+        }
+        XCTAssertEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0, y: 0)), run.location)
+    }
+
+    func testTapOnAnEmptyBlockKeepsTheOpeningFence() {
+        let provider = CoreMarkdownProvider()
+        let text = "```mermaid\n```\n"
+        let layouts = provider.documentLayout(text)
+        let figures = FigureBlock.detect(layouts: layouts, text: text)
+        XCTAssertEqual(figures.count, 1)
+        XCTAssertEqual(FigureLayout.caretLocation(
+            figure: figures[0], layouts: layouts, fraction: CGPoint(x: 0.5, y: 0.9)), layouts[0].startUTF16)
     }
 
     func testLivenessIsCaretOrRevealedLines() {
@@ -663,6 +782,86 @@ final class FigureControllerTests: XCTestCase {
     }
 
 
+    func testTypingInABlockKeepsItsPreviewAndHeightWhileItReRenders() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\nflowchart LR\n  A --> B\n```\n")
+        wait(for: [done], timeout: 30)
+        let before = figureViews(of: controller)
+        XCTAssertEqual(before.count, 1)
+        let height = before[0].frame.height
+        XCTAssertGreaterThan(height, 20)
+        // Type inside the block: the new source has not rendered yet (its landing cannot run on this
+        // synchronous pass), so the stale image and height stand in: no blank 140 pt gap, no blink.
+        let body = ("```mermaid\nflowchart LR" as NSString).length
+        controller.textView.selectedRange = NSRange(location: body, length: 0)
+        controller.selectionChanged()
+        controller.textView.insertText("X")
+        let during = figureViews(of: controller)
+        XCTAssertEqual(during.count, 1, "the stale preview keeps drawing while the edit re-renders")
+        XCTAssertEqual(during[0].frame.height, height, accuracy: 1)
+    }
+
+    func testCaretSteppingIntoInlineMathRevealsItsSourceWithoutMovingText() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let text = "see $a+b$ here\n\nnext\n"
+        let done = expectation(description: "render lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        let storage = controller.textView.textStorage
+        let run = (text as NSString).range(of: "$a+b$")
+        func isHidden(_ index: Int) -> Bool {
+            let font = storage.attribute(.font, at: index, effectiveRange: nil) as? UIFont
+            return (font?.pointSize ?? 1) < 0.1
+        }
+        // Off the caret line the run's source hides behind the drawn formula...
+        controller.textView.selectedRange = NSRange(location: (text as NSString).length - 1, length: 0)
+        controller.selectionChanged()
+        XCTAssertTrue(isHidden(run.location))
+        // ...and stepping the caret char by char into the line (as the right arrow does) reveals it on
+        // entry, with every offset and the text itself unchanged: there is no caret-into-hidden-run state.
+        for location in stride(from: run.location - 1, through: NSMaxRange(run), by: 1) {
+            controller.textView.selectedRange = NSRange(location: location, length: 0)
+            controller.selectionChanged()
+            XCTAssertEqual(storage.string, text, "text moved at location \(location)")
+            XCTAssertEqual(controller.textView.selectedRange.location, location)
+            if location >= run.location {
+                XCTAssertFalse(isHidden(run.location), "source still hidden at location \(location)")
+            }
+        }
+        // Stepping away to another line hides it again, still without moving the text. (Staying on the
+        // same line keeps it live: the caret is still in the figure's line.)
+        controller.textView.selectedRange = NSRange(location: 16, length: 0)
+        controller.selectionChanged()
+        XCTAssertTrue(isHidden(run.location))
+        XCTAssertEqual(storage.string, text)
+    }
+
+    func testAnchoredOffsetKeepsTheAnchorAtItsScreenHeight() {
+        // The content above the anchor grew by 100: the offset follows it down, so the anchor stays 200
+        // below the visible top.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 700, screenY: 200, minY: 0, maxY: 5000),
+                       500, accuracy: 0.01)
+        // It shrank: the offset follows up.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 550, screenY: 200, minY: 0, maxY: 5000),
+                       350, accuracy: 0.01)
+        // Clamped to the top of the content.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 60, screenY: 50, minY: 0, maxY: 5000),
+                       10, accuracy: 0.01)
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 30, screenY: 200, minY: 0, maxY: 5000),
+                       0, accuracy: 0.01)
+        // And to the end of the content.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 700, screenY: 200, minY: 0, maxY: 450),
+                       450, accuracy: 0.01)
+    }
+
     func testFigureEditingReports() {
         let controller = MarkdownEditorController()
         controller.update(text: "before\n\n```mermaid\nA --> B\n```\n")
@@ -673,6 +872,27 @@ final class FigureControllerTests: XCTestCase {
         controller.textView.selectedRange = NSRange(location: 10, length: 0)
         controller.selectionChanged()
         XCTAssertEqual(editing, [true])
+    }
+
+    func testTapOnABlockFigurePutsTheCaretOnTheTappedBodyLine() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let text = "before\n\n```mermaid\nA --> B\nC --> D\n```\n\nafter\n"
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        let views = figureViews(of: controller)
+        XCTAssertEqual(views.count, 1)
+        // A tap near the bottom of the image reveals the last body line, not the opening fence.
+        views[0].onTap?(CGPoint(x: 0.5, y: 0.95))
+        let layouts = CoreMarkdownProvider().documentLayout(text)
+        XCTAssertEqual(controller.textView.selectedRange.location, layouts[4].startUTF16)
+        // A tap near the top reveals the first body line.
+        views[0].onTap?(CGPoint(x: 0.5, y: 0.05))
+        XCTAssertEqual(controller.textView.selectedRange.location, layouts[3].startUTF16)
     }
 
     func testInlineFigureViewSitsOverItsRun() {

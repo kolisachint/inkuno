@@ -147,6 +147,30 @@ public struct FigureLayout: Equatable {
         return CGSize(width: pixels.width / pixelsPerPoint, height: pixels.height / pixelsPerPoint)
     }
 
+    /// The caret location a tap on a drawn figure reveals: `fraction` is the tap within the image (0...1 on
+    /// both axes, clamped). A block figure taps down to a body line between its fences (never a fence line
+    /// while the body is non-empty; an empty body keeps the opening fence), scaled by the tap's height. An
+    /// inline formula taps across to a character inside its `$…$` run, scaled by the tap's width. Pure.
+    public static func caretLocation(figure: FigureBlock, layouts: [LineLayout], fraction: CGPoint) -> Int {
+        func clamped(_ value: CGFloat) -> CGFloat {
+            value.isNaN ? 0 : min(max(value, 0), 1)
+        }
+        switch figure.kind {
+        case .mermaid, .mathDisplay:
+            guard layouts.indices.contains(figure.lines.lowerBound) else { return figure.range.location }
+            let bodyCount = figure.lines.upperBound - figure.lines.lowerBound - 1
+            guard bodyCount > 0 else { return layouts[figure.lines.lowerBound].startUTF16 }
+            let index = figure.lines.lowerBound + 1
+                + min(bodyCount - 1, Int(clamped(fraction.y) * CGFloat(bodyCount)))
+            guard layouts.indices.contains(index) else { return layouts[figure.lines.lowerBound].startUTF16 }
+            return layouts[index].startUTF16
+        case .mathInline:
+            guard figure.range.length > 0 else { return figure.range.location }
+            let offset = min(figure.range.length - 1, Int(clamped(fraction.x) * CGFloat(figure.range.length)))
+            return figure.range.location + offset
+        }
+    }
+
     /// Whether a figure's source shows: the caret is in its lines, or its lines are revealed (the block menu's Show
     /// Markdown). The one rule for both the layout and the styler, so `PlacedFigure.live` always matches what the
     /// styler hides. The "Show Markdown on the live line" setting does not gate it: a tap on a figure shows its
@@ -194,6 +218,8 @@ public struct FigureLayout: Equatable {
                       columnWidth: CGFloat, scale: CGFloat,
                       dark: Bool, ink: FigureCache.Ink, bodySize: CGFloat,
                       quoteInset: (Int) -> CGFloat = { _ in 0 },
+                      remembered: ((FigureCache.Request) -> FigureCache.Entry)? = nil,
+                      fallback: (FigureBlock) -> (size: CGSize, entry: FigureCache.Entry)? = { _ in nil },
                       lookup: (FigureCache.Request) -> FigureCache.Entry) -> FigureLayout {
         var placed: [PlacedFigure] = []
         var spacing: [Int: CGFloat] = [:]
@@ -218,7 +244,7 @@ public struct FigureLayout: Equatable {
                 let sized = blockSize(
                     figure: figure, columnWidth: max(0, columnWidth - quoteInset(figure.lines.lowerBound)),
                     scale: scale, dark: dark,
-                    ink: ink, bodySize: bodySize, lookup: lookup
+                    ink: ink, bodySize: bodySize, remembered: remembered, fallback: fallback(figure), lookup: lookup
                 )
                 entries[figure] = sized.entry
                 // An unreadable block is an error box, not its source; on the caret the error drops its
@@ -233,7 +259,7 @@ public struct FigureLayout: Equatable {
                     kind: figure.kind, source: figure.source, dark: dark,
                     widthPx: Int((columnWidth * scale).rounded()), display: false, ink: ink, sizePt: bodySize
                 )
-                let entry = lookup(request)
+                var entry = lookup(request)
                 entries[figure] = entry
                 if case .failed = entry {
                     // An invalid inline run stays as source.
@@ -241,8 +267,22 @@ public struct FigureLayout: Equatable {
                 }
                 if table != nil, live {
                     // A live table shows its raw Markdown: the formula's source is the table's text, with no preview
-                    // and no room, so nothing is placed (the styler hides nothing, and no view is drawn).
+                    // and no room, so nothing is placed (the styler hides nothing, and no view is drawn). Deliberately
+                    // no strip here (item: live previews in tables): a strip under the formula's row would need
+                    // paragraph spacing reserved on that row, but the live table's styling owns its rows' spacing
+                    // (`tableRowPadding`) and draws one contiguous grid box whose border closes on the last row, so
+                    // room inside the grid would split the rows; a strip after the whole table instead would detach
+                    // the preview from its cell and need a last-row spacing exception in both the styler and the
+                    // placement. The raw source in the cell is the preview while its table is live.
                     continue
+                }
+                // While an edited source re-renders, its last drawn size and image stand in (`fallback`),
+                // so the preview neither collapses nor blinks. A table's live formula never reaches here.
+                var fallbackSize: CGSize?
+                if case .loading = entry, let standIn = fallback(figure) {
+                    entry = standIn.entry
+                    entries[figure] = entry
+                    fallbackSize = standIn.size
                 }
                 let lineHeight = MarkdownStyler.bodyLineHeight(size: bodySize)
                 if live {
@@ -253,8 +293,9 @@ public struct FigureLayout: Equatable {
                     let line = figure.lines.lowerBound
                     let lineInset = quoteInset(line)
                     let indent = lineInset + previewCaptionWidth + gap
-                    let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
-                                          columnWidth: columnWidth - indent)
+                    let size = fallbackSize.map { capToColumn($0, columnWidth: max(0, columnWidth - indent)) }
+                        ?? inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
+                                      columnWidth: columnWidth - indent)
                     let captioned = strips[line] == nil
                     var strip = strips[line] ?? PreviewStrip(x: indent, rowTop: 0, rowHeight: captionHeight)
                     if strip.x > indent, strip.x + size.width > columnWidth {
@@ -271,8 +312,9 @@ public struct FigureLayout: Equatable {
                                                previewCaption: captioned, previewInset: lineInset))
                 } else {
                     // Off the caret the run's source hides and the formula draws in its line, kerned to its width.
-                    let size = inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
-                                          columnWidth: columnWidth)
+                    let size = fallbackSize.map { capToColumn($0, columnWidth: columnWidth) }
+                        ?? inlineSize(entry: entry, source: figure.source, lineHeight: lineHeight,
+                                      columnWidth: columnWidth)
                     inlineWidths[figure.range.location] = size.width
                     placed.append(PlacedFigure(figure: figure, request: request, displaySize: size,
                                                entry: entry, live: false))
@@ -303,8 +345,13 @@ public struct FigureLayout: Equatable {
 
     /// The display size of a block figure and the entry that draws it. The probe (rendered at width 0) gives the
     /// natural size, in the pixels per point its kind draws at; the final render targets the display width.
+    /// While a render is in flight the size does not collapse to `estimatedBlockHeight`: `remembered` (the same
+    /// source's last ready render, at the probe's rate) measures it, and failing that `fallback` (the size and
+    /// image last drawn at this figure's position, which stand in while the source is being edited) supplies both.
     public static func blockSize(figure: FigureBlock, columnWidth: CGFloat, scale: CGFloat, dark: Bool,
                           ink: FigureCache.Ink, bodySize: CGFloat,
+                          remembered: ((FigureCache.Request) -> FigureCache.Entry)? = nil,
+                          fallback: (size: CGSize, entry: FigureCache.Entry)? = nil,
                           lookup: (FigureCache.Request) -> FigureCache.Entry)
         -> (size: CGSize, entry: FigureCache.Entry, request: FigureCache.Request) {
         let probe = FigureCache.Request(
@@ -313,14 +360,25 @@ public struct FigureLayout: Equatable {
             sizePt: figure.kind == .mathDisplay ? bodySize : 16
         )
         let probed = lookup(probe)
-        guard case .ready(_, let pixels) = probed, pixels.width > 0, pixels.height > 0 else {
-            if case .failed = probed {
-                return (CGSize(width: columnWidth, height: errorHeight), probed, probe)
+        let probeRate = figure.kind == .mathDisplay ? mathPixelsPerPoint : mermaidProbePixelsPerPoint
+        // The entry whose pixels measure the figure now: the probe's own, else the same source's remembered
+        // render (never on a failure: an unreadable source shows its error, however it measured before).
+        var measuring: (pixels: CGSize, entry: FigureCache.Entry)?
+        if case .ready(_, let pixels) = probed, pixels.width > 0, pixels.height > 0 {
+            measuring = (pixels, probed)
+        } else if case .failed = probed {
+            return (CGSize(width: columnWidth, height: errorHeight), probed, probe)
+        } else if let rememberedEntry = remembered?(probe),
+                  case .ready(_, let pixels) = rememberedEntry, pixels.width > 0, pixels.height > 0 {
+            measuring = (pixels, rememberedEntry)
+        }
+        guard let measuring else {
+            if let fallback {
+                return (fallback.size, fallback.entry, probe)
             }
             return (CGSize(width: columnWidth, height: estimatedBlockHeight), probed, probe)
         }
-        let probeRate = figure.kind == .mathDisplay ? mathPixelsPerPoint : mermaidProbePixelsPerPoint
-        let natural = naturalPoints(pixels: pixels, pixelsPerPoint: probeRate)
+        let natural = naturalPoints(pixels: measuring.pixels, pixelsPerPoint: probeRate)
         let size = displaySize(natural: natural, columnWidth: columnWidth)
         let request = FigureCache.Request(
             kind: figure.kind, source: figure.source, dark: dark,
@@ -329,6 +387,10 @@ public struct FigureLayout: Equatable {
             sizePt: figure.kind == .mathDisplay ? bodySize : 16
         )
         let entry = lookup(request)
+        // The final render is still in flight: the measured-from image keeps drawing (stale) meanwhile.
+        if case .loading = entry {
+            return (size, measuring.entry, request)
+        }
         return (size, entry, request)
     }
 
