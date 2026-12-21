@@ -15,10 +15,11 @@ struct InkunoApp: App {
         FigureFonts.registerOnce()
         // The math face the Settings chose (or the core's default), before the first note is drawn.
         FontSettings.applyMath()
-        // Where the app was left, and what its lists last showed, before the first frame: the tab, the
-        // stacks and the open notes come back from Application Support, and Home, Tasks and the Notes
-        // root are seeded from the cache (marked stale, so each tab re-reads in the background instead
-        // of waiting on a walk before anything shows).
+        // What the lists last showed, before the first frame, seeded from the cache (marked stale, so each
+        // tab re-reads in the background instead of waiting on a walk before anything shows). The remembered
+        // tab, stacks and open notes are restored here as a best-effort early seed and again by `RootView`
+        // on its first appearance: the `@State` instances an `App`'s `init` touches are not the ones the
+        // mounted scene publishes, so a restore done only here never reaches the screen.
         if let root = vault.vaultURL {
             NavigatorPersistence.restore(into: navigator, vaultRoot: root)
             ViewCache.shared.seedIfNeeded(in: vault)
@@ -89,6 +90,12 @@ struct RootView: View {
     @State private var notice: InkNotice?
     /// The debounced navigation save under way: each change cancels the last, so a burst of pushes writes once.
     @State private var navSaveTask: Task<Void, Never>?
+    /// Whether this root view has restored the remembered navigation yet. `InkunoApp` restores it in its
+    /// `init` too (before the first frame), but a `@State` mutated there is not reliably the instance the
+    /// mounted view reads: the walk's relaunch came back at Home with the file found and read. So the root
+    /// view restores once on its first appearance, into the `Navigator` it actually publishes, and the
+    /// `init` restore is the best-effort early seed only.
+    @State private var restoredNavigation = false
 
     /// Saves the navigation (debounced) after a change: a burst of pushes and tab switches writes the
     /// file once, half a second after the last change. Going to the background saves at once instead
@@ -147,6 +154,11 @@ struct RootView: View {
                 }
             }
             .toolbar(.hidden, for: .tabBar)
+            .onAppear {
+                guard !restoredNavigation, let root = vault.vaultURL else { return }
+                restoredNavigation = true
+                NavigatorPersistence.restore(into: nav, vaultRoot: root)
+            }
             // The editor's first use builds TextKit and the fonts: done a moment after launch, not while the first note opens.
             .task {
                 guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
