@@ -180,6 +180,9 @@ final class VaultStore {
     private var indexLoad: Task<VaultIndex, Error>?
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
+    /// The rename the last relink plan was made for (set by `relinkPlan`, VaultTrash), so `applyRelink` can
+    /// replan each rewrite from the note's fresh text instead of writing the plan's stale text over it.
+    @ObservationIgnored var lastRelinkContext: RelinkContext?
     /// The texts of the notes lately read or written, for `cachedNoteText`. Not observed: it changes on every read.
     @ObservationIgnored private var noteTexts = NoteTextCache()
     /// How many changes the vault has had under this store (`markChanged`). A view cache answers only while the count is

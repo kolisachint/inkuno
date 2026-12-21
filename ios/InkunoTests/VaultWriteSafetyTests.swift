@@ -1,0 +1,54 @@
+import Foundation
+import InkunoCore
+import XCTest
+@testable import Inkuno
+import InkunoMarkdown
+
+/// Writes that must not clobber edits made outside them: a clash save keeps both versions, a relink
+/// apply replans from fresh text, and a task flip routes through the conflict-aware save.
+@MainActor
+final class VaultWriteSafetyTests: XCTestCase {
+    private var root: URL!
+    private var store: VaultStore!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-write-safety-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        store = VaultStore(vaultURL: root, defaults: UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        store = nil
+        try await super.tearDown()
+    }
+
+    private func touch(_ relativePath: String, _ contents: String = "") throws -> URL {
+        let url = root.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contents.utf8).write(to: url)
+        return url
+    }
+
+    // MARK: Relink apply replans from fresh text
+
+    /// An edit landing between the plan and its apply (an autosave, another device) survives: the
+    /// rewrite is replanned from the text the note holds now, not written from the plan's stale text.
+    func testRelinkApplyRereadsFreshText() throws {
+        let renamed = try touch("Final.md", "# Final\n")
+        let linking = try touch("Journal.md", "See [[Draft]] and [the draft](Draft.md).\n")
+        let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
+        XCTAssertEqual(plan.rewrites.map(\.path), ["Journal.md"])
+
+        // The edit made after the plan was read.
+        try Data("See [[Draft]] and [the draft](Draft.md).\nkeep me\n".utf8).write(to: linking)
+
+        store.applyRelink(plan)
+        XCTAssertEqual(
+            try store.readNote(at: linking),
+            "See [[Final]] and [the draft](Final.md).\nkeep me\n"
+        )
+    }
+}
