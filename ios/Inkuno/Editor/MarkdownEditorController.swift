@@ -108,7 +108,28 @@ final class MarkdownEditorController: NSObject {
     }
 
     var isEditable = true {
-        didSet { textView.isEditable = isEditable }
+        didSet { applyEditability() }
+    }
+
+    /// The note opens to read: a tap scrolls or opens what it hit (a link, a day, a task box, a figure), and the
+    /// caret and keyboard come only from a long press or an explicit edit request. The note screen turns it on.
+    var readsFirst = false {
+        didSet {
+            if !textView.isFirstResponder { reading = readsFirst }
+            applyEditability()
+        }
+    }
+
+    /// True while the note is read: the text view takes no caret from a tap and no keyboard. Cleared when
+    /// editing starts (`enterEditing`), and set again when the keyboard goes (`textViewDidEndEditing`).
+    private var reading = false
+
+    /// The text view takes input unless the note is being read. While reading it is neither editable nor
+    /// selectable, so a tap scrolls and places no caret: the tap handling (`handleTap`) still opens what it hits.
+    private func applyEditability() {
+        let takesInput = isEditable && !reading
+        textView.isEditable = takesInput
+        textView.isSelectable = takesInput
     }
 
     /// Created on first use, so the controller is cheap to build inside SwiftUI state.
@@ -141,6 +162,8 @@ final class MarkdownEditorController: NSObject {
     private var figureRows: [Int: CGFloat] = [:]
     /// Scrolls a table sideways. It begins only on a table row, and only when it moves mostly sideways.
     private var tablePan: UIPanGestureRecognizer?
+    /// The long press that starts editing while reading (`handleLongPress`).
+    private var readingPress: UILongPressGestureRecognizer?
     /// True while `update(text:)` assigns the text. The selection change that assignment fires must not restyle: the
     /// restyle after it styles everything.
     private var replacingText = false
@@ -225,6 +248,21 @@ final class MarkdownEditorController: NSObject {
         for case let doubleTap as UITapGestureRecognizer in view.gestureRecognizers ?? [] where doubleTap.numberOfTapsRequired == 2 {
             tap.require(toFail: doubleTap)
         }
+        // Reading first: a long press puts the caret in and raises the keyboard. While editing the system's own
+        // long press selects text, so this one fails there (`gestureRecognizerShouldBegin`). It never cancels the
+        // touches, so a tap still opens a link or toggles a task, and a drag still scrolls.
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        press.minimumPressDuration = 0.4
+        press.cancelsTouchesInView = false
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.delegate = self
+        view.addGestureRecognizer(press)
+        readingPress = press
+        // The note opens to read: VoiceOver edits through this action, as a tap does not put the caret in.
+        view.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Edit", target: self, selector: #selector(editFromAccessibility)),
+        ]
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleTablePan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
@@ -852,6 +890,7 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// A tap on a figure shows its source: the caret moves into the block and the figure previews below it.
+    /// An explicit edit request, so it enters editing even while reading.
     private func revealFigure(_ figure: FigureBlock) {
         let location: Int
         if figure.kind == .mathInline {
@@ -859,14 +898,46 @@ final class MarkdownEditorController: NSObject {
         } else {
             location = layouts[figure.lines.lowerBound].startUTF16
         }
-        textView.selectedRange = NSRange(location: location, length: 0)
-        _ = textView.becomeFirstResponder()
-        selectionChanged()
+        beginEditing(at: location)
         DispatchQueue.main.async { [weak self] in
             guard let self, let frame = self.figureViews[figure.range.location]?.frame else { return }
             let source = self.segmentFrame(for: NSRange(location: location, length: 0)) ?? frame
             self.textView.scrollRectToVisible(source.union(frame).insetBy(dx: 0, dy: -FigureLayout.gap), animated: true)
         }
+    }
+
+    // MARK: Editing in
+
+    /// Leaves reading for editing, if the note is reading: the text view takes the caret and the keyboard.
+    private func enterEditing() {
+        guard reading else { return }
+        reading = false
+        applyEditability()
+    }
+
+    /// Starts editing with the caret at `location`: a long press on the text, or an explicit edit request (a
+    /// figure tap, a slash block, the backlink picker). The keyboard comes up.
+    func beginEditing(at location: Int) {
+        enterEditing()
+        textView.selectedRange = NSRange(location: max(0, min(location, (textView.text as NSString).length)), length: 0)
+        _ = textView.becomeFirstResponder()
+        selectionChanged()
+    }
+
+    /// A long press on the text while reading: the caret goes where the finger is, and the keyboard comes up.
+    /// A press on a figure is the figure's own (it shows its source).
+    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, reading else { return }
+        let point = recognizer.location(in: textView)
+        if figureViewHit(at: point) { return }
+        guard let position = textView.closestPosition(to: point) else { return }
+        beginEditing(at: textView.offset(from: textView.beginningOfDocument, to: position))
+    }
+
+    /// VoiceOver: the note opens to read, so editing is offered as an action on the text.
+    @objc private func editFromAccessibility() -> Bool {
+        beginEditing(at: textView.selectedRange.location)
+        return true
     }
 
     /// The magnifier of a figure: the fullscreen viewer, through the host.
@@ -1205,6 +1276,7 @@ final class MarkdownEditorController: NSObject {
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.
     /// The core writes the Markdown and places the caret (`insertBlock`, by the block's id).
     func insertBlock(_ item: SlashItem) {
+        enterEditing()
         applyEdit(InkunoCore.insertBlock(
             text: textView.textStorage.string,
             caretUtf16: UInt64(textView.selectedRange.location),
@@ -1217,6 +1289,7 @@ final class MarkdownEditorController: NSObject {
     /// The caret goes after it, and the keyboard comes back.
     func insertLink(_ markdown: String) {
         guard isEditable, !markdown.isEmpty else { return }
+        enterEditing()
         let length = (textView.textStorage.string as NSString).length
         let selection = textView.selectedRange
         // The note may have changed while the picker was up: the place is kept within it.
@@ -1364,6 +1437,11 @@ final class MarkdownEditorController: NSObject {
             lineStartUtf16: UInt64(line.startUTF16),
             todayIso: DayISO.of(.now)
         ) {
+            // A tap on a box edits even while reading: the text view is editable for this edit alone, so the
+            // box flips without a caret and without the keyboard.
+            let wasEditable = textView.isEditable
+            textView.isEditable = true
+            defer { textView.isEditable = wasEditable }
             applyEdit(edit, keepSelection: true)
         }
     }
@@ -1434,7 +1512,11 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
 
     /// The table pan begins only when it moves mostly sideways and starts on a table row. Its direction is the
     /// translation once it has moved; the velocity is used only while the translation is still zero.
+    /// The reading long press begins only while reading: editing keeps the system's selection long press.
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === readingPress {
+            return reading
+        }
         guard let pan = tablePan, gestureRecognizer === pan else { return true }
         var motion = pan.translation(in: textView)
         if motion == .zero {
@@ -1447,9 +1529,13 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// The table pan does not recognise together with any other gesture: the text view's scroll pan waits for it to fail
     /// (`require(toFail:)`), so a vertical drag scrolls the note and a sideways drag on a table scrolls the table alone.
     /// The tap needs no overlap with a pan, so nothing is allowed to recognise with the table pan.
+    /// The reading long press yields to scrolling: a hold that turns into a drag scrolls the note.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        false
+        if gestureRecognizer === readingPress || other === readingPress {
+            return gestureRecognizer is UIPanGestureRecognizer || other is UIPanGestureRecognizer
+        }
+        return false
     }
 }
 
@@ -1492,6 +1578,11 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
+        // The keyboard is gone: the note reads again, unless it never opens to read.
+        if readsFirst {
+            reading = true
+            applyEditability()
+        }
         onEditingChanged?(false)
     }
 

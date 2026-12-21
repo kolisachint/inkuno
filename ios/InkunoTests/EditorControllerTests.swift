@@ -248,6 +248,33 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(view.contentOffset.y, -view.adjustedContentInset.top - 0.5)
     }
 
+    func testReadingFirstLeavesATapWithoutACaretUntilAnEditIsAsked() {
+        controller.readsFirst = true
+        controller.update(text: "Hello world")
+        XCTAssertFalse(view.isEditable, "a tap while reading puts no caret in")
+        XCTAssertFalse(view.isSelectable, "and selects nothing")
+        XCTAssertFalse(view.isFirstResponder, "and raises no keyboard")
+
+        // What the long press does: the caret goes where the finger is, and editing starts.
+        controller.beginEditing(at: 6)
+
+        XCTAssertTrue(view.isEditable)
+        XCTAssertTrue(view.isSelectable)
+        XCTAssertEqual(view.selectedRange, NSRange(location: 6, length: 0))
+
+        // Done: UIKit calls the delegate as the keyboard goes.
+        controller.textViewDidEndEditing(view)
+
+        XCTAssertFalse(view.isEditable, "the note reads again once the keyboard goes")
+    }
+
+    func testReadingFirstIsOffByDefault() {
+        controller.update(text: "Hello")
+
+        XCTAssertTrue(view.isEditable, "an editor not opened to read edits as before")
+        XCTAssertTrue(view.isSelectable)
+    }
+
     func testCommentPassageIsTheTextBeforeItsComment() {
         let passages = MarkdownEditorController.passages(of: "Hello world<!-- comment @Ana 2026-11-24T10:02Z: nice -->")
 

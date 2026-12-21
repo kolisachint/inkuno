@@ -894,6 +894,8 @@ struct NoteView: View {
 
     /// Hands the editor what a tap on a link, a tag or a day opens.
     private func wireEditor() {
+        // The note opens to read: a tap opens what it hits, and a long press starts editing.
+        editor.readsFirst = true
         // Relative picture paths resolve against the note's folder (the vault root for a leading `/`).
         editor.noteDirectory = file.deletingLastPathComponent()
         editor.vaultRoot = vault.vaultURL
