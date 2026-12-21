@@ -4284,6 +4284,113 @@ mod tests {
         assert!(caret >= after && caret - after < view, "caret in view");
     }
 
+    #[gpui::test]
+    fn arrows_land_on_a_folded_diagrams_body_lines(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 above, 1 blank, 2 fence, 3..5 body, 6 fence, 7 blank, 8 below.
+        let text = "above\n\n```mermaid\ngraph TD\nA-->B\nC-->D\n```\n\nbelow\n";
+        editor.update(cx, |e, cx| e.load(text.to_string(), 0, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(text);
+        let line = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                lines
+                    .iter()
+                    .position(|l| *l == e.line_range(e.cursor()).start)
+                    .unwrap()
+            })
+        };
+        let go = |cx: &mut gpui::VisualTestContext, m: Motion| {
+            editor.update(cx, |e, cx| e.go(m, false, cx));
+            draw(cx);
+        };
+        // Down into the folded diagram: its first body line, source showing — not the fence.
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 1);
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 3, "first body line");
+        let whole = editor.read_with(cx, |e, _| {
+            e.rows
+                .iter()
+                .find(|r| r.start == lines[3])
+                .unwrap()
+                .fold
+                .whole()
+        });
+        assert!(!whole, "the source shows");
+        // Then every source line in turn, fence and all, out the bottom.
+        for want in [4, 5, 6, 7] {
+            go(cx, Motion::Down);
+            assert_eq!(line(cx), want);
+        }
+        // Up out of the folded diagram: its last body line first.
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 8);
+        go(cx, Motion::Up);
+        assert_eq!(line(cx), 7);
+        go(cx, Motion::Up);
+        assert_eq!(line(cx), 5, "last body line");
+        for want in [4, 3, 2, 1, 0] {
+            go(cx, Motion::Up);
+            assert_eq!(line(cx), want);
+        }
+    }
+
+    #[gpui::test]
+    fn clicking_a_folded_formula_lands_on_the_clicked_line(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 above, 1 blank, 2 $$, 3..5 body, 6 $$, 7 blank, 8 below.
+        let text = "above\n\n$$\nx^2\n+ y^2\n= z^2\n$$\n\nbelow\n";
+        editor.update(cx, |e, cx| e.load(text.to_string(), 0, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(text);
+        // A point in the drawn formula, `frac` of the way down its image.
+        let spot = |cx: &mut gpui::VisualTestContext, frac: f32| {
+            editor.read_with(cx, |e, _| {
+                let row = e.rows.iter().find(|r| r.start == lines[6]).unwrap();
+                let (_, s) = row.image.as_ref().expect("the formula is drawn");
+                e.origin + point(e.width / 2., row.image_top() + s.height * frac)
+            })
+        };
+        // The caret's line after clicking there.
+        let clicked = |cx: &mut gpui::VisualTestContext, frac: f32| {
+            // Back above the block, so it folds again before the click.
+            editor.update(cx, |e, cx| e.place_cursor(0, cx));
+            draw(cx);
+            let at = spot(cx, frac);
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+            draw(cx);
+            editor.read_with(cx, |e, _| {
+                lines
+                    .iter()
+                    .position(|l| *l == e.line_range(e.cursor()).start)
+                    .unwrap()
+            })
+        };
+        assert_eq!(clicked(cx, 0.85), 5, "low in the image: the last body line");
+        assert_eq!(
+            clicked(cx, 0.1),
+            3,
+            "high in the image: the first body line"
+        );
+        assert_eq!(clicked(cx, 0.5), 4, "midway: the middle body line");
+    }
+
     /// Start of each line of `text`, in order.
     #[gpui::test]
     fn inline_math_shows_its_source_on_the_carets_line(cx: &mut gpui::TestAppContext) {
