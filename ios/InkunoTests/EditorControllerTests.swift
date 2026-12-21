@@ -281,6 +281,22 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertFalse(view.isEditable, "the note reads again once the keyboard goes")
     }
 
+    func testReadingHasNoLiveLineUntilEditingStartsAndAgainOnceItEnds() {
+        controller.readsFirst = true
+        controller.update(text: "# Title\n\nbody **bold**")
+        // The caret sits on line 0, but reading has no live line: its marker hides.
+        XCTAssertTrue(isHidden(0), "a read note hides the caret line's markers")
+
+        controller.beginEditing(at: 0)
+        XCTAssertFalse(isHidden(0), "editing makes the caret line live again")
+
+        // Done: leaving editing re-renders as read, markers hidden once more.
+        controller.textViewDidEndEditing(view)
+        XCTAssertTrue(isHidden(0), "ending editing hides the last caret line's markers again")
+        XCTAssertFalse(view.isEditable)
+        XCTAssertFalse(view.isSelectable)
+    }
+
     func testReadingFirstIsOffByDefault() {
         controller.update(text: "Hello")
 

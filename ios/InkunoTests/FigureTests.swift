@@ -874,6 +874,40 @@ final class FigureControllerTests: XCTestCase {
         XCTAssertEqual(editing, [true])
     }
 
+    func testReadingAfterFigureEditingDrawsTheFigureAndDropsTheDonePill() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        controller.readsFirst = true
+        let text = "before\n\n```mermaid\nA --> B\n```\n"
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        var editing: [Bool] = []
+        controller.onFigureEditing = { editing.append($0) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        // Reading: the figure draws and its source hides, though the caret rests on line 0.
+        XCTAssertEqual(figureViews(of: controller).count, 1, "the read note draws the figure")
+        func sourceHidden() -> Bool {
+            let font = controller.textView.textStorage.attribute(.font, at: 8, effectiveRange: nil) as? UIFont
+            return (font?.pointSize ?? 1) < 0.1
+        }
+        XCTAssertTrue(sourceHidden(), "the read note hides the figure's source")
+
+        // Tapping the figure edits it: source shows, Done reports.
+        controller.beginEditing(at: 10)
+        XCTAssertEqual(editing, [true])
+        XCTAssertFalse(sourceHidden(), "figure editing shows the source")
+
+        // Done: the keyboard goes and the note reads again: the figure draws, the source hides,
+        // and the Done pill is told to go.
+        controller.textViewDidEndEditing(controller.textView)
+        XCTAssertEqual(editing, [true, false])
+        XCTAssertTrue(sourceHidden(), "leaving figure editing hides the source again")
+        XCTAssertEqual(figureViews(of: controller).count, 1, "the figure draws again once read")
+    }
+
     func testTapOnABlockFigurePutsTheCaretOnTheTappedBodyLine() {
         let controller = MarkdownEditorController()
         hosted(controller)

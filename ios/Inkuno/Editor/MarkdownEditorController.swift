@@ -165,6 +165,13 @@ final class MarkdownEditorController: NSObject {
         textView.isSelectable = takesInput
     }
 
+    /// The line that is live for styling: the caret's line while editing, and no line while reading, so a
+    /// read note shows every figure drawn and every marker hidden (revealed lines aside), whatever line the
+    /// caret was left on. Nil while reading, as `MarkdownStyler.style` and `FigureLayout.build` take it.
+    private var liveCaretLine: Int? {
+        reading ? nil : layouts.lineIndex(containing: styledCaret)
+    }
+
     /// Created on first use, so the controller is cheap to build inside SwiftUI state.
     private(set) lazy var textView: EditorTextView = makeTextView()
     private lazy var accessory = EditorAccessoryBar()
@@ -579,7 +586,7 @@ final class MarkdownEditorController: NSObject {
             textView.textStorage,
             layouts: layouts,
             lines: Array(styled),
-            caretLine: layouts.lineIndex(containing: styledCaret),
+            caretLine: liveCaretLine,
             revealedLines: revealedLines
         )
         undo?.enableUndoRegistration()
@@ -607,7 +614,7 @@ final class MarkdownEditorController: NSObject {
     /// lands rebuilds the layout through `figuresDidRender`.
     private func refreshFigureLayout() {
         figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
-        let caret = layouts.lineIndex(containing: styledCaret)
+        let caret = liveCaretLine
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
         let dark = traits.userInterfaceStyle == .dark
@@ -638,7 +645,7 @@ final class MarkdownEditorController: NSObject {
             }
         }
         figureFallbacks = figureFallbacks.filter { current.contains($0.key) }
-        let editing = figures.contains { $0.lines.contains(caret) }
+        let editing = caret.map { line in figures.contains { $0.lines.contains(line) } } ?? false
         if editing != figureEditing {
             figureEditing = editing
             onFigureEditing?(editing)
@@ -819,7 +826,6 @@ final class MarkdownEditorController: NSObject {
                 self?.provider.lineImages(line: line) ?? []
             }
         )
-        let caret = layouts.lineIndex(containing: styledCaret)
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
         // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
         // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
@@ -833,7 +839,7 @@ final class MarkdownEditorController: NSObject {
             limit *= 2
         }
         imageLayout = ImageLayout.build(
-            images: images, liveLine: showMarkers ? caret : nil,
+            images: images, liveLine: showMarkers ? liveCaretLine : nil,
             columnWidth: textView.textContainer.size.width,
             noteDirectory: folder, vaultRoot: vaultRoot,
             lookup: { [weak self] request in
@@ -1648,7 +1654,8 @@ final class MarkdownEditorController: NSObject {
 extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// Records the caret line as a touch begins, before the text view moves the caret for it.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touchCaretLine = layouts.lineIndex(containing: styledCaret)
+        // While reading there is no live line for a tap to keep (`handleTap`'s isLive): -1 matches nothing.
+        touchCaretLine = liveCaretLine ?? -1
         return true
     }
 
@@ -1724,6 +1731,10 @@ extension MarkdownEditorController: UITextViewDelegate {
         if readsFirst {
             reading = true
             applyEditability()
+            touchCaretLine = -1
+            // Re-render as read: no live line, so figures draw again and markers hide, and the figure
+            // Done pill goes with the caret leaving the figure (`refreshFigureLayout`).
+            restyleAll()
         }
         onEditingChanged?(false)
     }
