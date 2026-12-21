@@ -5800,63 +5800,6 @@ public func FfiConverterTypeTrashEntry_lower(_ value: TrashEntry) -> RustBuffer 
 
 
 /**
- * A caret or selection range, in UTF-16 code units over the whole text (see `live_figures`).
- */
-public struct Utf16Range: Equatable, Hashable {
-    public var startUtf16: UInt64
-    public var lenUtf16: UInt64
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(startUtf16: UInt64, lenUtf16: UInt64) {
-        self.startUtf16 = startUtf16
-        self.lenUtf16 = lenUtf16
-    }
-
-    
-
-    
-}
-
-#if compiler(>=6)
-extension Utf16Range: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeUtf16Range: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Utf16Range {
-        return
-            try Utf16Range(
-                startUtf16: FfiConverterUInt64.read(from: &buf), 
-                lenUtf16: FfiConverterUInt64.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: Utf16Range, into buf: inout [UInt8]) {
-        FfiConverterUInt64.write(value.startUtf16, into: &buf)
-        FfiConverterUInt64.write(value.lenUtf16, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeUtf16Range_lift(_ buf: RustBuffer) throws -> Utf16Range {
-    return try FfiConverterTypeUtf16Range.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeUtf16Range_lower(_ value: Utf16Range) -> RustBuffer {
-    return FfiConverterTypeUtf16Range.lower(value)
-}
-
-
-/**
  * A calendar day: year, month (1 to 12), day (1 to 31).
  */
 public struct Ymd: Equatable, Hashable {
@@ -9461,31 +9404,6 @@ fileprivate struct FfiConverterSequenceTypeTrashEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeUtf16Range: FfiConverterRustBuffer {
-    typealias SwiftType = [Utf16Range]
-
-    public static func write(_ value: [Utf16Range], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeUtf16Range.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Utf16Range] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [Utf16Range]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeUtf16Range.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypeMigrationStep: FfiConverterRustBuffer {
     typealias SwiftType = [MigrationStep]
 
@@ -9602,7 +9520,7 @@ public func dayNamed(word: String, today: Ymd) -> DateSuggestion?  {
 /**
  * Whether a figure spanning lines `first_line..=last_line` (0-based) shows its source, for a
  * platform that already holds the figure's lines: the caret's line (if any) is in them, or one of
- * `revealed_lines` is. The same rule as `live_figures` (`inkuno_logic::markdown::lines_live`).
+ * `revealed_lines` is. The core's rule (`inkuno_logic::markdown::lines_live`).
  */
 public func figureLinesLive(firstLine: UInt32, lastLine: UInt32, caretLine: UInt32?, revealedLines: [UInt32]) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -9611,6 +9529,22 @@ public func figureLinesLive(firstLine: UInt32, lastLine: UInt32, caretLine: UInt
         FfiConverterUInt32.lower(lastLine),
         FfiConverterOptionUInt32.lower(caretLine),
         FfiConverterSequenceUInt32.lower(revealedLines),$0
+    )
+})
+}
+/**
+ * The 0-based line a tap on a drawn block figure spanning lines `first_line..=last_line` reveals:
+ * `fraction` is the tap's height within the drawing (0 at its top, 1 at its bottom, clamped).
+ * The tap scales across the body lines between the fences, never landing on a fence while the
+ * body is non-empty; an empty body keeps the opening line. The one tap rule
+ * (`inkuno_logic::markdown::figure_tap_line`), shared with the desktop editor.
+ */
+public func figureTapLine(firstLine: UInt32, lastLine: UInt32, fraction: Double) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_figure_tap_line(
+        FfiConverterUInt32.lower(firstLine),
+        FfiConverterUInt32.lower(lastLine),
+        FfiConverterDouble.lower(fraction),$0
     )
 })
 }
@@ -9637,21 +9571,6 @@ public func lineDateRuns(line: String, today: Ymd) -> [DateRun]  {
     uniffi_inkuno_ffi_fn_func_line_date_runs(
         FfiConverterString.lower(line),
         FfiConverterTypeYmd_lower(today),$0
-    )
-})
-}
-/**
- * The indices (into `note_figures(text)`) of the figures that show their source: any caret or
- * selection in `carets_utf16` intersects the figure's lines (a block figure's whole span, an
- * inline formula's line), or one of `revealed_lines` (0-based) lies in them. The one «is this
- * figure live» rule (`inkuno_logic::markdown::live_figures`), so every platform folds alike.
- */
-public func liveFigures(text: String, caretsUtf16: [Utf16Range], revealedLines: [UInt32]) -> [UInt32]  {
-    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
-    uniffi_inkuno_ffi_fn_func_live_figures(
-        FfiConverterString.lower(text),
-        FfiConverterSequenceTypeUtf16Range.lower(caretsUtf16),
-        FfiConverterSequenceUInt32.lower(revealedLines),$0
     )
 })
 }
@@ -11937,16 +11856,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_inkuno_ffi_checksum_func_day_named() != 47988) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_inkuno_ffi_checksum_func_figure_lines_live() != 16366) {
+    if (uniffi_inkuno_ffi_checksum_func_figure_lines_live() != 49209) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_figure_tap_line() != 49617) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_image_display_size() != 12996) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_line_date_runs() != 34690) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_inkuno_ffi_checksum_func_live_figures() != 52478) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_note_figures() != 7406) {
