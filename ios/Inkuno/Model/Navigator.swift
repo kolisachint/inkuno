@@ -18,6 +18,54 @@ struct TabStacks: Equatable {
     }
 }
 
+/// A URL after the item at `from` became `to`: the item itself, or anything inside it, rebased onto `to`.
+/// Compared by path components, so `/a/foo` never matches `/a/foobar`. Two spellings are tried: the standardized
+/// path (a case-only rename keeps its components there) and the canonical path (`VaultStore.canonicalPath`,
+/// symlinks resolved, so a vault named through a link still matches).
+enum PathRebase {
+    /// `url` rebased from `from` onto `to`, or nil when `url` is neither `from` nor inside it.
+    static func rebased(_ url: URL, from: URL, to: URL) -> URL? {
+        rebased(url, from: from, to: to, components: standardizedComponents)
+            ?? rebased(url, from: from, to: to, components: canonicalComponents)
+    }
+
+    /// Whether `url` is `base` itself or inside it.
+    static func isAtOrUnder(_ url: URL, _ base: URL) -> Bool {
+        isAtOrUnder(url, base, components: standardizedComponents) || isAtOrUnder(url, base, components: canonicalComponents)
+    }
+
+    private static func rebased(_ url: URL, from: URL, to: URL, components: (URL) -> [String]) -> URL? {
+        let base = components(from)
+        guard base != components(to) else { return nil }
+        let own = components(url)
+        guard own.count >= base.count, Array(own.prefix(base.count)) == base else { return nil }
+        var result = to.standardizedFileURL
+        for part in own.dropFirst(base.count) {
+            result = result.appendingPathComponent(part)
+        }
+        return result
+    }
+
+    private static func isAtOrUnder(_ url: URL, _ base: URL, components: (URL) -> [String]) -> Bool {
+        let base = components(base)
+        let own = components(url)
+        return own.count >= base.count && Array(own.prefix(base.count)) == base
+    }
+
+    private static func standardizedComponents(_ url: URL) -> [String] {
+        url.standardizedFileURL.pathComponents.filter { $0 != "/" }
+    }
+
+    private static func canonicalComponents(_ url: URL) -> [String] {
+        VaultStore.canonicalPath(url).split(separator: "/").map(String.init)
+    }
+}
+
+extension Notification.Name {
+    /// Posted when an item (a note or a folder) went to the Trash. The object is the item's URL before the move.
+    static let inkunoItemTrashed = Notification.Name("inkunoItemTrashed")
+}
+
 /// The notes opened lately, most recent first, each once, at most `limit` (prototype v6.2 `noteOpened`). Home is not
 /// in the list: the open-notes overlay always shows it first.
 struct OpenNotes: Equatable {
@@ -43,14 +91,21 @@ struct OpenNotes: Equatable {
         urls.removeAll { $0 == url }
     }
 
-    /// The note at `old` is now at `new` (renamed or moved): it keeps its place in the list.
+    /// The item at `old` is now at `new` (a note renamed or moved, a folder renamed or moved): every note at or
+    /// under it is rebased onto `new`, keeping its place in the list.
     mutating func renamed(from old: URL, to new: URL) {
-        let old = Self.key(old), new = Self.key(new)
-        guard old != new, urls.contains(old) else { return }
-        urls.removeAll { $0 == new }
-        if let index = urls.firstIndex(of: old) {
-            urls[index] = new
+        guard Self.key(old) != Self.key(new) else { return }
+        var seen: Set<URL> = []
+        urls = urls.compactMap { url in
+            let rebased = PathRebase.rebased(url, from: old, to: new) ?? url
+            guard seen.insert(rebased).inserted else { return nil }
+            return rebased
         }
+    }
+
+    /// Every note at or under `url` leaves the list (a folder went to the Trash).
+    mutating func closeUnder(_ url: URL) {
+        urls.removeAll { PathRebase.isAtOrUnder($0, url) }
     }
 
     /// Whether `url` is in the list.
@@ -248,13 +303,35 @@ final class Navigator {
         openNotes.close(url)
     }
 
-    /// The note at `old` is now at `new`: the open notes and the palette follow it.
+    /// The item at `url` went to the Trash: every open note at or under it leaves the list, and no route still
+    /// follows a name under it. The stacks keep their routes, which `reachable` trims on the next tab switch.
+    func itemTrashed(_ url: URL) {
+        openNotes.closeUnder(url)
+        renamed.removeAll { PathRebase.isAtOrUnder($0.key, url) || PathRebase.isAtOrUnder($0.value, url) }
+    }
+
+    /// The item at `old` is now at `new` (a note renamed or moved, a folder renamed or moved): the open notes and
+    /// the palette follow it, every child rebased onto `new`.
     func noteRenamed(from old: URL, to new: URL) {
-        // Every URL a route may hold for the note now leads to `new`, so a chain of renames ends at the newest name.
-        for (key, value) in renamed where value == old {
-            renamed[key] = new
+        // Every URL a route may hold for the item now leads to its new place, so a chain of renames ends at the
+        // newest name, and a note inside a renamed folder follows the folder.
+        for (key, value) in renamed where PathRebase.isAtOrUnder(value, old) {
+            renamed[key] = PathRebase.rebased(value, from: old, to: new) ?? value
         }
-        renamed[old] = new
+        var candidates = openNotes.urls
+        candidates += renamed.keys
+        candidates += renamed.values
+        for tab in AppTab.allCases {
+            for route in stacks[tab] {
+                if let url = route.fileURL { candidates.append(url) }
+            }
+        }
+        for candidate in candidates {
+            guard PathRebase.isAtOrUnder(candidate, old) else { continue }
+            let current = renamed[candidate] ?? candidate
+            renamed[candidate] = PathRebase.rebased(current, from: old, to: new) ?? current
+        }
+        if renamed[old] == nil { renamed[old] = new }
         openNotes.renamed(from: old, to: new)
     }
 
@@ -292,12 +369,16 @@ final class Navigator {
 }
 
 extension Route {
-    /// The route with its note moved to the URL `renamed` gives it (`Navigator.renamed`); other routes unchanged.
+    /// The route with its file moved to the URL `renamed` gives it (`Navigator.renamed`); other routes unchanged.
     func following(_ renamed: [URL: URL]) -> Route {
         switch self {
+        case .tree(let url): return .tree(renamed[url] ?? url)
         case .note(let url): return .note(renamed[url] ?? url)
+        case .image(let url): return .image(renamed[url] ?? url)
         case .linked(let url, let line): return .linked(renamed[url] ?? url, line: line)
-        default: return self
+        case .page(let url): return .page(renamed[url] ?? url)
+        case .conflict(let url): return .conflict(renamed[url] ?? url)
+        case .tasks, .settings, .trash: return self
         }
     }
 

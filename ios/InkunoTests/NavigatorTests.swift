@@ -54,6 +54,46 @@ final class OpenNotesTests: XCTestCase {
         XCTAssertEqual(list.urls, [note("c"), note("B"), note("a")])
     }
 
+    func testAFolderRenameRebasesEveryNoteInItAndKeepsItsPlace() {
+        var list = OpenNotes()
+        list.opened(note("a"))
+        list.opened(note("A/two"))
+        list.opened(note("A/B/three"))
+        // The list is newest first: three, two, a.
+        list.renamed(from: URL(fileURLWithPath: "/vault/A", isDirectory: true), to: URL(fileURLWithPath: "/vault/Z", isDirectory: true))
+        XCTAssertEqual(list.urls, [note("Z/B/three"), note("Z/two"), note("a")])
+    }
+
+    func testAFolderRenameLeavesASiblingWhoseNameStartsTheSame() {
+        var list = OpenNotes()
+        list.opened(note("A/one"))
+        list.opened(note("Afoo/one"))
+        list.opened(note("A"))
+        list.renamed(from: URL(fileURLWithPath: "/vault/A", isDirectory: true), to: URL(fileURLWithPath: "/vault/Z", isDirectory: true))
+        XCTAssertEqual(list.urls, [note("A"), note("Afoo/one"), note("Z/one")])
+    }
+
+    func testCloseUnderTakesEveryNoteInTheFolderOff() {
+        var list = OpenNotes()
+        list.opened(note("A/one"))
+        list.opened(note("Afoo/one"))
+        list.opened(note("b"))
+        list.closeUnder(URL(fileURLWithPath: "/vault/A", isDirectory: true))
+        XCTAssertEqual(list.urls, [note("b"), note("Afoo/one")])
+    }
+
+    func testRebaseIsByComponentNotByStringPrefix() {
+        let from = URL(fileURLWithPath: "/vault/A", isDirectory: true)
+        let to = URL(fileURLWithPath: "/vault/Z", isDirectory: true)
+        XCTAssertEqual(PathRebase.rebased(note("A/one"), from: from, to: to), note("Z/one"))
+        XCTAssertEqual(PathRebase.rebased(from, from: from, to: to)?.path, "/vault/Z")
+        XCTAssertNil(PathRebase.rebased(note("Afoo/one"), from: from, to: to))
+        XCTAssertNil(PathRebase.rebased(note("A"), from: from, to: to))
+        XCTAssertNil(PathRebase.rebased(note("a"), from: from, to: to))
+        XCTAssertTrue(PathRebase.isAtOrUnder(note("A/B/two"), from))
+        XCTAssertFalse(PathRebase.isAtOrUnder(note("Afoo/one"), from))
+    }
+
     func testNeighboursGoOlderToTheRightAndNewerToTheLeft() {
         var list = OpenNotes()
         list.opened(note("a"))
@@ -276,6 +316,49 @@ final class NavigatorTests: XCTestCase {
         nav.select(.notes)
         XCTAssertEqual(nav.path, [.note(file("eins.md"))])
         XCTAssertEqual(nav.currentNote, file("eins.md"))
+    }
+
+    func testAFolderRenameIsFollowedByItsOpenNotesAndRoutes() throws {
+        try FileManager.default.createDirectory(at: file("Afoo"), withIntermediateDirectories: true)
+        try Data("# foo\n".utf8).write(to: file("Afoo/foo.md"))
+        let nav = Navigator()
+        nav.select(.notes)
+        nav.push(.tree(file("A")))
+        nav.push(.note(file("A/inA.md")))
+        nav.noteOpened(file("A/inA.md"))
+        nav.noteOpened(file("Afoo/foo.md"))
+        try FileManager.default.moveItem(at: file("A"), to: file("Z"))
+        nav.noteRenamed(from: file("A"), to: file("Z"))
+        XCTAssertEqual(nav.currentNote, file("Z/inA.md"))
+        XCTAssertEqual(nav.openNotes.urls.map(\.path), [file("Afoo/foo.md").path, file("Z/inA.md").path])
+        nav.select(.home)
+        nav.select(.notes)
+        XCTAssertEqual(nav.path, [.tree(file("Z")), .note(file("Z/inA.md"))])
+    }
+
+    func testAFolderMoveRebasesByComponentNotByStringPrefix() throws {
+        try FileManager.default.createDirectory(at: file("Afoo"), withIntermediateDirectories: true)
+        try Data("# foo\n".utf8).write(to: file("Afoo/foo.md"))
+        let nav = Navigator()
+        nav.noteOpened(file("A/inA.md"))
+        nav.noteOpened(file("Afoo/foo.md"))
+        nav.noteRenamed(from: file("A"), to: file("Z"))
+        // `/Afoo/` only starts with the same letters as `/A/`: it is not inside the moved folder.
+        XCTAssertEqual(nav.openNotes.urls.map(\.path), [file("Afoo/foo.md").path, file("Z/inA.md").path])
+    }
+
+    func testTrashingAFolderDropsItsOpenNotes() throws {
+        try FileManager.default.createDirectory(at: file("Afoo"), withIntermediateDirectories: true)
+        try Data("# foo\n".utf8).write(to: file("Afoo/foo.md"))
+        let nav = Navigator()
+        nav.noteOpened(file("A/inA.md"))
+        nav.noteOpened(file("Afoo/foo.md"))
+        nav.noteOpened(file("one.md"))
+        nav.itemTrashed(file("A"))
+        XCTAssertEqual(nav.openNotes.urls.map(\.lastPathComponent), ["one.md", "foo.md"])
+        // A note trashed itself leaves the list too, exactly as before.
+        nav.itemTrashed(file("one.md"))
+        XCTAssertEqual(nav.openNotes.urls.map(\.lastPathComponent), ["foo.md"])
     }
 
     func testAnotherVaultStartsOver() {

@@ -160,6 +160,10 @@ struct RootView: View {
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
                 nav.noteRenamed(from: old, to: new)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .inkunoItemTrashed)) { item in
+                guard let old = item.object as? URL else { return }
+                nav.itemTrashed(old)
+            }
             // The palette hides at once (no sheet to dismiss), so what it queued is sent now, and the keyboard goes with it.
             .onChange(of: showPalette) { _, shown in
                 guard !shown else { return }
