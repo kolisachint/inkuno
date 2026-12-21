@@ -831,12 +831,15 @@ pub(super) type Figures = FastMap<u64, (u64, Drawing)>;
 
 /// The figure with key `key`, reused from the previous frame or drawn by `make`; if `lazy`,
 /// only reused. As long as `make` has nothing (drawing in a background task), the previous version
-/// of the same source (`family`), if there is one.
+/// of the same source (`family`), if there is one. With `stale_on_invalid` (the caret is in the
+/// figure, editing it), an invalid new source does the same: the last good drawing stays up, no
+/// failed entry is kept, and the error shows only once the caller stops asking.
 pub(super) fn cached(
     old: &mut Figures,
     kept: &mut Figures,
     (key, family): (u64, u64),
     lazy: bool,
+    stale_on_invalid: bool,
     make: impl FnOnce() -> Option<Drawing>,
 ) -> Drawing {
     if let Some(entry) = old.remove(&key).or_else(|| kept.get(&key).cloned()) {
@@ -846,17 +849,24 @@ pub(super) fn cached(
     if lazy {
         return None;
     }
-    if let Some(drawing) = make() {
-        kept.insert(key, (family, drawing.clone()));
-        return drawing;
+    let drawing = make();
+    let invalid = drawing.as_ref().is_some_and(|d| d.is_none());
+    let stale = (drawing.is_none() || (stale_on_invalid && invalid))
+        .then(|| {
+            old.iter()
+                .find(|(_, (f, d))| *f == family && d.is_some())
+                .map(|(k, _)| *k)
+        })
+        .flatten();
+    if let Some(stale) = stale
+        && let Some(entry) = old.remove(&stale)
+    {
+        kept.insert(stale, entry.clone());
+        return entry.1;
     }
-    let stale = *old
-        .iter()
-        .find(|(_, (f, d))| *f == family && d.is_some())?
-        .0;
-    let entry = old.remove(&stale)?;
-    kept.insert(stale, entry.clone());
-    entry.1
+    let drawing = drawing?;
+    kept.insert(key, (family, drawing.clone()));
+    drawing
 }
 
 /// The figure with this key was drawn, and it is invalid (not one that is still being drawn, which has no entry).
@@ -2172,7 +2182,12 @@ impl Editor {
                             hasher.finish()
                         };
                         let (k, look) = ((key(0, &source).0, family), look.clone());
-                        drawing = cached(&mut old, &mut kept, k, false, || {
+                        // While the caret is in the block, an invalid intermediate source keeps the
+                        // last drawing; the error shows once the caret leaves.
+                        let edited = fold_span.as_ref().is_some_and(|(span, _)| {
+                            md::span_live(span, &carets, &revealed_offsets)
+                        });
+                        drawing = cached(&mut old, &mut kept, k, false, edited, || {
                             drawn(
                                 job(k, Arc::new(move || figure::mermaid(&source, &look).ok())),
                                 &before,
@@ -2181,8 +2196,8 @@ impl Editor {
                                 cx,
                             )
                         });
-                        broken =
-                            failed(&kept, k.0).then(|| tr("Unreadable figure", "Figure illisible"));
+                        broken = (!edited && failed(&kept, k.0))
+                            .then(|| tr("Unreadable figure", "Figure illisible"));
                     }
                 }
                 // Quiet's gutter: a fenced block keeps the width of its lines from its opening fence (a Mermaid
@@ -2230,9 +2245,19 @@ impl Editor {
                     math = true;
                     dollars -= 1;
                     match block.take() {
-                        Some((_, source)) => {
-                            let k = key(1, &source);
-                            drawing = cached(&mut old, &mut kept, k, false, || {
+                        Some((start, source)) => {
+                            // As for ```: the family is the block's place, so an edited source keeps
+                            // its last drawing (see the mermaid above).
+                            let family = {
+                                let mut hasher = Fast::default();
+                                (1u8, start).hash(&mut hasher);
+                                hasher.finish()
+                            };
+                            let k = (key(1, &source).0, family);
+                            let edited = fold_span.as_ref().is_some_and(|(span, _)| {
+                                md::span_live(span, &carets, &revealed_offsets)
+                            });
+                            drawing = cached(&mut old, &mut kept, k, false, edited, || {
                                 vector(figure::latex(
                                     &source,
                                     true,
@@ -2240,7 +2265,7 @@ impl Editor {
                                     t.size * MATH_SCALE,
                                 ))
                             });
-                            broken = failed(&kept, k.0)
+                            broken = (!edited && failed(&kept, k.0))
                                 .then(|| tr("Unreadable formula", "Formule illisible"));
                             enlarge = drawing.is_some().then_some(Source::Formula(source, true));
                         }
@@ -2791,18 +2816,15 @@ impl Editor {
                             signs.sort_unstable_by_key(|sign| sign.0);
                         }
                         // On the caret's line the source shows, and its formulas are kept for the
-                        // preview strip under the line (`Row::preview`), at the same capped scale
-                        // as over their gaps.
+                        // preview strip under the line (`Row::preview`). No measuring pass here: the
+                        // strip caps each formula from its rendered size, as it draws it.
                         let placed: Vec<(usize, String, bool, f32)> = if placed.is_empty()
                             && math_live
                         {
-                            let (lh_px, em) = (f32::from(lh), t.size * MATH_SCALE);
                             formulas
                                 .iter()
-                                .filter_map(|(range, source, display)| {
-                                    let (_, _, h) = figure::latex(source, *display, [0; 3], em)?;
-                                    let scale = (1.6 * lh_px / h).min(1.);
-                                    Some((range.start, source.clone(), *display, scale))
+                                .map(|(range, source, display)| {
+                                    (range.start, source.clone(), *display, 1.)
                                 })
                                 .collect()
                         } else {
@@ -3148,8 +3170,15 @@ impl Editor {
                 let mut strip_x =
                     px(52.) * (t.size / Prefs::SIZE) + px(8.) * (t.size / Prefs::SIZE);
                 for (at, source, display, scale) in &made.formulas {
-                    let k = key(1 + *display as u8, source);
-                    let drawn = cached(&mut old, &mut kept, k, false, || {
+                    // The family is the formula's place, so an edited source keeps its last preview
+                    // while the caret is on the line (see the mermaid above).
+                    let place = {
+                        let mut hasher = Fast::default();
+                        (1 + *display as u8, offset + *at).hash(&mut hasher);
+                        hasher.finish()
+                    };
+                    let k = (key(1 + *display as u8, source).0, place);
+                    let drawn = cached(&mut old, &mut kept, k, false, math_live, || {
                         vector(figure::latex(
                             source,
                             *display,
@@ -3157,9 +3186,8 @@ impl Editor {
                             t.size * MATH_SCALE,
                         ))
                     });
-                    broken = broken
-                        .or(failed(&kept, k.0)
-                            .then(|| tr("Unreadable formula", "Formule illisible")));
+                    broken = broken.or((!math_live && failed(&kept, k.0))
+                        .then(|| tr("Unreadable formula", "Formule illisible")));
                     let Some((image, s)) = drawn else {
                         continue;
                     };
@@ -3168,8 +3196,9 @@ impl Editor {
                         continue;
                     };
                     if math_live {
-                        let fit =
-                            ((width - quote_base - strip_x).max(px(0.)) / s.width).min(*scale);
+                        // Capped from the rendered size, as over a gap: at most 1.6 line heights.
+                        let fit = ((width - quote_base - strip_x).max(px(0.)) / s.width)
+                            .min((lh * 1.6 / s.height).min(1.));
                         let size = size(s.width * fit, s.height * fit);
                         preview.push(Inline {
                             // The strip x rides in `at` (whole pixels): a preview is laid out,
@@ -3233,7 +3262,7 @@ impl Editor {
                         key(3, &file.display().to_string()).1,
                     );
                     let (path, dark) = (file.clone(), look.dark);
-                    let own = cached(&mut old, &mut kept, (k, family), false, || {
+                    let own = cached(&mut old, &mut kept, (k, family), false, false, || {
                         let make = move || {
                             let text = fs::read_to_string(&path).ok()?;
                             Some(svg::readable(&text, dark))
@@ -4547,6 +4576,58 @@ mod tests {
             "still drawn while editing: {height:?}"
         );
     }
+
+    /// An invalid intermediate formula keeps its last drawing while the caret is in the block;
+    /// the error shows only once the caret leaves.
+    #[gpui::test]
+    fn an_edited_formula_keeps_its_drawing_until_the_caret_leaves(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 `$$`, 1 body, 2 `$$`, 3 blank, 4 below.
+        let text = "$$\nx^2\n$$\n\nbelow\n".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        draw(cx);
+        let state = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                let lines = starts(&e.content);
+                let r = e.rows.iter().find(|r| r.start == lines[2]).unwrap();
+                (r.image.is_some(), e.unreadable())
+            })
+        };
+        let (drawn, unreadable) = state(cx);
+        assert!(drawn && unreadable.is_empty(), "the formula is drawn folded");
+        // Step inside and make the source invalid: the last drawing stays, no error yet.
+        let body = text.find("x^2").unwrap();
+        editor.update(cx, |e, cx| {
+            e.place_cursor(body + 1, cx);
+            e.edit(body..body + 3, r"\frac{1}{", cx);
+        });
+        draw(cx);
+        let (drawn, unreadable) = state(cx);
+        assert!(drawn, "the last drawing stays up while editing");
+        assert!(
+            unreadable.is_empty(),
+            "no error while the caret is in the block: {unreadable:?}"
+        );
+        // The caret leaves (and the edited line is no longer revealed): the error shows.
+        let below = editor.read_with(cx, |e, _| e.content.len());
+        editor.update(cx, |e, cx| {
+            e.revealed = None;
+            e.place_cursor(below, cx);
+        });
+        draw(cx);
+        let (drawn, unreadable) = state(cx);
+        assert!(!drawn, "no drawing off the caret: {unreadable:?}");
+        assert_eq!(unreadable, ["Unreadable formula"]);
+    }
+
 
     /// Start of each line of `text`, in order.
     #[gpui::test]
