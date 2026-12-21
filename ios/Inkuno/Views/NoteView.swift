@@ -181,6 +181,7 @@ struct NoteView: View {
                 textSize: textSize.points,
                 showMarkers: showMarkdownOnLiveLine,
                 isEditable: loaded,
+                gutter: pageWidth.gutter,
                 onSlash: { showSlash = true },
                 onComment: { line, passage in
                     commentDraft = CommentDraft(line: line, passage: passage)
@@ -191,7 +192,8 @@ struct NoteView: View {
                 onFigureEditing: { figureEditing = $0 },
                 onFlash: { flash($0) }
             )
-            .padding(.horizontal, pageWidth.gutter)
+            // No horizontal padding: the gutter lives in the text view's side insets, so the text column
+            // keeps its place and the scroll indicator reaches the screen edge.
         }
         .background(InkColor.sheet)
         .navigationTitle(file.deletingPathExtension().lastPathComponent)

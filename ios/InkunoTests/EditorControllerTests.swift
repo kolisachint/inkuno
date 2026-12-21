@@ -248,6 +248,19 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(view.contentOffset.y, -view.adjustedContentInset.top - 0.5)
     }
 
+    func testPageGutterLivesInTheSideInsets() {
+        hosted()
+        controller.pageGutter = 14
+        view.layoutIfNeeded()
+
+        // The gutter, not a SwiftUI padding: the view spans the screen (its scroll indicator at the edge),
+        // and the column between the insets is the width the padding used to leave.
+        XCTAssertEqual(view.textContainerInset.left, 14, accuracy: 0.5)
+        XCTAssertEqual(view.textContainerInset.right, 14 + MarkdownLayoutFragment.commentDotMargin, accuracy: 0.5)
+        XCTAssertEqual(view.textContainer.size.width, view.bounds.width - 14 - (14 + MarkdownLayoutFragment.commentDotMargin), accuracy: 2)
+        XCTAssertEqual(view.frame.width, 390, "the text view itself is not padded")
+    }
+
     func testReadingFirstLeavesATapWithoutACaretUntilAnEditIsAsked() {
         controller.readsFirst = true
         controller.update(text: "Hello world")

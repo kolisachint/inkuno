@@ -111,6 +111,26 @@ final class MarkdownEditorController: NSObject {
         didSet { applyEditability() }
     }
 
+    /// The page gutter in points (the Settings page width), held in the text container's side insets
+    /// instead of padding the text view: the view then spans the screen, so its scroll indicator sits at
+    /// the screen edge, and the text column keeps the width the padding used to leave it.
+    var pageGutter: CGFloat = InkMetrics.gutterNormal {
+        didSet {
+            guard oldValue != pageGutter else { return }
+            applyPageGutter()
+        }
+    }
+
+    /// The gutter becomes the left inset, and the right inset is the gutter plus the comment dot's margin,
+    /// so a comment's dot still sits just past the column's right edge (`MarkdownLayoutFragment`).
+    private func applyPageGutter() {
+        let inset = textView.textContainerInset
+        textView.textContainerInset = UIEdgeInsets(
+            top: inset.top, left: pageGutter, bottom: inset.bottom,
+            right: pageGutter + MarkdownLayoutFragment.commentDotMargin
+        )
+    }
+
     /// The note opens to read: a tap scrolls or opens what it hit (a link, a day, a task box, a figure), and the
     /// caret and keyboard come only from a long press or an explicit edit request. The note screen turns it on.
     var readsFirst = false {
@@ -206,8 +226,9 @@ final class MarkdownEditorController: NSObject {
         // in both appearances. Inherited from the app, the tint was the pale accent wash, and a selection barely
         // showed on the page.
         view.tintColor = UIColor(InkColor.accent)
-        // The right inset holds each comment's dot, so a full-width line wraps before the dot.
-        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
+        // The side insets hold the page gutter; past the right gutter sits each comment's dot, so a
+        // full-width line wraps before it.
+        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: pageGutter, bottom: 24, right: pageGutter + MarkdownLayoutFragment.commentDotMargin)
         view.textContainer.lineFragmentPadding = 0
         view.textLayoutManager?.delegate = glyphLayout
         // Smart punctuation would corrupt Markdown: "--" to a dash, straight quotes to curly ones.
