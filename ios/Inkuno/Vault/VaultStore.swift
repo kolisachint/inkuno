@@ -779,12 +779,20 @@ final class VaultStore {
 
     /// Saves the editor's text without losing a change another device made to the file since the editor read it
     /// (`base`): Dropbox or iCloud may have replaced the file while the note was open or the app was away. The read
-    /// and the write happen in one coordinated write, so no other coordinated writer slips between them. On a
-    /// clash the disk version goes to the conflict copy FIRST, inside that same coordinated write, before ours
-    /// overwrites the file: if the copy cannot be written the save throws and the file is left exactly as it
-    /// was, as the desktop's `take_outside` refuses to save then (`notes.rs`).
+    /// and the write happen in one coordinated write of the note and its would-be conflict copy alike, so no other
+    /// coordinated writer slips between them. On a clash the disk version goes to the conflict copy FIRST, inside
+    /// that same coordinated write, before ours overwrites the file: if the copy cannot be written the save throws
+    /// and the file is left exactly as it was, as the desktop's `take_outside` refuses to save then (`notes.rs`).
     func saveNote(_ text: String, to url: URL, base: String, now: Date = .now) throws -> SaveOutcome {
-        let written = try coordinateWrite(url, options: .forReplacing) { coordinated -> (result: Reconciled, conflictCopy: URL?) in
+        // The conflict copy's free name, from the folder listing, before coordination: the accessor cannot
+        // be asked for a name it does not yet know it needs, and on a non-clash nothing is written there.
+        let folder = url.deletingLastPathComponent()
+        let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
+        let name = conflictCopyName(name: url.lastPathComponent, date: date)
+        let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
+        let written = try coordinateWrite(url, options: .forReplacing, copy, options: []) { coordinated, coordinatedCopy -> (result: Reconciled, conflictCopy: URL?) in
             let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
             let result = Self.reconcile(ours: text, base: base, disk: disk)
             switch result {
@@ -795,15 +803,9 @@ final class VaultStore {
                 try Data(merged.utf8).write(to: coordinated, options: .atomic)
                 return (result, nil)
             case .clash(let theirs):
-                // Theirs first, at a free name beside the note; a failure here throws out of the
-                // coordinated write before ours is written, so nothing is overwritten.
-                let folder = url.deletingLastPathComponent()
-                let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-                let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
-                let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
-                let name = conflictCopyName(name: url.lastPathComponent, date: date)
-                let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
-                try Data(theirs.utf8).write(to: copy, options: .withoutOverwriting)
+                // Theirs first, coordinated beside the note; a failure here throws out of the coordinated
+                // write before ours is written, so nothing is overwritten.
+                try Data(theirs.utf8).write(to: coordinatedCopy, options: .withoutOverwriting)
                 try Data(text.utf8).write(to: coordinated, options: .atomic)
                 return (result, copy)
             }
@@ -979,6 +981,27 @@ final class VaultStore {
         var output: Result<T, Error>?
         NSFileCoordinator().coordinate(writingItemAt: url, options: options, error: &coordinationError) { coordinated in
             output = Result { try body(coordinated) }
+        }
+        if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
+        guard let output else { throw VaultError.coordination("no result") }
+        return try output.get()
+    }
+
+    /// `coordinateWrite` for two items written together (a note and its conflict copy): one coordination for
+    /// both, so the pair is written with no other coordinated writer slipping between them. A failure inside
+    /// the accessor throws out of it, as `coordinateWrite` does.
+    func coordinateWrite<T>(
+        _ first: URL, options firstOptions: NSFileCoordinator.WritingOptions = [],
+        _ second: URL, options secondOptions: NSFileCoordinator.WritingOptions = [],
+        _ body: (URL, URL) throws -> T
+    ) throws -> T {
+        var coordinationError: NSError?
+        var output: Result<T, Error>?
+        NSFileCoordinator().coordinate(
+            writingItemAt: first, options: firstOptions, writingItemAt: second, options: secondOptions,
+            error: &coordinationError
+        ) { coordinatedFirst, coordinatedSecond in
+            output = Result { try body(coordinatedFirst, coordinatedSecond) }
         }
         if let coordinationError { throw VaultError.coordination(coordinationError.localizedDescription) }
         guard let output else { throw VaultError.coordination("no result") }
