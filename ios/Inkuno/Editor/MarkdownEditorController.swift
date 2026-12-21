@@ -1208,20 +1208,7 @@ final class MarkdownEditorController: NSObject {
 
     /// Leaves figure editing from the note's Done button: the keyboard goes.
     func endFigureEditing() {
-        hideKeyboard()
-    }
-
-    /// Puts the keyboard down. A text interaction still settling (the loupe of the long press that started
-    /// editing) can refuse the first resign: the window ends editing then, and once more on the next turn.
-    private func hideKeyboard() {
-        guard textView.isFirstResponder else { return }
-        if !textView.resignFirstResponder() {
-            textView.window?.endEditing(true)
-        }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.textView.isFirstResponder else { return }
-            self.textView.window?.endEditing(true)
-        }
+        textView.resignFirstResponder()
     }
 
     /// True when `pointY` (in the text view's content coordinates) is below the last line: past the
@@ -1595,7 +1582,7 @@ final class MarkdownEditorController: NSObject {
             restyleAfterEdit()
             onTextChange?(textView.text)
         case .hideKeyboard:
-            hideKeyboard()
+            _ = textView.resignFirstResponder()
         }
     }
 
