@@ -463,12 +463,16 @@ final class MarkdownEditorController: NSObject {
         restoreScrollAnchor(anchor, caretLocation: caret)
     }
 
-    /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
-    /// For an explicit jump to edit there (the outline, a picture); opening a note at a linked line
-    /// (`scrollLineToTop`) only scrolls, with no caret and no keyboard.
+    /// Jumps to `line` (0-based, as the outline and the comments give it). While editing (the text view is
+    /// first responder) the caret goes to its start and scrolls there. While reading, no caret is placed
+    /// and no keyboard raised: the line only scrolls to the top (`scrollLineToTop`).
     func reveal(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
+        guard textView.isFirstResponder else {
+            scrollLineToTop(line: index)
+            return
+        }
         let location = layouts[index].startUTF16
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()

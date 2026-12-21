@@ -189,12 +189,29 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertTrue(isHidden(0), "leaving the block hides them again")
     }
 
-    func testRevealedOutlineLineScrollsTheCaretThere() {
+    func testRevealedOutlineLineScrollsTheCaretThereWhileEditing() {
+        hosted()
+        window?.makeKeyAndVisible()
         controller.update(text: "# One\n\n## Two")
+        controller.beginEditing(at: 0)
+        XCTAssertTrue(view.isFirstResponder, "the editing case: keyboard up")
 
         controller.reveal(line: 2)
 
         XCTAssertEqual(view.selectedRange, NSRange(location: 7, length: 0))
+    }
+
+    func testRevealWhileReadingScrollsWithoutACaret() {
+        hosted()
+        controller.readsFirst = true
+        controller.update(text: "# One\n\n## Two")
+        place(0)
+
+        controller.reveal(line: 2)
+
+        XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0), "no caret is placed while reading")
+        XCTAssertFalse(view.isFirstResponder, "and no keyboard is raised")
+        XCTAssertFalse(view.isEditable)
     }
 
     func testScrollLineToTopPutsTheLineAtTheTopWithoutACaret() {
