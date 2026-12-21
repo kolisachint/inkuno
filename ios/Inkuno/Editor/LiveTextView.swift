@@ -72,6 +72,8 @@ struct LiveMarkdownEditor: UIViewRepresentable {
     let textSize: CGFloat
     let showMarkers: Bool
     let isEditable: Bool
+    /// The page gutter, held in the text view's side insets so the scroll indicator reaches the screen edge.
+    var gutter: CGFloat = InkMetrics.gutterNormal
     let onSlash: () -> Void
     let onComment: (_ line: Int, _ text: String) -> Void
     var onViewFigure: ((PlacedFigure, UIImage) -> Void)?
@@ -90,6 +92,7 @@ struct LiveMarkdownEditor: UIViewRepresentable {
         controller.onFigureEditing = onFigureEditing
         controller.onFlash = onFlash
         controller.isEditable = isEditable
+        controller.pageGutter = gutter
         controller.textSize = textSize
         controller.showMarkers = showMarkers
         controller.update(text: text)

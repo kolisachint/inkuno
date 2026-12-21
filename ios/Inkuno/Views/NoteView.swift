@@ -181,6 +181,7 @@ struct NoteView: View {
                 textSize: textSize.points,
                 showMarkers: showMarkdownOnLiveLine,
                 isEditable: loaded,
+                gutter: pageWidth.gutter,
                 onSlash: { showSlash = true },
                 onComment: { line, passage in
                     commentDraft = CommentDraft(line: line, passage: passage)
@@ -191,7 +192,8 @@ struct NoteView: View {
                 onFigureEditing: { figureEditing = $0 },
                 onFlash: { flash($0) }
             )
-            .padding(.horizontal, pageWidth.gutter)
+            // No horizontal padding: the gutter lives in the text view's side insets, so the text column
+            // keeps its place and the scroll indicator reaches the screen edge.
         }
         .background(InkColor.sheet)
         .navigationTitle(file.deletingPathExtension().lastPathComponent)
@@ -647,13 +649,14 @@ struct NoteView: View {
         loaded = true
     }
 
-    /// Scrolls to the line a link opened the note at, once.
+    /// Scrolls to the line a link opened the note at, once: to the top of the screen, reading first,
+    /// with no caret placed and no keyboard.
     private func revealPendingLine() {
         if let line = pendingLine {
             // The text view lays out the new text after this turn, so a scroll now would find no layout.
             // It runs on the next main-queue turn instead.
             let reveal = editor
-            DispatchQueue.main.async { reveal.reveal(line: line) }
+            DispatchQueue.main.async { reveal.scrollLineToTop(line: line) }
             pendingLine = nil
         }
     }
@@ -893,6 +896,8 @@ struct NoteView: View {
 
     /// Hands the editor what a tap on a link, a tag or a day opens.
     private func wireEditor() {
+        // The note opens to read: a tap opens what it hits, and a long press starts editing.
+        editor.readsFirst = true
         // Relative picture paths resolve against the note's folder (the vault root for a leading `/`).
         editor.noteDirectory = file.deletingLastPathComponent()
         editor.vaultRoot = vault.vaultURL

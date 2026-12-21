@@ -121,7 +121,48 @@ final class MarkdownEditorController: NSObject {
     }
 
     var isEditable = true {
-        didSet { textView.isEditable = isEditable }
+        didSet { applyEditability() }
+    }
+
+    /// The page gutter in points (the Settings page width), held in the text container's side insets
+    /// instead of padding the text view: the view then spans the screen, so its scroll indicator sits at
+    /// the screen edge, and the text column keeps the width the padding used to leave it.
+    var pageGutter: CGFloat = InkMetrics.gutterNormal {
+        didSet {
+            guard oldValue != pageGutter else { return }
+            applyPageGutter()
+        }
+    }
+
+    /// The gutter becomes the left inset, and the right inset is the gutter plus the comment dot's margin,
+    /// so a comment's dot still sits just past the column's right edge (`MarkdownLayoutFragment`).
+    private func applyPageGutter() {
+        let inset = textView.textContainerInset
+        textView.textContainerInset = UIEdgeInsets(
+            top: inset.top, left: pageGutter, bottom: inset.bottom,
+            right: pageGutter + MarkdownLayoutFragment.commentDotMargin
+        )
+    }
+
+    /// The note opens to read: a tap scrolls or opens what it hit (a link, a day, a task box, a figure), and the
+    /// caret and keyboard come only from a long press or an explicit edit request. The note screen turns it on.
+    var readsFirst = false {
+        didSet {
+            if !textView.isFirstResponder { reading = readsFirst }
+            applyEditability()
+        }
+    }
+
+    /// True while the note is read: the text view takes no caret from a tap and no keyboard. Cleared when
+    /// editing starts (`enterEditing`), and set again when the keyboard goes (`textViewDidEndEditing`).
+    private var reading = false
+
+    /// The text view takes input unless the note is being read. While reading it is neither editable nor
+    /// selectable, so a tap scrolls and places no caret: the tap handling (`handleTap`) still opens what it hits.
+    private func applyEditability() {
+        let takesInput = isEditable && !reading
+        textView.isEditable = takesInput
+        textView.isSelectable = takesInput
     }
 
     /// Created on first use, so the controller is cheap to build inside SwiftUI state.
@@ -154,9 +195,13 @@ final class MarkdownEditorController: NSObject {
     private var figureRows: [Int: CGFloat] = [:]
     /// Scrolls a table sideways. It begins only on a table row, and only when it moves mostly sideways.
     private var tablePan: UIPanGestureRecognizer?
+    /// The long press that starts editing while reading (`handleLongPress`).
+    private var readingPress: UILongPressGestureRecognizer?
     /// True while `update(text:)` assigns the text. The selection change that assignment fires must not restyle: the
     /// restyle after it styles everything.
     private var replacingText = false
+    /// The transient wash shown on a line opened from elsewhere (`scrollLineToTop`); it fades on its own.
+    private var lineHighlight: UIView?
 
     // MARK: Setup
 
@@ -194,8 +239,9 @@ final class MarkdownEditorController: NSObject {
         // in both appearances. Inherited from the app, the tint was the pale accent wash, and a selection barely
         // showed on the page.
         view.tintColor = UIColor(InkColor.accent)
-        // The right inset holds each comment's dot, so a full-width line wraps before the dot.
-        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
+        // The side insets hold the page gutter; past the right gutter sits each comment's dot, so a
+        // full-width line wraps before it.
+        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: pageGutter, bottom: 24, right: pageGutter + MarkdownLayoutFragment.commentDotMargin)
         view.textContainer.lineFragmentPadding = 0
         view.textLayoutManager?.delegate = glyphLayout
         // Smart punctuation would corrupt Markdown: "--" to a dash, straight quotes to curly ones.
@@ -236,6 +282,21 @@ final class MarkdownEditorController: NSObject {
         for case let doubleTap as UITapGestureRecognizer in view.gestureRecognizers ?? [] where doubleTap.numberOfTapsRequired == 2 {
             tap.require(toFail: doubleTap)
         }
+        // Reading first: a long press puts the caret in and raises the keyboard. While editing the system's own
+        // long press selects text, so this one fails there (`gestureRecognizerShouldBegin`). It never cancels the
+        // touches, so a tap still opens a link or toggles a task, and a drag still scrolls.
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        press.minimumPressDuration = 0.4
+        press.cancelsTouchesInView = false
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.delegate = self
+        view.addGestureRecognizer(press)
+        readingPress = press
+        // The note opens to read: VoiceOver edits through this action, as a tap does not put the caret in.
+        view.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Edit", target: self, selector: #selector(editFromAccessibility)),
+        ]
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleTablePan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
@@ -396,6 +457,8 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
+    /// For an explicit jump to edit there (the outline, a picture); opening a note at a linked line
+    /// (`scrollLineToTop`) only scrolls, with no caret and no keyboard.
     func reveal(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
@@ -403,6 +466,70 @@ final class MarkdownEditorController: NSObject {
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
+    }
+
+    /// Scrolls so `line` (0-based) sits at the top of the visible area, a small margin below the top
+    /// content inset, clamped to the scrollable range. A note opened from a task or a link lands here:
+    /// reading first, so no selection is set and the text view does not become first responder; the line
+    /// is washed briefly so the eye finds it. The line's layout is made current first, as the text view
+    /// may not have laid it out yet on the first frame.
+    func scrollLineToTop(line: Int) {
+        guard !layouts.isEmpty else { return }
+        let index = min(max(0, line), layouts.count - 1)
+        ensureLayout(lines: index...index)
+        let start = layouts[index].startUTF16
+        let textLength = (textView.text as NSString).length
+        guard textLength > 0 else { return }
+        // An empty last line starts at the end of the text: read the frame of the character before it.
+        let location = min(start, textLength - 1)
+        let length = min(max(1, layouts[index].lenUTF16), textLength - location)
+        let range = NSRange(location: location, length: length)
+        guard let frame = segmentFrame(for: range) else { return }
+        scrollTop(of: frame)
+        // The frames of the lines above may still be estimates: once this scroll lays them out the
+        // target's frame settles, so the offset is set once more from it and the wash shown there.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let settled = self.segmentFrame(for: range) else { return }
+            self.scrollTop(of: settled)
+            self.flashLine(frame: settled)
+        }
+    }
+
+    /// Scrolls so `frame` (content space) sits a small margin below the top content inset, clamped to the
+    /// scrollable range.
+    private func scrollTop(of frame: CGRect) {
+        let margin: CGFloat = 12
+        let topInset = textView.adjustedContentInset.top
+        let minOffsetY = -topInset
+        var offsetY = frame.minY - topInset - margin
+        if textView.bounds.height > 0 {
+            let maxOffsetY = max(minOffsetY, textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
+            offsetY = min(max(offsetY, minOffsetY), maxOffsetY)
+        }
+        textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offsetY), animated: false)
+    }
+
+    /// A brief wash over the line just scrolled to, fading out over about a second. A view over the text,
+    /// not an attribute: the styling pass owns the text's attributes, and a landed edit must not strand it.
+    private func flashLine(frame: CGRect) {
+        lineHighlight?.removeFromSuperview()
+        let wash = UIView(frame: CGRect(
+            x: textView.textContainerInset.left,
+            y: frame.minY,
+            width: textView.textContainer.size.width,
+            height: frame.height
+        ))
+        wash.backgroundColor = UIColor(InkColor.accent).withAlphaComponent(0.16)
+        wash.layer.cornerRadius = 4
+        wash.isUserInteractionEnabled = false
+        textView.addSubview(wash)
+        lineHighlight = wash
+        UIView.animate(withDuration: 1, delay: 0.15, options: .curveEaseOut, animations: {
+            wash.alpha = 0
+        }, completion: { [weak self] _ in
+            if self?.lineHighlight === wash { self?.lineHighlight = nil }
+            wash.removeFromSuperview()
+        })
     }
 
     /// The text column width the figures and pictures were last styled for. A change (rotation, a split view,
@@ -903,6 +1030,7 @@ final class MarkdownEditorController: NSObject {
     /// A tap on a figure shows its source: the caret moves into the block and the figure previews below it.
     /// `tapFraction` is the tap within the drawn image (`FigureView.onTap`): the caret lands on the source
     /// line/character tapped (`FigureLayout.caretLocation`), not always the block's first line.
+    /// An explicit edit request, so it enters editing even while reading.
     private func revealFigure(_ figure: FigureBlock, tapFraction: CGPoint? = nil) {
         let location: Int
         if let tapFraction {
@@ -912,14 +1040,46 @@ final class MarkdownEditorController: NSObject {
         } else {
             location = layouts[figure.lines.lowerBound].startUTF16
         }
-        textView.selectedRange = NSRange(location: location, length: 0)
-        _ = textView.becomeFirstResponder()
-        selectionChanged()
+        beginEditing(at: location)
         DispatchQueue.main.async { [weak self] in
             guard let self, let frame = self.figureViews[figure.range.location]?.frame else { return }
             let source = self.segmentFrame(for: NSRange(location: location, length: 0)) ?? frame
             self.textView.scrollRectToVisible(source.union(frame).insetBy(dx: 0, dy: -FigureLayout.gap), animated: true)
         }
+    }
+
+    // MARK: Editing in
+
+    /// Leaves reading for editing, if the note is reading: the text view takes the caret and the keyboard.
+    private func enterEditing() {
+        guard reading else { return }
+        reading = false
+        applyEditability()
+    }
+
+    /// Starts editing with the caret at `location`: a long press on the text, or an explicit edit request (a
+    /// figure tap, a slash block, the backlink picker). The keyboard comes up.
+    func beginEditing(at location: Int) {
+        enterEditing()
+        textView.selectedRange = NSRange(location: max(0, min(location, (textView.text as NSString).length)), length: 0)
+        _ = textView.becomeFirstResponder()
+        selectionChanged()
+    }
+
+    /// A long press on the text while reading: the caret goes where the finger is, and the keyboard comes up.
+    /// A press on a figure is the figure's own (it shows its source).
+    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, reading else { return }
+        let point = recognizer.location(in: textView)
+        if figureViewHit(at: point) { return }
+        guard let position = textView.closestPosition(to: point) else { return }
+        beginEditing(at: textView.offset(from: textView.beginningOfDocument, to: position))
+    }
+
+    /// VoiceOver: the note opens to read, so editing is offered as an action on the text.
+    @objc private func editFromAccessibility() -> Bool {
+        beginEditing(at: textView.selectedRange.location)
+        return true
     }
 
     /// The magnifier of a figure: the fullscreen viewer, through the host.
@@ -1258,6 +1418,7 @@ final class MarkdownEditorController: NSObject {
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.
     /// The core writes the Markdown and places the caret (`insertBlock`, by the block's id).
     func insertBlock(_ item: SlashItem) {
+        enterEditing()
         applyEdit(InkunoCore.insertBlock(
             text: textView.textStorage.string,
             caretUtf16: UInt64(textView.selectedRange.location),
@@ -1270,6 +1431,7 @@ final class MarkdownEditorController: NSObject {
     /// The caret goes after it, and the keyboard comes back.
     func insertLink(_ markdown: String) {
         guard isEditable, !markdown.isEmpty else { return }
+        enterEditing()
         let length = (textView.textStorage.string as NSString).length
         let selection = textView.selectedRange
         // The note may have changed while the picker was up: the place is kept within it.
@@ -1417,6 +1579,11 @@ final class MarkdownEditorController: NSObject {
             lineStartUtf16: UInt64(line.startUTF16),
             todayIso: DayISO.of(.now)
         ) {
+            // A tap on a box edits even while reading: the text view is editable for this edit alone, so the
+            // box flips without a caret and without the keyboard.
+            let wasEditable = textView.isEditable
+            textView.isEditable = true
+            defer { textView.isEditable = wasEditable }
             applyEdit(edit, keepSelection: true)
         }
     }
@@ -1487,7 +1654,11 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
 
     /// The table pan begins only when it moves mostly sideways and starts on a table row. Its direction is the
     /// translation once it has moved; the velocity is used only while the translation is still zero.
+    /// The reading long press begins only while reading: editing keeps the system's selection long press.
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === readingPress {
+            return reading
+        }
         guard let pan = tablePan, gestureRecognizer === pan else { return true }
         var motion = pan.translation(in: textView)
         if motion == .zero {
@@ -1500,9 +1671,13 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// The table pan does not recognise together with any other gesture: the text view's scroll pan waits for it to fail
     /// (`require(toFail:)`), so a vertical drag scrolls the note and a sideways drag on a table scrolls the table alone.
     /// The tap needs no overlap with a pan, so nothing is allowed to recognise with the table pan.
+    /// The reading long press yields to scrolling: a hold that turns into a drag scrolls the note.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        false
+        if gestureRecognizer === readingPress || other === readingPress {
+            return gestureRecognizer is UIPanGestureRecognizer || other is UIPanGestureRecognizer
+        }
+        return false
     }
 }
 
@@ -1545,6 +1720,11 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
+        // The keyboard is gone: the note reads again, unless it never opens to read.
+        if readsFirst {
+            reading = true
+            applyEditability()
+        }
         onEditingChanged?(false)
     }
 
