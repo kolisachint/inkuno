@@ -323,6 +323,16 @@ RustBuffer uniffi_inkuno_ffi_fn_func_attachment_renamed(RustBuffer path, RustBuf
 RustBuffer uniffi_inkuno_ffi_fn_func_day_named(RustBuffer word, RustBuffer today, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_LINES_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_LINES_LIVE
+int8_t uniffi_inkuno_ffi_fn_func_figure_lines_live(uint32_t first_line, uint32_t last_line, RustBuffer caret_line, RustBuffer revealed_lines, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_TAP_LINE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIGURE_TAP_LINE
+uint32_t uniffi_inkuno_ffi_fn_func_figure_tap_line(uint32_t first_line, uint32_t last_line, double fraction, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_IMAGE_DISPLAY_SIZE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_IMAGE_DISPLAY_SIZE
 RustBuffer uniffi_inkuno_ffi_fn_func_image_display_size(double natural_w, double natural_h, double text_width, RustCallStatus *_Nonnull out_status
@@ -1583,6 +1593,18 @@ uint16_t uniffi_inkuno_ffi_checksum_func_attachment_renamed(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAY_NAMED
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAY_NAMED
 uint16_t uniffi_inkuno_ffi_checksum_func_day_named(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_LINES_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_LINES_LIVE
+uint16_t uniffi_inkuno_ffi_checksum_func_figure_lines_live(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_TAP_LINE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIGURE_TAP_LINE
+uint16_t uniffi_inkuno_ffi_checksum_func_figure_tap_line(void
     
 );
 #endif

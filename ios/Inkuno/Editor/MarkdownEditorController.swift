@@ -31,6 +31,19 @@ final class MarkdownEditorController: NSObject {
     private var figureViews: [Int: FigureView] = [:]
     /// The lines that held figures on the last styling pass: restyled again, so no hidden source lingers.
     private var previousFigureLines: Set<Int> = []
+    /// A figure's last drawn size (the image alone, no header band) and image, by its position: its first
+    /// line for a block figure, its run's location for inline math. While an edited source re-renders, the
+    /// layout stands this in (`FigureLayout.build`'s `fallback`), so the preview keeps its height and image
+    /// instead of collapsing to the estimate and blinking out.
+    private struct FigureFallbackKey: Hashable {
+        let kind: FigureKind
+        let position: Int
+        init(_ figure: FigureBlock) {
+            kind = figure.kind
+            position = figure.kind == .mathInline ? figure.range.location : figure.lines.lowerBound
+        }
+    }
+    private var figureFallbacks: [FigureFallbackKey: (size: CGSize, entry: FigureCache.Entry)] = [:]
     /// The caret is in a figure's lines: the note shows Done in the nav bar.
     private var figureEditing = false
     /// Observes the figure renders landing.
@@ -108,7 +121,55 @@ final class MarkdownEditorController: NSObject {
     }
 
     var isEditable = true {
-        didSet { textView.isEditable = isEditable }
+        didSet { applyEditability() }
+    }
+
+    /// The page gutter in points (the Settings page width), held in the text container's side insets
+    /// instead of padding the text view: the view then spans the screen, so its scroll indicator sits at
+    /// the screen edge, and the text column keeps the width the padding used to leave it.
+    var pageGutter: CGFloat = InkMetrics.gutterNormal {
+        didSet {
+            guard oldValue != pageGutter else { return }
+            applyPageGutter()
+        }
+    }
+
+    /// The gutter becomes the left inset, and the right inset is the gutter plus the comment dot's margin,
+    /// so a comment's dot still sits just past the column's right edge (`MarkdownLayoutFragment`).
+    private func applyPageGutter() {
+        let inset = textView.textContainerInset
+        textView.textContainerInset = UIEdgeInsets(
+            top: inset.top, left: pageGutter, bottom: inset.bottom,
+            right: pageGutter + MarkdownLayoutFragment.commentDotMargin
+        )
+    }
+
+    /// The note opens to read: a tap scrolls or opens what it hit (a link, a day, a task box, a figure), and the
+    /// caret and keyboard come only from a long press or an explicit edit request. The note screen turns it on.
+    var readsFirst = false {
+        didSet {
+            if !textView.isFirstResponder { reading = readsFirst }
+            applyEditability()
+        }
+    }
+
+    /// True while the note is read: the text view takes no caret from a tap and no keyboard. Cleared when
+    /// editing starts (`enterEditing`), and set again when the keyboard goes (`textViewDidEndEditing`).
+    private var reading = false
+
+    /// The text view takes input unless the note is being read. While reading it is neither editable nor
+    /// selectable, so a tap scrolls and places no caret: the tap handling (`handleTap`) still opens what it hits.
+    private func applyEditability() {
+        let takesInput = isEditable && !reading
+        textView.isEditable = takesInput
+        textView.isSelectable = takesInput
+    }
+
+    /// The line that is live for styling: the caret's line while editing, and no line while reading, so a
+    /// read note shows every figure drawn and every marker hidden (revealed lines aside), whatever line the
+    /// caret was left on. Nil while reading, as `MarkdownStyler.style` and `FigureLayout.build` take it.
+    private var liveCaretLine: Int? {
+        reading ? nil : layouts.lineIndex(containing: styledCaret)
     }
 
     /// Created on first use, so the controller is cheap to build inside SwiftUI state.
@@ -141,9 +202,21 @@ final class MarkdownEditorController: NSObject {
     private var figureRows: [Int: CGFloat] = [:]
     /// Scrolls a table sideways. It begins only on a table row, and only when it moves mostly sideways.
     private var tablePan: UIPanGestureRecognizer?
+    /// The long press that starts editing while reading (`handleLongPress`).
+    private var readingPress: UILongPressGestureRecognizer?
     /// True while `update(text:)` assigns the text. The selection change that assignment fires must not restyle: the
     /// restyle after it styles everything.
     private var replacingText = false
+    /// The transient wash shown on a line opened from elsewhere (`scrollLineToTop`); it fades on its own.
+    private var lineHighlight: UIView?
+    /// The line a reading reveal is holding at the top of the screen, and until when. Figures and pictures
+    /// landing after the reveal change the heights above the line, so it is re-pinned after every restyle
+    /// until the window ends, the user scrolls, or editing starts (`pinPendingReveal`).
+    private var pendingRevealLine: Int?
+    private var pendingRevealUntil = Date.distantPast
+    /// A reveal asked for a line near the end to reach the top: the note then keeps a screen of room under
+    /// its last line (`textViewDidLayout`). A note opened plainly ends at its last line.
+    private var revealPadding = false
 
     // MARK: Setup
 
@@ -181,8 +254,9 @@ final class MarkdownEditorController: NSObject {
         // in both appearances. Inherited from the app, the tint was the pale accent wash, and a selection barely
         // showed on the page.
         view.tintColor = UIColor(InkColor.accent)
-        // The right inset holds each comment's dot, so a full-width line wraps before the dot.
-        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: 0, bottom: 24, right: MarkdownLayoutFragment.commentDotMargin)
+        // The side insets hold the page gutter; past the right gutter sits each comment's dot, so a
+        // full-width line wraps before it.
+        view.textContainerInset = UIEdgeInsets(top: InkMetrics.pageTopSpacing, left: pageGutter, bottom: 24, right: pageGutter + MarkdownLayoutFragment.commentDotMargin)
         view.textContainer.lineFragmentPadding = 0
         view.textLayoutManager?.delegate = glyphLayout
         // Smart punctuation would corrupt Markdown: "--" to a dash, straight quotes to curly ones.
@@ -223,6 +297,21 @@ final class MarkdownEditorController: NSObject {
         for case let doubleTap as UITapGestureRecognizer in view.gestureRecognizers ?? [] where doubleTap.numberOfTapsRequired == 2 {
             tap.require(toFail: doubleTap)
         }
+        // Reading first: a long press puts the caret in and raises the keyboard. While editing the system's own
+        // long press selects text, so this one fails there (`gestureRecognizerShouldBegin`). It never cancels the
+        // touches, so a tap still opens a link or toggles a task, and a drag still scrolls.
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        press.minimumPressDuration = 0.4
+        press.cancelsTouchesInView = false
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.delegate = self
+        view.addGestureRecognizer(press)
+        readingPress = press
+        // The note opens to read: VoiceOver edits through this action, as a tap does not put the caret in.
+        view.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Edit", target: self, selector: #selector(editFromAccessibility)),
+        ]
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleTablePan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
@@ -242,6 +331,8 @@ final class MarkdownEditorController: NSObject {
         replacingText = true
         textView.text = text
         replacingText = false
+        // A new text has no pending reveal: the line it named belongs to the note that was showing.
+        pendingRevealLine = nil
         tableOffsets = [:]
         restyleAll()
     }
@@ -377,17 +468,134 @@ final class MarkdownEditorController: NSObject {
             revealedLines = []
         }
         guard !changed.isEmpty else { return }
+        let anchor = captureScrollAnchor(caretLocation: caret)
         style(changed.sorted())
+        restoreScrollAnchor(anchor, caretLocation: caret)
     }
 
-    /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
+    /// Jumps to `line` (0-based, as the outline and the comments give it). While editing (the text view is
+    /// first responder) the caret goes to its start and scrolls there. While reading, no caret is placed
+    /// and no keyboard raised: the line only scrolls to the top (`scrollLineToTop`).
     func reveal(line: Int) {
         guard !layouts.isEmpty else { return }
         let index = min(max(0, line), layouts.count - 1)
+        guard textView.isFirstResponder else {
+            scrollLineToTop(line: index)
+            return
+        }
+        pendingRevealLine = nil
         let location = layouts[index].startUTF16
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
+    }
+
+    /// Scrolls so `line` (0-based) sits at the top of the visible area, a small margin below the top
+    /// content inset, clamped to the scrollable range. A note opened from a task or a link lands here:
+    /// reading first, so no selection is set and the text view does not become first responder; the line
+    /// is washed briefly so the eye finds it. The line's layout is made current first, as the text view
+    /// may not have laid it out yet on the first frame.
+    func scrollLineToTop(line: Int) {
+        guard !layouts.isEmpty else { return }
+        let index = min(max(0, line), layouts.count - 1)
+        guard (textView.text as NSString).length > 0 else { return }
+        // The line is held at the top for a short window (`pinPendingReveal`): renders landing and restyles
+        // after the jump would otherwise push it down out of the screen with the heights above it.
+        pendingRevealLine = index
+        pendingRevealUntil = Date().addingTimeInterval(5)
+        if !revealPadding {
+            revealPadding = true
+            applyRevealPadding()
+        }
+        pinPendingReveal()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pinPendingReveal()
+            guard self.pendingRevealLine == index,
+                  let settled = self.segmentFrame(for: self.lineRange(index)) else { return }
+            self.flashLine(frame: settled)
+        }
+        // One later re-pin for a layout that settles without a restyle of its own (the content size and the
+        // adjusted insets catching up after the first layout).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.pinPendingReveal()
+        }
+    }
+
+    /// The range of `index` for reading its frame, clamped to the text: an empty last line starts at the
+    /// end of the text, so the character before it is read.
+    private func lineRange(_ index: Int) -> NSRange {
+        let textLength = (textView.text as NSString).length
+        let location = min(layouts[index].startUTF16, max(0, textLength - 1))
+        let length = min(max(1, layouts[index].lenUTF16), max(0, textLength - location))
+        return NSRange(location: location, length: length)
+    }
+
+    /// True while a reveal is holding its line at the top: not expired, not superseded by editing, and the
+    /// user is not scrolling (a drag or a deceleration is theirs, never fought).
+    private var pendingRevealIsActive: Bool {
+        guard let index = pendingRevealLine, layouts.indices.contains(index),
+              Date() <= pendingRevealUntil, !textView.isFirstResponder,
+              !textView.isDragging, !textView.isDecelerating else { return false }
+        return true
+    }
+
+    /// Puts the pending reveal's line back at the top. The layout is made current from the start of the
+    /// document through the line first: TextKit 2 reports estimated frames for a line whose predecessors
+    /// are not laid out, and the estimates are far off once figures and tables above it reserve their room.
+    private func pinPendingReveal() {
+        guard pendingRevealIsActive, let index = pendingRevealLine else {
+            if pendingRevealLine != nil, !layouts.indices.contains(pendingRevealLine ?? -1) {
+                pendingRevealLine = nil
+            }
+            return
+        }
+        ensureLayout(lines: 0...index)
+        textView.layoutIfNeeded()
+        guard let frame = segmentFrame(for: lineRange(index)) else { return }
+        scrollTop(of: frame)
+    }
+
+    /// Scrolls so `frame` (content space) sits a small margin below the top content inset, clamped to the
+    /// scrollable range.
+    private func scrollTop(of frame: CGRect) {
+        let margin: CGFloat = 12
+        let topInset = textView.adjustedContentInset.top
+        let minOffsetY = -topInset
+        var offsetY = frame.minY - topInset - margin
+        if textView.bounds.height > 0 {
+            // The laid-out usage bounds count beside the content size, as in `restoreScrollAnchor`: a stale,
+            // too-small height would clamp a line near the end below the top it was scrolled to.
+            let laidOut = (textView.textLayoutManager?.usageBoundsForTextContainer.height ?? 0)
+                + textView.textContainerInset.top + textView.textContainerInset.bottom
+            let contentHeight = max(textView.contentSize.height, laidOut)
+            let maxOffsetY = max(minOffsetY, contentHeight - textView.bounds.height + textView.adjustedContentInset.bottom)
+            offsetY = min(max(offsetY, minOffsetY), maxOffsetY)
+        }
+        textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offsetY), animated: false)
+    }
+
+    /// A brief wash over the line just scrolled to, fading out over about a second. A view over the text,
+    /// not an attribute: the styling pass owns the text's attributes, and a landed edit must not strand it.
+    private func flashLine(frame: CGRect) {
+        lineHighlight?.removeFromSuperview()
+        let wash = UIView(frame: CGRect(
+            x: textView.textContainerInset.left,
+            y: frame.minY,
+            width: textView.textContainer.size.width,
+            height: frame.height
+        ))
+        wash.backgroundColor = UIColor(InkColor.accent).withAlphaComponent(0.16)
+        wash.layer.cornerRadius = 4
+        wash.isUserInteractionEnabled = false
+        textView.addSubview(wash)
+        lineHighlight = wash
+        UIView.animate(withDuration: 1, delay: 0.15, options: .curveEaseOut, animations: {
+            wash.alpha = 0
+        }, completion: { [weak self] _ in
+            if self?.lineHighlight === wash { self?.lineHighlight = nil }
+            wash.removeFromSuperview()
+        })
     }
 
     /// The text column width the figures and pictures were last styled for. A change (rotation, a split view,
@@ -397,7 +605,18 @@ final class MarkdownEditorController: NSObject {
     /// The text view laid out: the views follow the text. A column that changed width since the last styling
     /// restyles first (the fitted sizes and the reserved room depend on the width); the restyle runs after the
     /// layout pass, never inside it.
+    /// Bottom scroll padding of a full screen once a reveal asked for it, so the note's last lines can scroll
+    /// to the top (where the reveal lands them) instead of stopping a screenful short at the clamped offset.
+    /// Only ever set on change, so setting it from the layout pass cannot re-enter it.
+    private func applyRevealPadding() {
+        let padding = revealPadding ? textView.bounds.height : 0
+        if abs(textView.contentInset.bottom - padding) > 0.5 {
+            textView.contentInset.bottom = padding
+        }
+    }
+
     private func textViewDidLayout() {
+        applyRevealPadding()
         let width = textView.textContainer.size.width
         if width != styledColumnWidth, width > 0 {
             DispatchQueue.main.async { [weak self] in
@@ -437,11 +656,15 @@ final class MarkdownEditorController: NSObject {
             textView.textStorage,
             layouts: layouts,
             lines: Array(styled),
-            caretLine: layouts.lineIndex(containing: styledCaret),
+            caretLine: liveCaretLine,
             revealedLines: revealedLines
         )
         undo?.enableUndoRegistration()
         syncFigureViews()
+        // A reveal still holding its line at the top wins over every restyle: the heights above it changed
+        // with this pass, so the line is pinned again from its settled frame (not during a table pan, whose
+        // own pass re-lays the rows out after styling).
+        if !keepingFigureRows { pinPendingReveal() }
     }
 
     /// The passage of each comment of `text` with its UTF-16 range, and the comment. A comment on its own has no
@@ -465,7 +688,7 @@ final class MarkdownEditorController: NSObject {
     /// lands rebuilds the layout through `figuresDidRender`.
     private func refreshFigureLayout() {
         figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
-        let caret = layouts.lineIndex(containing: styledCaret)
+        let caret = liveCaretLine
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
         let dark = traits.userInterfaceStyle == .dark
@@ -480,9 +703,23 @@ final class MarkdownEditorController: NSObject {
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
             bodySize: scaledTextSize,
             quoteInset: { lines.indices.contains($0) ? MarkdownStyler.quoteInset(of: lines[$0]) : 0 },
+            remembered: { [weak self] in self?.figureCache.rememberedEntry(for: $0) ?? .loading },
+            fallback: { [weak self] figure in self?.figureFallbacks[FigureFallbackKey(figure)] },
             lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
-        let editing = figures.contains { $0.lines.contains(caret) }
+        // Every figure that drew ready refreshes its stand-in; figures that are gone lose theirs.
+        var current: Set<FigureFallbackKey> = []
+        for placed in figureLayout.placed {
+            let key = FigureFallbackKey(placed.figure)
+            current.insert(key)
+            if case .ready = placed.entry {
+                let imageHeight = max(0, placed.displaySize.height
+                    - FigureLayout.headerHeight(entry: placed.entry, live: placed.live))
+                figureFallbacks[key] = (CGSize(width: placed.displaySize.width, height: imageHeight), placed.entry)
+            }
+        }
+        figureFallbacks = figureFallbacks.filter { current.contains($0.key) }
+        let editing = caret.map { line in figures.contains { $0.lines.contains(line) } } ?? false
         if editing != figureEditing {
             figureEditing = editing
             onFigureEditing?(editing)
@@ -499,8 +736,95 @@ final class MarkdownEditorController: NSObject {
     /// Not during composition: the storage then holds the input method's marked text, which the layouts do not.
     private func restyleMedia() {
         guard textView.window != nil, textView.markedTextRange == nil else { return }
+        let anchor = captureScrollAnchor(caretLocation: styledCaret)
         style([])
         syncImageViews()
+        restoreScrollAnchor(anchor, caretLocation: styledCaret)
+    }
+
+    /// Where the view stood before a restyle, so the restyle does not move it: the anchor line's top
+    /// (the caret's line when it was on screen, else the first visible line) and its distance below the
+    /// visible top. A restyle that hides or shows a figure changes the height above the anchor, and
+    /// UIKit has already placed the caret against the old heights, so without this the note jumps.
+    private struct ScrollAnchor {
+        let location: Int
+        let screenY: CGFloat
+        let caretWasVisible: Bool
+    }
+
+    /// Captures the scroll anchor against the current (pre-restyle) layout. Nil while the user is
+    /// scrolling (dragging or decelerating: never fight that), while the view has no laid-out bounds,
+    /// or while the anchor line's frame cannot be read.
+    private func captureScrollAnchor(caretLocation: Int) -> ScrollAnchor? {
+        let view = textView
+        guard !view.isDragging, !view.isDecelerating, !view.isTracking,
+              view.bounds.height > 0, view.textContainer.size.width > 0, !layouts.isEmpty else { return nil }
+        let caretLine = layouts.lineIndex(containing: caretLocation)
+        guard layouts.indices.contains(caretLine), let caretFrame = lineFrame(caretLine) else { return nil }
+        let top = view.contentOffset.y
+        let caretVisible = caretFrame.maxY > top && caretFrame.minY < top + view.bounds.height
+        if caretVisible {
+            return ScrollAnchor(location: layouts[caretLine].startUTF16,
+                                screenY: caretFrame.minY - top, caretWasVisible: true)
+        }
+        // The caret is off screen (the user is reading elsewhere): hold the first visible line still instead.
+        let point = CGPoint(x: view.textContainerInset.left, y: top + 1)
+        guard let position = view.closestPosition(to: point) else { return nil }
+        let firstLine = layouts.lineIndex(containing: view.offset(from: view.beginningOfDocument, to: position))
+        guard layouts.indices.contains(firstLine), let frame = lineFrame(firstLine) else { return nil }
+        return ScrollAnchor(location: layouts[firstLine].startUTF16,
+                            screenY: frame.minY - top, caretWasVisible: false)
+    }
+
+    /// Puts the view back where `captureScrollAnchor` found it, after the restyle: the anchor line keeps
+    /// its screen y, clamped to the scrollable range. A caret that was on screen and is off screen after
+    /// clamping is scrolled back into view, minimally; a caret that was off screen stays off screen.
+    private func restoreScrollAnchor(_ anchor: ScrollAnchor?, caretLocation: Int) {
+        // A pending reveal's line, not the captured anchor, is where the note is meant to stand: re-pin it
+        // and leave the anchor (measured against the frames before this restyle) alone.
+        if pendingRevealIsActive {
+            pinPendingReveal()
+            return
+        }
+        guard let anchor, textView.bounds.height > 0, !layouts.isEmpty else { return }
+        let length = (textView.text as NSString).length
+        let line = layouts.lineIndex(containing: min(max(0, anchor.location), max(0, length - 1)))
+        guard layouts.indices.contains(line), let frame = lineFrame(line) else { return }
+        let inset = textView.adjustedContentInset
+        let minY = -inset.top
+        // The text view's content height may not have caught up with the restyle yet (its layout pass runs
+        // later), so the laid-out usage bounds also count: a stale, too-small height would clamp the offset
+        // to the top and jump the note there, the very jump this anchoring exists to stop.
+        let laidOut = (textView.textLayoutManager?.usageBoundsForTextContainer.height ?? 0)
+            + textView.textContainerInset.top + textView.textContainerInset.bottom
+        let contentHeight = max(textView.contentSize.height, laidOut)
+        let maxY = max(minY, contentHeight - textView.bounds.height + inset.bottom)
+        let offset = Self.anchoredOffset(anchorTop: frame.minY, screenY: anchor.screenY, minY: minY, maxY: maxY)
+        if abs(offset - textView.contentOffset.y) > 0.5 {
+            textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
+        }
+        guard anchor.caretWasVisible else { return }
+        let caretLine = layouts.lineIndex(containing: caretLocation)
+        guard layouts.indices.contains(caretLine), let caretFrame = lineFrame(caretLine) else { return }
+        let visible = CGRect(x: textView.contentOffset.x, y: textView.contentOffset.y,
+                             width: textView.bounds.width, height: textView.bounds.height)
+        if !visible.intersects(caretFrame) {
+            textView.scrollRectToVisible(caretFrame, animated: false)
+        }
+    }
+
+    /// The content offset that keeps an anchor line at the same screen y across a restyle: the line now
+    /// starts at `anchorTop`, and it sat `screenY` below the visible top before. Clamped to the
+    /// scrollable range `[minY, maxY]`. Pure, so the tests check it without a layout.
+    nonisolated static func anchoredOffset(anchorTop: CGFloat, screenY: CGFloat, minY: CGFloat, maxY: CGFloat) -> CGFloat {
+        min(max(anchorTop - screenY, minY), maxY)
+    }
+
+    /// A source line's laid-out frame in the text view's content space (its first line fragment's union,
+    /// the whole line). Nil while the line is not laid out.
+    private func lineFrame(_ index: Int) -> CGRect? {
+        let line = layouts[index]
+        return segmentFrame(for: NSRange(location: line.startUTF16, length: max(1, line.lenUTF16)))
     }
 
     /// Creates, configures and positions the figure views: under their block or live formula line (the room the
@@ -531,7 +855,14 @@ final class MarkdownEditorController: NSObject {
             }
             let view = figureViews[key] ?? {
                 let created = FigureView()
-                created.onTap = { [weak self] in self?.revealFigure(placed.figure) }
+                created.onTap = { [weak self] fraction in
+                    guard let self else { return }
+                    // The view is reused across restyles, so resolve the figure it draws now, not at creation.
+                    let current = figureLayout.placed.first {
+                        $0.figure.range.location == placed.figure.range.location
+                    }?.figure ?? placed.figure
+                    revealFigure(current, tapFraction: fraction)
+                }
                 created.onMagnify = { [weak self] in self?.openFigure(placed) }
                 created.onShowSource = { [weak self] in self?.revealFigure(placed.figure) }
                 textView.addSubview(created)
@@ -575,7 +906,6 @@ final class MarkdownEditorController: NSObject {
                 self?.provider.lineImages(line: line) ?? []
             }
         )
-        let caret = layouts.lineIndex(containing: styledCaret)
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
         // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
         // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
@@ -589,7 +919,7 @@ final class MarkdownEditorController: NSObject {
             limit *= 2
         }
         imageLayout = ImageLayout.build(
-            images: images, liveLine: showMarkers ? caret : nil,
+            images: images, liveLine: showMarkers ? liveCaretLine : nil,
             columnWidth: textView.textContainer.size.width,
             noteDirectory: folder, vaultRoot: vaultRoot,
             lookup: { [weak self] request in
@@ -784,21 +1114,75 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// A tap on a figure shows its source: the caret moves into the block and the figure previews below it.
-    private func revealFigure(_ figure: FigureBlock) {
+    /// `tapFraction` is the tap within the drawn image (`FigureView.onTap`): the caret lands on the source
+    /// line/character tapped (`FigureLayout.caretLocation`), not always the block's first line.
+    /// An explicit edit request, so it enters editing even while reading.
+    private func revealFigure(_ figure: FigureBlock, tapFraction: CGPoint? = nil) {
         let location: Int
-        if figure.kind == .mathInline {
+        if let tapFraction {
+            location = FigureLayout.caretLocation(figure: figure, layouts: layouts, fraction: tapFraction)
+        } else if figure.kind == .mathInline {
             location = figure.range.location
         } else {
             location = layouts[figure.lines.lowerBound].startUTF16
         }
-        textView.selectedRange = NSRange(location: location, length: 0)
-        _ = textView.becomeFirstResponder()
-        selectionChanged()
+        beginEditing(at: location)
         DispatchQueue.main.async { [weak self] in
             guard let self, let frame = self.figureViews[figure.range.location]?.frame else { return }
             let source = self.segmentFrame(for: NSRange(location: location, length: 0)) ?? frame
             self.textView.scrollRectToVisible(source.union(frame).insetBy(dx: 0, dy: -FigureLayout.gap), animated: true)
         }
+    }
+
+    // MARK: Editing in
+
+    /// Leaves reading for editing, if the note is reading: the text view takes the caret and the keyboard.
+    private func enterEditing() {
+        guard reading else { return }
+        reading = false
+        applyEditability()
+    }
+
+    /// Starts editing with the caret at `location`: a long press on the text, or an explicit edit request (a
+    /// figure tap, a slash block, the backlink picker). The keyboard comes up.
+    func beginEditing(at location: Int) {
+        pendingRevealLine = nil
+        let wasReading = reading
+        enterEditing()
+        textView.selectedRange = NSRange(location: max(0, min(location, (textView.text as NSString).length)), length: 0)
+        _ = textView.becomeFirstResponder()
+        selectionChanged()
+        // Leaving reading on the line the caret was left on changes no line index, so `selectionChanged`
+        // restyles nothing: the line (and a figure on it) would stay drawn over the source being typed.
+        if wasReading {
+            style([layouts.lineIndex(containing: styledCaret)])
+        }
+    }
+
+    /// A long press on the text while reading: the caret goes where the finger is, and the keyboard comes up.
+    /// A press on a figure is the figure's own (it shows its source).
+    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, reading else { return }
+        let point = recognizer.location(in: textView)
+        if figureViewHit(at: point) { return }
+        guard let position = textView.closestPosition(to: point) else { return }
+        beginEditing(at: textView.offset(from: textView.beginningOfDocument, to: position))
+    }
+
+    /// Starts editing at the end when the note holds no text (only whitespace): new, scratch and today
+    /// notes are created empty, so they open ready to write instead of as a blank read page. The note
+    /// screen calls this once the text has loaded. True when editing started.
+    @discardableResult
+    func beginEditingIfBlank() -> Bool {
+        guard InkunoCore.scratchIsBlank(text: textView.textStorage.string) else { return false }
+        beginEditing(at: (textView.textStorage.string as NSString).length)
+        return true
+    }
+
+    /// VoiceOver: the note opens to read, so editing is offered as an action on the text.
+    @objc private func editFromAccessibility() -> Bool {
+        beginEditing(at: textView.selectedRange.location)
+        return true
     }
 
     /// The magnifier of a figure: the fullscreen viewer, through the host.
@@ -827,10 +1211,17 @@ final class MarkdownEditorController: NSObject {
         textView.resignFirstResponder()
     }
 
-    /// A tap inside a figure view belongs to the figure, not to the text under it.
-    private func figureViewHit(at point: CGPoint) -> Bool {
-        let content = CGPoint(x: point.x + textView.contentOffset.x, y: point.y + textView.contentOffset.y)
-        return figureViews.values.contains { $0.frame.contains(content) }
+    /// True when `pointY` (in the text view's content coordinates) is below the last line: past the
+    /// content's end less its bottom inset. Pure, so the tests check it without a layout.
+    nonisolated static func isBelowLastLine(pointY: CGFloat, contentHeight: CGFloat, bottomInset: CGFloat) -> Bool {
+        contentHeight > 0 && pointY > contentHeight - bottomInset
+    }
+
+    /// A tap inside a figure view belongs to the figure, not to the text under it. `point` is a recognizer's
+    /// `location(in: textView)`, already in the text view's content coordinates — the space the figure
+    /// views' frames live in — so no scroll offset is added.
+    func figureViewHit(at point: CGPoint) -> Bool {
+        figureViews.values.contains { $0.frame.contains(point) }
     }
 
     // MARK: Edits
@@ -1137,6 +1528,7 @@ final class MarkdownEditorController: NSObject {
     /// Inserts a slash block at the caret line: into the line when it is empty, else on a new line after it.
     /// The core writes the Markdown and places the caret (`insertBlock`, by the block's id).
     func insertBlock(_ item: SlashItem) {
+        enterEditing()
         applyEdit(InkunoCore.insertBlock(
             text: textView.textStorage.string,
             caretUtf16: UInt64(textView.selectedRange.location),
@@ -1149,6 +1541,7 @@ final class MarkdownEditorController: NSObject {
     /// The caret goes after it, and the keyboard comes back.
     func insertLink(_ markdown: String) {
         guard isEditable, !markdown.isEmpty else { return }
+        enterEditing()
         let length = (textView.textStorage.string as NSString).length
         let selection = textView.selectedRange
         // The note may have changed while the picker was up: the place is kept within it.
@@ -1276,6 +1669,13 @@ final class MarkdownEditorController: NSObject {
         // A tap on a figure belongs to the figure (reveal its source, open it fullscreen).
         if figureViewHit(at: point) { return }
         if copyCodeBlock(at: point) { return }
+        // A tap on the empty area below the last line while reading starts writing at the end: the common
+        // way to begin. A cheap content-height check (`point` is in content coordinates): no layout needed.
+        if reading, Self.isBelowLastLine(pointY: point.y, contentHeight: textView.contentSize.height,
+                                          bottomInset: textView.textContainerInset.bottom) {
+            beginEditing(at: (textView.text as NSString).length)
+            return
+        }
         guard let position = textView.closestPosition(to: point) else { return }
         let offset = textView.offset(from: textView.beginningOfDocument, to: position)
         let index = layouts.lineIndex(containing: offset)
@@ -1296,6 +1696,12 @@ final class MarkdownEditorController: NSObject {
             lineStartUtf16: UInt64(line.startUTF16),
             todayIso: DayISO.of(.now)
         ) {
+            // A tap on a box edits even while reading: the text view is editable for this edit alone, so the
+            // box flips without a caret and without the keyboard.
+            textView.isEditable = true
+            // Restore through applyEditability, so isSelectable returns too: while reading the tap edit
+            // must leave the view neither editable nor selectable, with no caret and no keyboard.
+            defer { applyEditability() }
             applyEdit(edit, keepSelection: true)
         }
     }
@@ -1360,13 +1766,18 @@ final class MarkdownEditorController: NSObject {
 extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// Records the caret line as a touch begins, before the text view moves the caret for it.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touchCaretLine = layouts.lineIndex(containing: styledCaret)
+        // While reading there is no live line for a tap to keep (`handleTap`'s isLive): -1 matches nothing.
+        touchCaretLine = liveCaretLine ?? -1
         return true
     }
 
     /// The table pan begins only when it moves mostly sideways and starts on a table row. Its direction is the
     /// translation once it has moved; the velocity is used only while the translation is still zero.
+    /// The reading long press begins only while reading: editing keeps the system's selection long press.
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === readingPress {
+            return reading
+        }
         guard let pan = tablePan, gestureRecognizer === pan else { return true }
         var motion = pan.translation(in: textView)
         if motion == .zero {
@@ -1379,9 +1790,13 @@ extension MarkdownEditorController: UIGestureRecognizerDelegate {
     /// The table pan does not recognise together with any other gesture: the text view's scroll pan waits for it to fail
     /// (`require(toFail:)`), so a vertical drag scrolls the note and a sideways drag on a table scrolls the table alone.
     /// The tap needs no overlap with a pan, so nothing is allowed to recognise with the table pan.
+    /// The reading long press yields to scrolling: a hold that turns into a drag scrolls the note.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        false
+        if gestureRecognizer === readingPress || other === readingPress {
+            return gestureRecognizer is UIPanGestureRecognizer || other is UIPanGestureRecognizer
+        }
+        return false
     }
 }
 
@@ -1424,10 +1839,21 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func textViewDidEndEditing(_ textView: UITextView) {
+        // The keyboard is gone: the note reads again, unless it never opens to read.
+        if readsFirst {
+            reading = true
+            applyEditability()
+            touchCaretLine = -1
+            // Re-render as read: no live line, so figures draw again and markers hide, and the figure
+            // Done pill goes with the caret leaving the figure (`refreshFigureLayout`).
+            restyleAll()
+        }
         onEditingChanged?(false)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // The user is scrolling: the reveal lets go, so no later restyle pulls the note back to its line.
+        if textView.isDragging || textView.isDecelerating { pendingRevealLine = nil }
         onScroll?(scrollView.contentOffset.y)
     }
 

@@ -271,3 +271,197 @@ final class VaultStoreTests: XCTestCase {
         bookmarkDefaults.removePersistentDomain(forName: suite)
     }
 }
+
+/// The cached index bodies (`IndexBodyCache`) and the first build that reuses them: a body answers only
+/// while its file still has the modification time it was read with.
+final class IndexBodyCacheTests: XCTestCase {
+    private var root: URL!
+    private var directory: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-index-cache-\(UUID().uuidString)", isDirectory: true)
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-index-cache-disk-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: directory)
+        try await super.tearDown()
+    }
+
+    func testBodiesRoundTripThroughDisk() {
+        let inputs = [
+            "a.md": NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1_700_000_000),
+            "B/b.md": NoteInput(path: "B/b.md", body: "# B\n", mtimeUnix: 1_700_000_100),
+        ]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), inputs)
+    }
+
+    func testABodyCacheOfAnotherVersionLoadsEmpty() throws {
+        let inputs = ["a.md": NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1)]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        let file = IndexBodyStore.fileURL(vaultRoot: root, directory: directory)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        object["version"] = 999
+        try JSONSerialization.data(withJSONObject: object).write(to: file)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), [:])
+    }
+
+    func testBodiesPastTheCapAreNotWritten() {
+        let inputs = ["big.md": NoteInput(path: "big.md", body: String(repeating: "x", count: IndexBodyCache.maxBodyBytes + 1), mtimeUnix: 1)]
+        IndexBodyStore.save(inputs, vaultRoot: root, directory: directory)
+        XCTAssertEqual(IndexBodyStore.load(vaultRoot: root, directory: directory), [:])
+    }
+
+    /// A refresh that read no new note, dropped none and took no write during the load changed nothing the
+    /// body cache holds: the whole file (every note's body) is left as it is.
+    func testARefreshThatReadNothingNewLeavesTheBodyCacheAlone() {
+        let read = [NoteInput(path: "a.md", body: "# A\n", mtimeUnix: 1)]
+        XCTAssertFalse(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 0, wroteDuringLoad: false))
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: true, inputs: [], gone: 0, wroteDuringLoad: false), "a first build writes")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: read, gone: 0, wroteDuringLoad: false), "a note read again")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 1, wroteDuringLoad: false), "a note gone")
+        XCTAssertTrue(VaultStore.indexCacheChanged(fresh: false, inputs: [], gone: 0, wroteDuringLoad: true), "a write during the load")
+    }
+
+    func testFirstBuildReusesACachedBodyOnlyWhileTheFileDidNotMove() throws {
+        let url = root.appendingPathComponent("a.md")
+        try Data("# On disk\n".utf8).write(to: url)
+        let modified = Date(timeIntervalSince1970: 1_700_000_000)
+        let entry = VaultEntry(url: url, kind: .note, modified: modified)
+
+        let reused = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: 1_700_000_000)]
+        )
+        XCTAssertEqual(reused.inputs.map(\.body), ["# Cached\n"], "the file has the cached body's time, so it is not read")
+
+        let moved = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: 1_700_000_100)]
+        )
+        XCTAssertEqual(moved.inputs.map(\.body), ["# On disk\n"], "the file moved since the body was read, so it is read again")
+    }
+
+    /// A file with no modification date proves nothing about a cached body: both dates would read as the
+    /// dawn of time, and the old body would be taken for the file's own.
+    func testABodyIsNotReusedForAFileWithNoModificationDate() throws {
+        let url = root.appendingPathComponent("a.md")
+        try Data("# On disk\n".utf8).write(to: url)
+        let entry = VaultEntry(url: url, kind: .note, modified: nil)
+        let read = try VaultStore.readIndex(
+            root: root, notes: [entry], known: [:],
+            cachedBodies: ["a.md": NoteInput(path: "a.md", body: "# Cached\n", mtimeUnix: Int64(Date.distantPast.timeIntervalSince1970))]
+        )
+        XCTAssertEqual(read.inputs.map(\.body), ["# On disk\n"], "the file is read, never the cached body")
+    }
+}
+
+/// The per-vault cache files: a vault left behind or forgotten takes its files with it, and a cache folder
+/// never holds more than the current vault and one previous one.
+final class VaultCacheFilesTests: XCTestCase {
+    private var directory: URL!
+    private var vaults: [URL] = []
+
+    override func setUp() async throws {
+        try await super.setUp()
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-cache-files-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        vaults = (0..<4).map { i in
+            FileManager.default.temporaryDirectory
+                .appendingPathComponent("inkuno-cache-vault-\(i)-\(UUID().uuidString)", isDirectory: true)
+        }
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+        try await super.tearDown()
+    }
+
+    /// A cache file of `kind` for `vault`, written and then dated `daysAgo` days back.
+    @discardableResult
+    private func write(_ kind: String, for vault: URL, daysAgo: Double) throws -> URL {
+        let url = VaultCacheFiles.fileURL(kind, vaultRoot: vault, directory: directory)
+        try VaultCacheFiles.save(["kind": kind], to: url)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -daysAgo * 86_400)], ofItemAtPath: url.path
+        )
+        return url
+    }
+
+    private func exists(_ kind: String, for vault: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: VaultCacheFiles.fileURL(kind, vaultRoot: vault, directory: directory).path
+        )
+    }
+
+    func testRemoveDeletesOnlyTheGivenVaultsFiles() throws {
+        try write("home", for: vaults[0], daysAgo: 0)
+        try write("walk", for: vaults[0], daysAgo: 0)
+        try write("home", for: vaults[1], daysAgo: 0)
+
+        VaultCacheFiles.remove(vaultRoot: vaults[0], directory: directory)
+
+        XCTAssertFalse(exists("home", for: vaults[0]))
+        XCTAssertFalse(exists("walk", for: vaults[0]))
+        XCTAssertTrue(exists("home", for: vaults[1]), "another vault's files stay")
+    }
+
+    func testPruneKeepsTheCurrentVaultAndOnePrevious() throws {
+        // The current vault's files are the oldest; the previous one is the newest of the rest.
+        try write("home", for: vaults[0], daysAgo: 9)
+        try write("home", for: vaults[1], daysAgo: 8)
+        try write("home", for: vaults[2], daysAgo: 7)
+        try write("home", for: vaults[3], daysAgo: 1)
+
+        VaultCacheFiles.prune(directory: directory, keeping: vaults[0])
+
+        XCTAssertTrue(exists("home", for: vaults[0]), "the current vault is always kept")
+        XCTAssertTrue(exists("home", for: vaults[3]), "and one previous vault, the newest of the rest")
+        XCTAssertFalse(exists("home", for: vaults[1]), "older vaults' files go")
+        XCTAssertFalse(exists("home", for: vaults[2]))
+    }
+
+    func testPruneWithNoCurrentVaultKeepsOnePrevious() throws {
+        try write("home", for: vaults[1], daysAgo: 8)
+        try write("home", for: vaults[2], daysAgo: 7)
+
+        VaultCacheFiles.prune(directory: directory, keeping: nil)
+
+        XCTAssertFalse(exists("home", for: vaults[1]))
+        XCTAssertTrue(exists("home", for: vaults[2]), "the newest of the previous vaults stays")
+    }
+
+    /// A scratch note lives in the app container, whose path changes with every app update: it is stored by
+    /// its path in the scratch folder, never by the container path.
+    func testAScratchNoteIsStoredRelativeToTheScratchFolder() throws {
+        let scratchFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inkuno-cache-scratch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratchFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratchFolder) }
+        let note = scratchFolder.appendingPathComponent("2026-12-20 101010.md")
+
+        let cached = CachedPath(url: note, root: vaults[0], scratchFolder: scratchFolder)
+        XCTAssertEqual(cached.base, .scratch)
+        XCTAssertEqual(cached.path, "2026-12-20 101010.md")
+        let encoded = String(decoding: try JSONEncoder().encode(cached), as: UTF8.self)
+        XCTAssertFalse(encoded.contains(scratchFolder.path), "the container path is not kept")
+        XCTAssertEqual(cached.url(root: vaults[0], scratchFolder: scratchFolder), note)
+
+        // The same path under a moved container (the next app update) still names the note.
+        let moved = CachedPath(path: "2026-12-20 101010.md", base: .scratch)
+        XCTAssertEqual(moved.url(root: vaults[0], scratchFolder: scratchFolder), note)
+
+        // A file inside the vault stays vault-relative.
+        let inVault = CachedPath(url: vaults[0].appendingPathComponent("A/a.md"), root: vaults[0], scratchFolder: scratchFolder)
+        XCTAssertEqual(inVault.base, .vault)
+        XCTAssertEqual(inVault.path, "A/a.md")
+    }
+}

@@ -231,6 +231,7 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
             columnWidth: textView.textContainer.size.width, scale: scale,
             dark: traits.userInterfaceStyle == .dark, ink: ink, bodySize: scaledTextSize,
             quoteInset: { lines.indices.contains($0) ? MarkdownStyler.quoteInset(of: lines[$0]) : 0 },
+            remembered: { [weak self] in self?.figureCache.rememberedEntry(for: $0) ?? .loading },
             lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
     }

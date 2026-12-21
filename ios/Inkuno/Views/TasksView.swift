@@ -304,9 +304,12 @@ struct TasksView: View {
         apply(cached.value)
     }
 
-    /// Reads the tasks again unless the kept ones are fresh (`ViewCache.isFresh`).
+    /// Reads the tasks again unless the kept ones are fresh (`ViewCache.isFresh`). The cached snapshot of the
+    /// last launch is decoded off the main thread first (its file holds every note's text) and shown when it
+    /// lands, then the vault is read again: the cache seeds the list, it is never the truth.
     private func refreshIfNeeded() async {
         guard !ViewCache.shared.isFresh(ViewCache.shared.tasks(in: vault), in: vault) else { return }
+        if let seeded = await ViewCache.shared.seedTasks(in: vault) { apply(seeded.value) }
         await reload()
     }
 

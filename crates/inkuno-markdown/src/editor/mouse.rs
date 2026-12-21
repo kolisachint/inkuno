@@ -379,17 +379,42 @@ impl Editor {
             .map(|r| r.start)
     }
 
-    /// Start of the block whose folded view (diagram or formula) is under the pointer: a click shows its source.
+    /// Where a click on a folded view (diagram or formula) puts the caret: on the source line at
+    /// the click's height within the image — its top is the block's first body line, its bottom
+    /// the last — at the click's column in that line. Clamped to the body lines; a block with
+    /// none puts the caret on its opening line. A click shows the source there.
     pub(super) fn folded_view_at(&self, at: Point<Pixels>) -> Option<usize> {
-        self.rows
+        let row = self.rows.iter().find(|r| {
+            r.fold.whole()
+                && r.height > px(0.)
+                && Bounds::new(self.origin + point(px(0.), r.y), size(self.width, r.height))
+                    .contains(&at)
+        })?;
+        let span = row.fold.span()?.clone();
+        // The block's rows: `a` its opening line, `b` its closing one (the row found, usually).
+        let first = self
+            .rows
             .iter()
-            .find(|r| {
-                r.fold.whole()
-                    && r.height > px(0.)
-                    && Bounds::new(self.origin + point(px(0.), r.y), size(self.width, r.height))
-                        .contains(&at)
-            })
-            .and_then(|r| r.fold.span().map(|span| span.start))
+            .position(|r| r.fold.span() == Some(&span))?;
+        let last = self
+            .rows
+            .iter()
+            .rposition(|r| r.fold.span() == Some(&span))?;
+        if last < first + 2 {
+            return Some(self.rows[first].start);
+        }
+        // The tap's height within the drawing, scaled across the body lines by the core's rule
+        // (`md::figure_tap_line`, the same one iOS taps by). No drawing yet: its first body line.
+        let line = match row.image.as_ref() {
+            Some((_, s)) if s.height > px(0.) => {
+                let frac = f64::from((at.y - (self.origin.y + row.image_top())) / s.height);
+                md::figure_tap_line(first, last, frac)
+            }
+            _ => first + 1,
+        };
+        let row = &self.rows[line];
+        let local = point(at.x - self.origin.x, row.lh / 2.);
+        Some(self.clamp(row.start + row.index_at(local).min(row.len)))
     }
 
     /// The code block under `at`, by the start of its opening line: its copy button shows while the
@@ -635,9 +660,10 @@ impl Editor {
         if let Some(start) = self.chip_at(e.position) {
             return self.open_language(start, cx);
         }
-        // A folded diagram or formula: the caret goes to the block's opening line, where its source shows.
-        if let Some(start) = self.folded_view_at(e.position) {
-            return self.move_to(start, cx);
+        // A folded diagram or formula: the caret goes to the source line the click points at,
+        // where its source shows (`folded_view_at`).
+        if let Some(at) = self.folded_view_at(e.position) {
+            return self.move_to(at, cx);
         }
         self.grid = None;
         // A task's drawn box is a plain button: it wins over the block handle that hover may show

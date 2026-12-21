@@ -155,6 +155,99 @@ pub fn figures(text: &str) -> Vec<Figure> {
     found
 }
 
+/// Whether `figure` shows its source («live»): any caret/selection line range in `caret_lines`
+/// intersects the figure's line span, or a revealed line lies in it. Line ranges are inclusive
+/// (`start..=end` lines), as are selections. This is the one rule both platforms use: a block
+/// figure is live while the caret is anywhere between its first and last line, an inline formula
+/// while the caret is on its line.
+pub fn figure_live(
+    figure: &Figure,
+    caret_lines: &[Range<usize>],
+    revealed_lines: &[usize],
+) -> bool {
+    lines_live(
+        figure.first_line..figure.last_line,
+        caret_lines,
+        revealed_lines,
+    )
+}
+
+/// `figure_live` on a figure's inclusive line span (`first..last` lines), for a platform that
+/// already holds the figure's lines instead of the `Figure`.
+pub fn lines_live(
+    lines: Range<usize>,
+    caret_lines: &[Range<usize>],
+    revealed_lines: &[usize],
+) -> bool {
+    caret_lines
+        .iter()
+        .any(|c| c.start <= lines.end && lines.start <= c.end)
+        || revealed_lines
+            .iter()
+            .any(|line| (lines.start..=lines.end).contains(line))
+}
+
+/// Whether the byte span `span` shows its source: any caret/selection in `carets` intersects it
+/// (the ends included, so a caret at the span's last byte is in), or a revealed byte offset in
+/// `revealed` lies in it. The byte twin of `figure_live`, for an editor that already tracks the
+/// span it folds instead of re-reading `figures`.
+pub fn span_live(span: &Range<usize>, carets: &[Range<usize>], revealed: &[usize]) -> bool {
+    carets
+        .iter()
+        .any(|c| c.start <= span.end && span.start <= c.end)
+        || revealed
+            .iter()
+            .any(|at| span.start <= *at && *at <= span.end)
+}
+
+/// The 0-based line a tap on a drawn block figure reveals: `fraction` is the tap's height within
+/// the drawing (0 at its top, 1 at its bottom, clamped; `NaN` counts as the top). The drawing's
+/// top is the block's first body line and its bottom the last, so the tap scales across the body
+/// lines between the fences (`first_line + 1..last_line`) and never lands on a fence while the
+/// body is non-empty; an empty body keeps the opening line. The one tap rule both platforms use.
+pub fn figure_tap_line(first_line: usize, last_line: usize, fraction: f64) -> usize {
+    let body = last_line.saturating_sub(first_line + 1);
+    if body == 0 {
+        return first_line;
+    }
+    let fraction = if fraction.is_nan() {
+        0.
+    } else {
+        fraction.clamp(0., 1.)
+    };
+    first_line + 1 + ((fraction * body as f64) as usize).min(body - 1)
+}
+
+/// The indices (into `figures(text)`) of the figures of `text` that show their source, given the
+/// caret/selection byte ranges and the revealed 0-based lines. A caret's line is the line of its
+/// first byte; a selection's, every line it touches.
+pub fn live_figures(text: &str, carets: &[Range<usize>], revealed_lines: &[usize]) -> Vec<usize> {
+    let line_at = |at: usize| {
+        text[..at.min(text.len())]
+            .bytes()
+            .filter(|b| *b == b'\n')
+            .count()
+    };
+    let caret_lines: Vec<Range<usize>> = carets
+        .iter()
+        .map(|c| {
+            let lo = line_at(c.start);
+            let hi = if c.end > c.start {
+                line_at(c.end.saturating_sub(1))
+            } else {
+                lo
+            };
+            lo..hi
+        })
+        .collect();
+    figures(text)
+        .iter()
+        .enumerate()
+        .filter(|(_, figure)| figure_live(figure, &caret_lines, revealed_lines))
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The formulas of a line that are drawn: past its marker, out of code spans.
 fn inline_maths(line: &Line) -> Vec<(Range<usize>, String)> {
     let flags = flags(line.text, line.marker);
@@ -484,6 +577,104 @@ mod tests {
             figures("$\\unknowncommand$\n")[0].source,
             "\\unknowncommand"
         );
+    }
+
+    #[test]
+    fn a_figure_is_live_on_its_lines_or_revealed() {
+        let text = "before $a$ here\n\n```mermaid\nA --> B\nC --> D\n```\n\n$$\nx\n$$\nafter";
+        let found = figures(text);
+        // Inline (line 0), mermaid (2..=5), display (7..=9).
+        let live = |at: usize, revealed: &[usize]| {
+            live_figures(text, std::slice::from_ref(&(at..at)), revealed)
+        };
+        assert_eq!(live(0, &[]), [0], "caret at the line's start");
+        assert_eq!(live(text.find("$a$").unwrap() + 2, &[]), [0]);
+        assert_eq!(
+            live(text.find("here").unwrap(), &[]),
+            [0],
+            "anywhere on the line"
+        );
+        assert_eq!(
+            live(text.find("```mermaid").unwrap(), &[]),
+            [1],
+            "the opening fence"
+        );
+        assert_eq!(live(text.find("A --> B").unwrap(), &[]), [1], "a body line");
+        assert_eq!(live(text.find("C --> D").unwrap() + 3, &[]), [1]);
+        assert_eq!(
+            live(text.rfind("```").unwrap(), &[]),
+            [1],
+            "the closing fence"
+        );
+        assert_eq!(live(text.find("\nx\n").unwrap() + 1, &[]), [2]);
+        assert_eq!(live(text.find("after").unwrap(), &[]), Vec::<usize>::new());
+        // A selection touching a figure's lines makes it live; one ending at its first byte does not
+        // reach the line below.
+        let mermaid = text.find("```mermaid").unwrap();
+        assert_eq!(
+            live_figures(text, std::slice::from_ref(&(mermaid - 1..mermaid + 1)), &[]),
+            [1]
+        );
+        assert_eq!(
+            live_figures(text, std::slice::from_ref(&(0..mermaid)), &[]),
+            [0]
+        );
+        // Revealed lines, as the block menu's Show Markdown passes them.
+        assert_eq!(live_figures(text, &[], &[3]), [1]);
+        assert_eq!(live_figures(text, &[], &[0, 8]), [0, 2]);
+        assert_eq!(live_figures(text, &[], &[1, 6]), Vec::<usize>::new());
+        // `figure_live` itself, on line ranges.
+        let mermaid_fig = &found[1];
+        for (line, want) in [(4, true), (6, false)] {
+            assert_eq!(
+                figure_live(mermaid_fig, std::slice::from_ref(&(line..line)), &[]),
+                want,
+                "caret line {line}"
+            );
+        }
+        for (line, want) in [(2, true), (6, false)] {
+            assert_eq!(
+                figure_live(mermaid_fig, &[], std::slice::from_ref(&line)),
+                want,
+                "revealed line {line}"
+            );
+        }
+        // The byte twin: inclusive ends, a caret just past the span is out.
+        for ((lo, hi), want) in [((9, 9), true), ((0, 2), true), ((10, 10), false)] {
+            assert_eq!(
+                span_live(&(2..9), std::slice::from_ref(&(lo..hi)), &[]),
+                want,
+                "caret {lo}..{hi}"
+            );
+        }
+        for (at, want) in [(9, true), (10, false)] {
+            assert_eq!(
+                span_live(&(2..9), &[], std::slice::from_ref(&at)),
+                want,
+                "revealed byte {at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tap_on_a_block_figure_lands_on_its_body_lines() {
+        // Lines 2..=5: fences at 2 and 5, body 3 and 4. The tap's height scales across the body.
+        for (fraction, want) in [
+            (0., 3),
+            (0.49, 3),
+            (0.5, 4),
+            (0.99, 4),
+            (1., 4),
+            (1.5, 4),
+            (-0.5, 3),
+            (f64::NAN, 3),
+            (f64::INFINITY, 4),
+        ] {
+            assert_eq!(figure_tap_line(2, 5, fraction), want, "fraction {fraction}");
+        }
+        // An empty body (and a one-line span) keeps the opening line.
+        assert_eq!(figure_tap_line(2, 3, 0.9), 2);
+        assert_eq!(figure_tap_line(2, 2, 0.9), 2);
     }
 
     #[test]

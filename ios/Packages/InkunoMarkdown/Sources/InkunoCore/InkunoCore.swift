@@ -9518,6 +9518,37 @@ public func dayNamed(word: String, today: Ymd) -> DateSuggestion?  {
 })
 }
 /**
+ * Whether a figure spanning lines `first_line..=last_line` (0-based) shows its source, for a
+ * platform that already holds the figure's lines: the caret's line (if any) is in them, or one of
+ * `revealed_lines` is. The core's rule (`inkuno_logic::markdown::lines_live`).
+ */
+public func figureLinesLive(firstLine: UInt32, lastLine: UInt32, caretLine: UInt32?, revealedLines: [UInt32]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_figure_lines_live(
+        FfiConverterUInt32.lower(firstLine),
+        FfiConverterUInt32.lower(lastLine),
+        FfiConverterOptionUInt32.lower(caretLine),
+        FfiConverterSequenceUInt32.lower(revealedLines),$0
+    )
+})
+}
+/**
+ * The 0-based line a tap on a drawn block figure spanning lines `first_line..=last_line` reveals:
+ * `fraction` is the tap's height within the drawing (0 at its top, 1 at its bottom, clamped).
+ * The tap scales across the body lines between the fences, never landing on a fence while the
+ * body is non-empty; an empty body keeps the opening line. The one tap rule
+ * (`inkuno_logic::markdown::figure_tap_line`), shared with the desktop editor.
+ */
+public func figureTapLine(firstLine: UInt32, lastLine: UInt32, fraction: Double) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_figure_tap_line(
+        FfiConverterUInt32.lower(firstLine),
+        FfiConverterUInt32.lower(lastLine),
+        FfiConverterDouble.lower(fraction),$0
+    )
+})
+}
+/**
  * The size a picture of `natural_w` x `natural_h` draws at in a text column `text_width` points
  * wide, when its markup gives no size: natural below half the column, full width from half, aspect
  * kept (see `inkuno_logic::markdown::display_size`). `0 x 0` when a size or the column is not above zero.
@@ -11823,6 +11854,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_day_named() != 47988) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_figure_lines_live() != 49209) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_figure_tap_line() != 49617) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_image_display_size() != 12996) {

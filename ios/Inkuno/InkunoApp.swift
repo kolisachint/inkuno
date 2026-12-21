@@ -15,6 +15,15 @@ struct InkunoApp: App {
         FigureFonts.registerOnce()
         // The math face the Settings chose (or the core's default), before the first note is drawn.
         FontSettings.applyMath()
+        // What the lists last showed, before the first frame, seeded from the cache (marked stale, so each
+        // tab re-reads in the background instead of waiting on a walk before anything shows). The remembered
+        // tab, stacks and open notes are restored here as a best-effort early seed and again by `RootView`
+        // on its first appearance: the `@State` instances an `App`'s `init` touches are not the ones the
+        // mounted scene publishes, so a restore done only here never reaches the screen.
+        if let root = vault.vaultURL {
+            NavigatorPersistence.restore(into: navigator, vaultRoot: root)
+            ViewCache.shared.seedIfNeeded(in: vault)
+        }
     }
 
     var body: some Scene {
@@ -79,6 +88,26 @@ struct RootView: View {
     /// The notice over the stack (Restored, Moved to Trash with Undo, Saved). It outlives the screen that
     /// raised it, so an Undo still shows after the note that was trashed has closed.
     @State private var notice: InkNotice?
+    /// The debounced navigation save under way: each change cancels the last, so a burst of pushes writes once.
+    @State private var navSaveTask: Task<Void, Never>?
+    /// Whether this root view has restored the remembered navigation yet. `InkunoApp` restores it in its
+    /// `init` too (before the first frame), but a `@State` mutated there is not reliably the instance the
+    /// mounted view reads: the walk's relaunch came back at Home with the file found and read. So the root
+    /// view restores once on its first appearance, into the `Navigator` it actually publishes, and the
+    /// `init` restore is the best-effort early seed only.
+    @State private var restoredNavigation = false
+
+    /// Saves the navigation (debounced) after a change: a burst of pushes and tab switches writes the
+    /// file once, half a second after the last change. Going to the background saves at once instead
+    /// (see the `scenePhase` handler).
+    private func scheduleNavigationSave() {
+        navSaveTask?.cancel()
+        navSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let root = vault.vaultURL else { return }
+            NavigatorPersistence.save(nav, vaultRoot: root)
+        }
+    }
 
     /// Opens the palette, remembering the note on top (if any) for its This-note commands.
     /// Read here, in the tap, not when the sheet builds: the build can lag behind the stack.
@@ -125,6 +154,11 @@ struct RootView: View {
                 }
             }
             .toolbar(.hidden, for: .tabBar)
+            .onAppear {
+                guard !restoredNavigation, let root = vault.vaultURL else { return }
+                restoredNavigation = true
+                NavigatorPersistence.restore(into: nav, vaultRoot: root)
+            }
             // The editor's first use builds TextKit and the fonts: done a moment after launch, not while the first note opens.
             .task {
                 guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
@@ -147,6 +181,11 @@ struct RootView: View {
                     }
                 case .background:
                     let task = UIApplication.shared.beginBackgroundTask(withName: "inkuno.save")
+                    // The navigation is saved at once, not debounced: the app may be killed from here.
+                    navSaveTask?.cancel()
+                    NavigatorPersistence.save(nav, vaultRoot: root)
+                    // The cached snapshots wait for their debounce: they are written now too, for the same reason.
+                    ViewCache.shared.flushPendingWrites()
                     NotificationCenter.default.post(name: .inkunoAppWentBackground, object: nil)
                     UIApplication.shared.endBackgroundTask(task)
                 default:
@@ -155,7 +194,24 @@ struct RootView: View {
             }
             .onChange(of: nav.searchRequest) { _, _ in openSearch() }
             // Another vault: the stacks of the old one name files that are not there.
-            .onChange(of: vault.vaultURL) { _, _ in nav.reset() }
+            // Another vault: the stacks of the old one name files that are not there. The new vault's
+            // remembered navigation (if it has one) takes their place, and the old vault's is saved under
+            // that vault first, so switching back reopens where it was left.
+            .onChange(of: vault.vaultURL) { old, newRoot in
+                navSaveTask?.cancel()
+                if let old { NavigatorPersistence.save(nav, vaultRoot: old) }
+                if let newRoot {
+                    if !NavigatorPersistence.restore(into: nav, vaultRoot: newRoot) {
+                        nav.reset()
+                    }
+                } else {
+                    nav.reset()
+                }
+            }
+            // Every navigation change is remembered (debounced): the tab, each stack, the open notes.
+            .onChange(of: nav.tab) { scheduleNavigationSave() }
+            .onChange(of: nav.stacks) { scheduleNavigationSave() }
+            .onChange(of: nav.openNotes) { scheduleNavigationSave() }
             .onReceive(NotificationCenter.default.publisher(for: .inkunoNoteRenamed)) { note in
                 guard let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
                 nav.noteRenamed(from: old, to: new)

@@ -95,3 +95,11 @@ Tasks in fenced code blocks are not read.
 | `today, overdue` | A comma makes separate lists |
 
 `&` binds tighter than `|`, and `!` tighter than `&`. Done tasks are never listed.
+
+## On the iPhone
+
+- **Settings** is the gear at the top right of Home.
+- Tapping a task opens its note with the task's line at the top of the screen. The keyboard stays down.
+- A note opens for reading: taps scroll, follow links and tick boxes. **Long-press** the text to put the caret there and edit. **Done** on the bar above the keyboard goes back to reading.
+- A new or empty note opens ready to write.
+- After a restart, the app shows the same tab and open notes right away, from what it last saw. It then reads the vault again in the background.

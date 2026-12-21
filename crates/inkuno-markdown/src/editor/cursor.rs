@@ -170,14 +170,58 @@ impl Editor {
         self.rows.partition_point(|r| r.start <= i).checked_sub(1)
     }
 
-    /// Neighbouring visible line: a table's dash line is skipped.
-    pub(super) fn neighbour(&self, r: usize, down: bool) -> Option<usize> {
+    /// Neighbouring visible line: a table's dash line is skipped, and a step into a folded figure
+    /// (`Fold::Whole`: a diagram or a formula off the caret) lands on its first body line going
+    /// down, its last going up — the fence lines and the zero-height rows between are not stepped
+    /// on, so one Down opens the source at its first line instead of pinning the caret to the
+    /// opening, and PageUp/PageDown over a folded block count only the lines they land on.
+    /// Already inside the block (its source is showing, mid-page-move), the next body line is the
+    /// neighbour, and past the last body line the step leaves the block.
+    pub(super) fn neighbour(&self, from: usize, down: bool) -> Option<usize> {
         let step = |r: usize| if down { Some(r + 1) } else { r.checked_sub(1) };
-        let mut r = step(r)?;
-        while self.rows.get(r)?.hidden() {
-            r = step(r)?;
+        let mut r = step(from)?;
+        loop {
+            while self.rows.get(r)?.hidden() {
+                r = step(r)?;
+            }
+            let row = &self.rows[r];
+            if !row.fold.whole() {
+                return Some(r);
+            }
+            let Some(span) = row.fold.span() else {
+                return Some(r);
+            };
+            // The block's rows: the contiguous run sharing this span. `a` is its opening line,
+            // `b` its closing one; body lines lie between them.
+            let (mut a, mut b) = (r, r);
+            while a > 0 && self.rows[a - 1].fold.span() == Some(span) {
+                a -= 1;
+            }
+            while b + 1 < self.rows.len() && self.rows[b + 1].fold.span() == Some(span) {
+                b += 1;
+            }
+            if a == b {
+                return Some(r);
+            }
+            if down {
+                if (a..=b).contains(&from) {
+                    if r < b {
+                        return Some(r);
+                    }
+                    r = step(b)?;
+                    continue;
+                }
+                return Some(if b >= a + 2 { a + 1 } else { a });
+            }
+            if (a..=b).contains(&from) {
+                if r > a {
+                    return Some(r);
+                }
+                r = step(a)?;
+                continue;
+            }
+            return Some(if b >= a + 2 { b - 1 } else { b });
         }
-        Some(r)
     }
 
     pub(super) fn vertical(&self, from: usize, down: bool, gx: Pixels) -> usize {
