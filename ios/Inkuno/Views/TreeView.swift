@@ -8,8 +8,8 @@ import InkunoMarkdown
 /// and the count of notes. The root and a folder under it have their name as a big serif title in the list
 /// (prototype v6.3), a folder's with a ▾ that opens its path (prototype v6.2 row 9); the section labels are in sentence
 /// case. Each note's row has the start of its text under its title. An empty folder shows "This folder is empty. Tap the options button to add a note or a folder."
-/// The compose button adds a note here; the options menu (sliders) adds a note or a folder here, and renames, moves or
-/// trashes the folder on screen (not the root).
+/// The options menu (one icon, `square.and.pencil`) adds a note or a folder here, and renames, moves or trashes the
+/// folder on screen (not the root).
 /// Long-press a row for its context menu (`FileItemMenu`): New note here and New folder here (folders), Rename, Move,
 /// Duplicate (notes), Copy link (notes), Move to Trash. Renaming refuses a taken name, so nothing is overwritten.
 struct TreeView: View {
@@ -89,19 +89,10 @@ struct TreeView: View {
                 Color.clear.frame(width: 1, height: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    newNote()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .accessibilityLabel("New note here")
-                .accessibilityIdentifier("folder.newNote")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     folderMenu
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: "square.and.pencil")
                 }
                 .accessibilityLabel("Folder options")
                 .accessibilityIdentifier("folder.options")
@@ -138,8 +129,8 @@ struct TreeView: View {
     }
 
     /// The big title of the root: the serif "Notes" of the prototype's header (v6.3), in the list's first row,
-    /// with the compose button and the options menu at its right (the root hides the system bar, so the toolbar's
-    /// copies are for a folder under the root only).
+    /// with the options menu at its right (the root hides the system bar, so the toolbar's copy is for a folder under
+    /// the root only).
     private var rootTitle: some View {
         HStack(spacing: 8) {
             Text("Notes")
@@ -149,20 +140,10 @@ struct TreeView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("notes.title")
             Spacer(minLength: 0)
-            Button {
-                newNote()
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New note here")
-            .accessibilityIdentifier("folder.newNote")
             Menu {
                 folderMenu
             } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "square.and.pencil")
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -346,8 +327,8 @@ struct TreeView: View {
 
     // MARK: Menus
 
-    /// The ··· menu of the folder on screen (the prototype's `folderItems`): New note here, New folder here, and for
-    /// a folder under the root, Rename, Move… and Move to Trash.
+    /// The options menu of the folder on screen (the prototype's `folderItems`), on the new-note icon: New note here,
+    /// New folder here, and for a folder under the root, Rename, Move… and Move to Trash.
     @ViewBuilder
     private var folderMenu: some View {
         Button {

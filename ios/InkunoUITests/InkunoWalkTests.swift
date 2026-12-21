@@ -236,16 +236,16 @@ final class InkunoWalkTests: XCTestCase {
         // 20 Blank note: leaving a blank new note drops it, and the count of notes under More follows.
         app.buttons["tab-notes"].tap()
         let notesLabel = notesCount(app).label
-        // The count sits under More at the bottom; the compose button is in the title row at the top, which the
+        // The count sits under More at the bottom; the options menu is in the title row at the top, which the
         // list has not built while scrolled down here. Scroll back up to it.
-        let compose = app.buttons["folder.newNote"]
+        let optionsMenu = app.buttons["folder.options"]
         var scrolls = 0
-        while !compose.exists, scrolls < 12 {
+        while !optionsMenu.exists, scrolls < 12 {
             app.swipeDown()
             scrolls += 1
         }
-        expect(compose, "new note button in the Notes title row")
-        compose.tap()
+        expect(optionsMenu, "the options menu in the Notes title row").tap()
+        expect(app.buttons["New note here"], "New note here in the options menu").tap()
         expect(app.textViews["editor.text"], "new note editor")
         // The note must finish loading, or leaving drops nothing and the count sticks.
         let options = expect(element(app, "note-options"), "note options of the new note")
