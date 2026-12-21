@@ -386,6 +386,112 @@ final class InkunoWalkTests: XCTestCase {
         goBack(app)
     }
 
+    /// The reading-first editor and figures in Light: a tap reads, a long press edits, a figure shows its source with
+    /// Done, and the open notes come back after a relaunch.
+    func testReadingAndFiguresLight() throws {
+        appearance = .light
+        let app = try launch(theme: .light)
+
+        // 40 Home: the Today and overdue list, and the settings gear in the header.
+        expect(app.staticTexts["Today and overdue"], "home due section")
+        expect(app.buttons["home.settings"], "home settings button")
+        shot("40-home")
+
+        // 41 Task open: the Home row of "a task" (Nested, line 86, deep in a quote) opens its note with the line near the
+        // top and no keyboard. The row is a task.open button, labelled with its title, date and note name.
+        let task = scrollToTaskRow(app, "a task")
+        task.tap()
+        let nestedEditor = expect(app.textViews["editor.text"], "Nested editor after the task row tap")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(app.keyboards.count, 0, "opening a task shows no keyboard")
+        // Whether the line is queryable depends on what the editor exposes: when it is not, the shot is the check.
+        let line = labelContaining(app, "a task due:2026-11-22")
+        if !line.waitForExistence(timeout: 2) {
+            print("WALK-SOFT the task line is not queryable in the editor; the shot is the check")
+        } else if line.frame.minY > nestedEditor.frame.minY + nestedEditor.frame.height * 0.35 {
+            print("WALK-SOFT the task line is below the top third of the editor: \(line.frame) in \(nestedEditor.frame)")
+        }
+        shot("41-task-open-top")
+        goBack(app)
+
+        // 42 Reading tap: a tap on a plain word reads the note and puts no keyboard up. The word is the heading "Inbox"
+        // at the top left, not a link, tag or day, so the tap cannot open anything else.
+        app.buttons["tab-notes"].tap()
+        let inbox = openNote(app, "Inbox", "Inbox editor")
+        let plain = inbox.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.03))
+        plain.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(app.keyboards.count, 0, "a tap on the text shows no keyboard")
+        shot("42-reading-tap")
+
+        // 43 Long press: the same text takes a long press to edit, and the keyboard comes up with the accessory bar.
+        plain.press(forDuration: 0.8)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a long press opens the keyboard")
+        shot("43-long-press-edit")
+        // The accessory bar's Done (`editor.done`, AccessoryBar.swift) hides the keyboard again.
+        expect(app.buttons["editor.done"], "accessory bar Done").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done hides the keyboard")
+        shot("43b-long-press-done")
+        goBack(app)
+
+        // 44 Mermaid: the diagram is a figure image labelled with its source. Swipe the note up until it is on screen.
+        let stress = openNote(app, "Stress", "Stress editor")
+        let mermaid = formulaImage(app, "A[Idea]")
+        if !mermaid.waitForExistence(timeout: 10) {
+            print("WALK-SOFT the mermaid figure did not render within 10 s")
+        }
+        var swipes = 0
+        while !isOnScreen(mermaid, in: app), swipes < 12 {
+            stress.swipeUp()
+            swipes += 1
+        }
+        if !isOnScreen(mermaid, in: app) {
+            print("WALK-SOFT the mermaid figure is not hittable on screen: \(mermaid.frame)")
+        }
+        shot("44-mermaid")
+
+        // 45 Mermaid editing: a tap on the figure shows its source with the keyboard, and the preview stays below it.
+        mermaid.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+            print("WALK-SOFT no keyboard after the mermaid tap")
+        }
+        shot("45-mermaid-editing")
+
+        // 46 Mermaid after Done: the figure's own Done (`figure.done`, NoteView.swift) ends the source editing.
+        let figureDone = app.buttons["figure.done"]
+        if figureDone.waitForExistence(timeout: 3) {
+            figureDone.tap()
+        } else {
+            print("WALK-SOFT no figure.done after the mermaid tap; trying the accessory Done")
+            app.buttons["editor.done"].tap()
+        }
+        if !mermaid.waitForExistence(timeout: 5) {
+            print("WALK-SOFT the mermaid figure is not back after Done")
+        }
+        shot("46-mermaid-after-done")
+        goBack(app)
+
+        // 47 Notes tab: the one options menu sits in the title row; the new-note icon is not there.
+        app.buttons["tab-notes"].tap()
+        expect(app.buttons["folder.options"], "the options menu in the Notes title row")
+        XCTAssertFalse(app.buttons["folder.newNote"].exists, "no new-note icon in the Notes title row")
+        shot("47-notes-tab")
+
+        // 48 Relaunch: the open note comes back on screen after the app is terminated and launched again with the same
+        // arguments. Navigation is saved half a second after a change, so the walk waits before it terminates.
+        openNote(app, "Inbox", "Inbox editor")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        app.terminate()
+        app.launch()
+        let restored = app.textViews["editor.text"]
+        let back = restored.waitForExistence(timeout: 10)
+            && waitFor(restored, toContain: "Quick captures for the week", timeout: 10)
+        if !back {
+            print("WALK-SOFT Inbox did not come back after the relaunch")
+        }
+        shot("48-relaunch")
+    }
+
     /// The count of notes under More at the bottom of the Notes tab ("12 notes in vault"), scrolled to.
     private func notesCount(_ app: XCUIApplication) -> XCUIElement {
         let count = app.staticTexts["notes.count"]
@@ -710,6 +816,27 @@ final class InkunoWalkTests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: visible.minX + 24, dy: visible.midY))
         start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    /// The Home row of a task: a task.open button whose label holds its title, date and note name. The due list can sit
+    /// below the fold, so the list is swiped up until the row is on screen.
+    private func scrollToTaskRow(_ app: XCUIApplication, _ text: String, maxSwipes: Int = 12) -> XCUIElement {
+        let row = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "task.open", text)
+        ).firstMatch
+        var swipes = 0
+        while !isOnScreen(row, in: app), swipes < maxSwipes {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(isOnScreen(row, in: app), "task row never on screen: \(text)")
+        return row
+    }
+
+    /// True when the element exists, is hittable and its centre sits clear of the navigation bar and the dock.
+    private func isOnScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists, element.isHittable else { return false }
+        return element.frame.midY > app.frame.minY + 120 && element.frame.midY < app.frame.maxY - 120
     }
 
     /// Attaches the whole screen. `name` is "NN-screen"; the appearance is added, so the name ends in -light or -dark.
