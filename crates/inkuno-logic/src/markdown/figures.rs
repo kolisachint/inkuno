@@ -200,6 +200,24 @@ pub fn span_live(span: &Range<usize>, carets: &[Range<usize>], revealed: &[usize
             .any(|at| span.start <= *at && *at <= span.end)
 }
 
+/// The 0-based line a tap on a drawn block figure reveals: `fraction` is the tap's height within
+/// the drawing (0 at its top, 1 at its bottom, clamped; `NaN` counts as the top). The drawing's
+/// top is the block's first body line and its bottom the last, so the tap scales across the body
+/// lines between the fences (`first_line + 1..last_line`) and never lands on a fence while the
+/// body is non-empty; an empty body keeps the opening line. The one tap rule both platforms use.
+pub fn figure_tap_line(first_line: usize, last_line: usize, fraction: f64) -> usize {
+    let body = last_line.saturating_sub(first_line + 1);
+    if body == 0 {
+        return first_line;
+    }
+    let fraction = if fraction.is_nan() {
+        0.
+    } else {
+        fraction.clamp(0., 1.)
+    };
+    first_line + 1 + ((fraction * body as f64) as usize).min(body - 1)
+}
+
 /// The indices (into `figures(text)`) of the figures of `text` that show their source, given the
 /// caret/selection byte ranges and the revealed 0-based lines. A caret's line is the line of its
 /// first byte; a selection's, every line it touches.
@@ -636,6 +654,27 @@ mod tests {
                 "revealed byte {at}"
             );
         }
+    }
+
+    #[test]
+    fn a_tap_on_a_block_figure_lands_on_its_body_lines() {
+        // Lines 2..=5: fences at 2 and 5, body 3 and 4. The tap's height scales across the body.
+        for (fraction, want) in [
+            (0., 3),
+            (0.49, 3),
+            (0.5, 4),
+            (0.99, 4),
+            (1., 4),
+            (1.5, 4),
+            (-0.5, 3),
+            (f64::NAN, 3),
+            (f64::INFINITY, 4),
+        ] {
+            assert_eq!(figure_tap_line(2, 5, fraction), want, "fraction {fraction}");
+        }
+        // An empty body (and a one-line span) keeps the opening line.
+        assert_eq!(figure_tap_line(2, 3, 0.9), 2);
+        assert_eq!(figure_tap_line(2, 2, 0.9), 2);
     }
 
     #[test]

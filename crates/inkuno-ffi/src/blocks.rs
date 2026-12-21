@@ -5,7 +5,7 @@
 use inkuno_logic::{lang::date_name, markdown as md};
 
 use crate::notes::{DateSuggestion, Ymd, date_suggestions};
-use crate::text::{byte_offset, offset_utf16, utf16_len};
+use crate::text::{offset_utf16, utf16_len};
 
 /// What a figure is.
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,44 +62,9 @@ pub fn note_figures(text: String) -> Vec<FigureInfo> {
         .collect()
 }
 
-/// A caret or selection range, in UTF-16 code units over the whole text (see `live_figures`).
-#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
-pub struct Utf16Range {
-    pub start_utf16: u64,
-    pub len_utf16: u64,
-}
-
-/// The indices (into `note_figures(text)`) of the figures that show their source: any caret or
-/// selection in `carets_utf16` intersects the figure's lines (a block figure's whole span, an
-/// inline formula's line), or one of `revealed_lines` (0-based) lies in them. The one «is this
-/// figure live» rule (`inkuno_logic::markdown::live_figures`), so every platform folds alike.
-#[uniffi::export]
-pub fn live_figures(
-    text: String,
-    carets_utf16: Vec<Utf16Range>,
-    revealed_lines: Vec<u32>,
-) -> Vec<u32> {
-    let carets: Vec<std::ops::Range<usize>> = carets_utf16
-        .iter()
-        .map(|range| {
-            let start = byte_offset(&text, range.start_utf16);
-            let end = byte_offset(&text, range.start_utf16 + range.len_utf16);
-            start..end.max(start)
-        })
-        .collect();
-    let revealed: Vec<usize> = revealed_lines
-        .into_iter()
-        .map(|line| line as usize)
-        .collect();
-    md::live_figures(&text, &carets, &revealed)
-        .into_iter()
-        .map(|index| index as u32)
-        .collect()
-}
-
 /// Whether a figure spanning lines `first_line..=last_line` (0-based) shows its source, for a
 /// platform that already holds the figure's lines: the caret's line (if any) is in them, or one of
-/// `revealed_lines` is. The same rule as `live_figures` (`inkuno_logic::markdown::lines_live`).
+/// `revealed_lines` is. The core's rule (`inkuno_logic::markdown::lines_live`).
 #[uniffi::export]
 pub fn figure_lines_live(
     first_line: u32,
@@ -116,6 +81,16 @@ pub fn figure_lines_live(
         .map(|line| line as usize)
         .collect();
     md::lines_live(first_line as usize..last_line as usize, &carets, &revealed)
+}
+
+/// The 0-based line a tap on a drawn block figure spanning lines `first_line..=last_line` reveals:
+/// `fraction` is the tap's height within the drawing (0 at its top, 1 at its bottom, clamped).
+/// The tap scales across the body lines between the fences, never landing on a fence while the
+/// body is non-empty; an empty body keeps the opening line. The one tap rule
+/// (`inkuno_logic::markdown::figure_tap_line`), shared with the desktop editor.
+#[uniffi::export]
+pub fn figure_tap_line(first_line: u32, last_line: u32, fraction: f64) -> u32 {
+    md::figure_tap_line(first_line as usize, last_line as usize, fraction) as u32
 }
 
 /// A picture the note embeds (`![alt](src)`, `![[src]]`, `<img src>`), in UTF-16 over the text.
@@ -303,27 +278,15 @@ mod tests {
     }
 
     #[test]
-    fn live_figures_follow_the_caret_and_revealed_lines() {
-        // UTF-16 over "é $a$\n\n```mermaid\nB\n```": the formula (0), the diagram (1).
-        let text = "é $a$\n\n```mermaid\nB\n```".to_string();
-        let at = |start: u64| {
-            vec![Utf16Range {
-                start_utf16: start,
-                len_utf16: 0,
-            }]
-        };
-        // `é` is one unit and two bytes: unit 3 is inside `$a$`'s line.
-        assert_eq!(live_figures(text.clone(), at(3), vec![]), [0]);
-        assert_eq!(live_figures(text.clone(), at(6), vec![]), Vec::<u32>::new());
-        // The mermaid body line (unit 17) and a revealed line both make it live.
-        assert_eq!(live_figures(text.clone(), at(17), vec![]), [1]);
-        assert_eq!(live_figures(text.clone(), vec![], vec![3]), [1]);
-        // A selection from the formula's line into the blank line still reaches only the formula.
-        let span = vec![Utf16Range {
-            start_utf16: 2,
-            len_utf16: 4,
-        }];
-        assert_eq!(live_figures(text, span, vec![2]), [0, 1]);
+    fn a_tap_on_a_block_figure_lands_on_its_body_lines() {
+        // Lines 2..=5: body 3 and 4; the tap's height scales across them, clamped.
+        assert_eq!(figure_tap_line(2, 5, 0.), 3);
+        assert_eq!(figure_tap_line(2, 5, 0.5), 4);
+        assert_eq!(figure_tap_line(2, 5, 1.), 4);
+        assert_eq!(figure_tap_line(2, 5, 2.), 4);
+        assert_eq!(figure_tap_line(2, 5, f64::NAN), 3);
+        // An empty body keeps the opening line.
+        assert_eq!(figure_tap_line(2, 3, 0.9), 2);
     }
 
     #[test]
