@@ -437,6 +437,12 @@ final class InkunoWalkTests: XCTestCase {
         // 43 Long press: the same text takes a long press to edit, and the keyboard comes up with the accessory bar.
         plain.press(forDuration: 0.8)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a long press opens the keyboard")
+        // A fresh simulator (CI) greets its first keyboard with the slide-to-type tip, which covers the keyboard
+        // and the accessory bar until Continue.
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 2) {
+            tip.tap()
+        }
         shot("43-long-press-edit")
         // The accessory bar's Done (`editor.done`, AccessoryBar.swift) hides the keyboard again.
         let done = expect(app.buttons["editor.done"], "accessory bar Done")
