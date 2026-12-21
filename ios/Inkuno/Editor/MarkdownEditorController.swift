@@ -1611,9 +1611,10 @@ final class MarkdownEditorController: NSObject {
         ) {
             // A tap on a box edits even while reading: the text view is editable for this edit alone, so the
             // box flips without a caret and without the keyboard.
-            let wasEditable = textView.isEditable
             textView.isEditable = true
-            defer { textView.isEditable = wasEditable }
+            // Restore through applyEditability, so isSelectable returns too: while reading the tap edit
+            // must leave the view neither editable nor selectable, with no caret and no keyboard.
+            defer { applyEditability() }
             applyEdit(edit, keepSelection: true)
         }
     }
