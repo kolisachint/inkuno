@@ -247,6 +247,10 @@ final class InkunoWalkTests: XCTestCase {
         expect(optionsMenu, "the options menu in the Notes title row").tap()
         expect(app.buttons["New note here"], "New note here in the options menu").tap()
         expect(app.textViews["editor.text"], "new note editor")
+        // A blank note opens ready to write, keyboard up, and the note bar steps aside: Done puts the keyboard down.
+        expect(app.keyboards.firstMatch, "the keyboard on the blank new note")
+        expect(app.buttons["editor.done"], "the accessory bar's Done").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Done puts the keyboard down")
         // The note must finish loading, or leaving drops nothing and the count sticks.
         let options = expect(element(app, "note-options"), "note options of the new note")
         let loaded = Date().addingTimeInterval(10)
