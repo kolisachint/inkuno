@@ -11,6 +11,7 @@ mod editing;
 mod end_to_end;
 mod enlarge;
 mod feedback;
+mod figures;
 mod find_bar;
 mod floating;
 mod home_tasks;
