@@ -408,13 +408,19 @@ final class InkunoWalkTests: XCTestCase {
         let nestedEditor = expect(app.textViews["editor.text"], "Nested editor after the task row tap")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertEqual(app.keyboards.count, 0, "opening a task shows no keyboard")
-        // Whether the line is queryable depends on what the editor exposes: when it is not, the shot is the check.
+        // The task's line itself: queryable in the editor, and within the top third of the editor. Figures and
+        // tables above it land after the open, so the check polls briefly: the line must come to the top and stay.
         let line = labelContaining(app, "a task due:2026-11-22")
-        if !line.waitForExistence(timeout: 2) {
-            print("WALK-SOFT the task line is not queryable in the editor; the shot is the check")
-        } else if line.frame.minY > nestedEditor.frame.minY + nestedEditor.frame.height * 0.35 {
-            print("WALK-SOFT the task line is below the top third of the editor: \(line.frame) in \(nestedEditor.frame)")
+        XCTAssertTrue(line.waitForExistence(timeout: 2), "the task line is queryable in the editor")
+        let topThird = nestedEditor.frame.minY + nestedEditor.frame.height / 3
+        let landed = Date().addingTimeInterval(6)
+        while line.frame.minY > topThird, Date() < landed {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
+        XCTAssertLessThanOrEqual(line.frame.minY, topThird,
+                                 "the task line is within the top third of the editor: \(line.frame) in \(nestedEditor.frame)")
+        XCTAssertGreaterThanOrEqual(line.frame.minY, nestedEditor.frame.minY - 30,
+                                    "the task line is not scrolled past the top: \(line.frame) in \(nestedEditor.frame)")
         shot("41-task-open-top")
         goBack(app)
 
@@ -490,9 +496,7 @@ final class InkunoWalkTests: XCTestCase {
         let restored = app.textViews["editor.text"]
         let back = restored.waitForExistence(timeout: 10)
             && waitFor(restored, toContain: "Quick captures for the week", timeout: 10)
-        if !back {
-            print("WALK-SOFT Inbox did not come back after the relaunch")
-        }
+        XCTAssertTrue(back, "Inbox did not come back after the relaunch")
         shot("48-relaunch")
     }
 
