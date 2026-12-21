@@ -449,6 +449,9 @@ pub(super) struct Row {
     pub(super) drawn: bool,
     /// Inline formulas, drawn over their gaps in the line.
     pub(super) inline: Vec<Inline>,
+    /// Inline formulas of a live line, drawn in the preview strip under it: each one's x in the
+    /// strip (after the caption), its picture and its size on screen.
+    pub(super) preview: Vec<Inline>,
     /// The line opens a code block: it carries the copy button.
     pub(super) opens: bool,
     /// Room left under the last line of a table, or inside the fill of a code block or callout.
@@ -584,9 +587,22 @@ impl Row {
         self.image.is_some() && !self.drawn && !self.live && self.shaped.picture.is_some()
     }
 
-    /// Room taken under the line by its picture.
+    /// Room taken under the line by its preview strip: a gap, then the tallest formula in it.
+    pub(super) fn preview_height(&self) -> Pixels {
+        self.preview
+            .iter()
+            .fold(px(0.), |h, p| h.max(p.size.height))
+            .max(px(0.))
+            + if self.preview.is_empty() {
+                px(0.)
+            } else {
+                IMAGE_GAP
+            }
+    }
+
+    /// Room taken under the line by its picture and its preview strip.
     pub(super) fn below(&self) -> Pixels {
-        self.image_height()
+        self.image_height() + self.preview_height()
     }
 
     /// Top of the picture's band: at least as tall as the enlarge button, so that a tiny
@@ -1637,6 +1653,12 @@ impl Editor {
         };
         if self.laid_out.as_ref() != Some(&key) {
             self.laid_out = None;
+            // The text at the top of the view, before the layout moves the lines: after it, the view
+            // stays on it (`place`). Only a move that asks to be revealed keeps it; a load or a
+            // search jump places the view itself.
+            self.view_anchor = (self.reveal && !self.reveal_top)
+                .then(|| self.top_text())
+                .flatten();
             self.relayout(bounds, window, cx);
             // Tests redo the whole layout on the side, to find the reused one in it.
             #[cfg(any(test, feature = "test-support"))]
@@ -1701,6 +1723,13 @@ impl Editor {
     pub(super) fn relayout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let t = self.theme;
         let cursor = self.cursor();
+        // Every caret, and the revealed line's byte: whether a folded span shows its source is the
+        // core's rule (`md::span_live`), the same one iOS folds by. The spans themselves still come
+        // from the scans below (a code fence's too, which `md::figures` does not give).
+        let carets: Vec<Range<usize>> = std::iter::once(self.sel.clone())
+            .chain(self.more.iter().map(|(sel, _)| sel.clone()))
+            .collect();
+        let revealed_offsets: Vec<usize> = self.revealed.into_iter().collect();
         let width = (bounds.size.width - SIDE * 2.)
             .min(t.page.measure(t.size))
             .max(px(40.));
@@ -2064,6 +2093,7 @@ impl Editor {
                         enlarge: None,
                         drawn: false,
                         inline: Vec::new(),
+                        preview: Vec::new(),
                         opens: false,
                         gap: px(0.),
                         head: false,
@@ -2130,10 +2160,18 @@ impl Editor {
                             fold_span = Some((fenced[i].open..fenced[i].end, lang == "mermaid"));
                         }
                     } else if let Some((start, source)) = block.take() {
-                        // A diagram is drawn once the cursor has left the block, in a background task.
-                        let editing = (start..=offset + line.len()).contains(&cursor);
-                        let (k, look) = (key(0, &source), look.clone());
-                        drawing = cached(&mut old, &mut kept, k, editing, || {
+                        // A diagram is drawn in a background task, also while it is being edited:
+                        // its family is its place (the opening fence's byte), not its source, so the
+                        // last drawing of this block stays up — and only one job per block runs —
+                        // until the new source's drawing lands. An edit above the block moves its
+                        // start and the stale drawing with it is dropped for a frame.
+                        let family = {
+                            let mut hasher = Fast::default();
+                            (0u8, start).hash(&mut hasher);
+                            hasher.finish()
+                        };
+                        let (k, look) = ((key(0, &source).0, family), look.clone());
+                        drawing = cached(&mut old, &mut kept, k, false, || {
                             drawn(
                                 job(k, Arc::new(move || figure::mermaid(&source, &look).ok())),
                                 &before,
@@ -2316,6 +2354,7 @@ impl Editor {
                                 enlarge: None,
                                 drawn: false,
                                 inline: Vec::new(),
+                                preview: Vec::new(),
                                 opens: false,
                                 gap: px(0.),
                                 head: false,
@@ -2463,7 +2502,12 @@ impl Editor {
                 // the previous frame: typing only reprocesses the touched line.
                 // Typora-style: only the clicked or edited line shows its source (its markers).
                 // A plain cursor move (keyboard, search) does not reveal: it leaves `revealed` alone.
+                // Inline formulas are the exception (the core's live rule): a caret or selection on
+                // the line makes its `$…$` source show — and step char by char — while the line's
+                // other markers stay hidden until it is clicked or edited.
                 let live = self.shows_markers(offset);
+                let math_live = self.markers != Markers::None
+                    && md::span_live(&(offset..offset + line.len()), &carets, &revealed_offsets);
                 let composed = marked
                     .clone()
                     .filter(|m| m.start <= offset + line.len() && m.end >= offset);
@@ -2501,6 +2545,7 @@ impl Editor {
                         ),
                         (
                             live,
+                            math_live,
                             near,
                             f32::from(width).to_bits(),
                             f32::from(room).to_bits(),
@@ -2652,7 +2697,7 @@ impl Editor {
                         // figure is drawn over it (`Row::inline`). The gap is plain text, so its style is plain
                         // too. A formula that is invalid, or too wide for the gap, keeps its source.
                         let mut placed = Vec::new();
-                        if hide && !formulas.is_empty() {
+                        if hide && !math_live && !formulas.is_empty() {
                             let text_system = window.text_system();
                             let space = text_system
                                 .advance(text_system.resolve_font(&font(sans())), font_size, ' ')
@@ -2744,12 +2789,29 @@ impl Editor {
                             }
                             signs.sort_unstable_by_key(|sign| sign.0);
                         }
-                        let placed: Vec<(usize, String, bool, f32)> = placed
-                            .into_iter()
-                            .map(|(range, _, source, display, scale)| {
-                                (range.start, source, display, scale)
-                            })
-                            .collect();
+                        // On the caret's line the source shows, and its formulas are kept for the
+                        // preview strip under the line (`Row::preview`), at the same capped scale
+                        // as over their gaps.
+                        let placed: Vec<(usize, String, bool, f32)> = if placed.is_empty()
+                            && math_live
+                        {
+                            let (lh_px, em) = (f32::from(lh), t.size * MATH_SCALE);
+                            formulas
+                                .iter()
+                                .filter_map(|(range, source, display)| {
+                                    let (_, _, h) = figure::latex(source, *display, [0; 3], em)?;
+                                    let scale = (1.6 * lh_px / h).min(1.);
+                                    Some((range.start, source.clone(), *display, scale))
+                                })
+                                .collect()
+                        } else {
+                            placed
+                                .into_iter()
+                                .map(|(range, _, source, display, scale)| {
+                                    (range.start, source, display, scale)
+                                })
+                                .collect()
+                        };
                         let elide = if hide {
                             elided(line, prefix, kind, &flags)
                         } else if prefix_only && marker > md::indent_len(line) {
@@ -3078,7 +3140,12 @@ impl Editor {
                 // The inline formulas, each over its gap in the line (none on the caret's line).
                 // ponytail: an inline formula has no "enlarge" button yet: the button sits beside a figure
                 // under its line, and a formula in its sentence has no such place.
+                // On the caret's line the formulas preview in a strip under it, side by side after
+                // the caption (like iOS's), at most the column wide apiece; off it, over their gaps.
                 let mut inline = Vec::new();
+                let mut preview = Vec::new();
+                let mut strip_x =
+                    px(52.) * (t.size / Prefs::SIZE) + px(8.) * (t.size / Prefs::SIZE);
                 for (at, source, display, scale) in &made.formulas {
                     let k = key(1 + *display as u8, source);
                     let drawn = cached(&mut old, &mut kept, k, false, || {
@@ -3099,12 +3166,27 @@ impl Editor {
                         loading = true;
                         continue;
                     };
-                    inline.push(Inline {
-                        at: *at,
-                        image: rendered,
-                        size: size(s.width * *scale, s.height * *scale),
-                        room: px(figure::FORMULA_ROOM * t.size * MATH_SCALE * scale),
-                    });
+                    if math_live {
+                        let fit =
+                            ((width - quote_base - strip_x).max(px(0.)) / s.width).min(*scale);
+                        let size = size(s.width * fit, s.height * fit);
+                        preview.push(Inline {
+                            // The strip x rides in `at` (whole pixels): a preview is laid out,
+                            // not addressed by a text byte like an inline formula.
+                            at: f32::from(strip_x) as usize,
+                            image: rendered,
+                            size,
+                            room: px(0.),
+                        });
+                        strip_x += size.width + px(8.) * (t.size / Prefs::SIZE);
+                    } else {
+                        inline.push(Inline {
+                            at: *at,
+                            image: rendered,
+                            size: size(s.width * *scale, s.height * *scale),
+                            room: px(figure::FORMULA_ROOM * t.size * MATH_SCALE * scale),
+                        });
+                    }
                 }
                 // A figure taller than the line makes the line taller, centred on its text.
                 let grow = inline
@@ -3297,7 +3379,7 @@ impl Editor {
                 let fold = match &fold_span {
                     None => Fold::None,
                     Some((span, whole)) => {
-                        let shown = (span.start..=span.end).contains(&cursor);
+                        let shown = md::span_live(span, &carets, &revealed_offsets);
                         if shown {
                             Fold::Show(span.clone())
                         } else if *whole {
@@ -3353,6 +3435,7 @@ impl Editor {
                     enlarge,
                     drawn,
                     inline,
+                    preview,
                     opens,
                     gap: below,
                     head,
@@ -3381,7 +3464,7 @@ impl Editor {
                 {
                     row.gap += grid::SCROLL_ROOM;
                 }
-                let height = row.height + row.image_height() + row.gap;
+                let height = row.height + row.below() + row.gap;
                 rows.push(Row { height, ..row });
                 y += height;
                 offset += line.len() + 1;
@@ -3609,6 +3692,17 @@ impl Editor {
         self.cells = cells;
     }
 
+    /// The text at the top of the view, and how far it is below the view's top: the first line that
+    /// ends below the scroll position.
+    pub(super) fn top_text(&self) -> Option<(usize, Pixels)> {
+        let r = self
+            .rows
+            .partition_point(|row| row.y + row.height <= self.scroll_y)
+            .min(self.rows.len().checked_sub(1)?);
+        let row = &self.rows[r];
+        Some((row.start, row.y - self.scroll_y))
+    }
+
     /// What depends on scrolling and the window size, and is redone every frame:
     /// view, table frames, clickable zones.
     pub(super) fn place(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
@@ -3630,6 +3724,13 @@ impl Editor {
         } else {
             TOP.max(self.strip)
         };
+        // A fold opening or closing under the caret changes the height of the lines above it: the
+        // view moves with the text it was showing, not to the caret (which jumped to the top before).
+        if let Some((at, offset)) = self.view_anchor.take()
+            && let Some(r) = self.row_at(at)
+        {
+            self.scroll_y = self.rows[r].y - offset;
+        }
         if reveal {
             let c = self.cursor();
             if let Some(r) = self.row_at(c) {
@@ -4205,7 +4306,298 @@ mod tests {
         (text, row.live)
     }
 
+    #[gpui::test]
+    fn a_fold_opening_under_the_caret_keeps_the_view(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // Enough lines above and below the diagram to scroll in a test window.
+        let fill = (0..40).map(|i| format!("line {i}\n")).collect::<String>();
+        let text = format!("{fill}```mermaid\ngraph TD\nA-->B\nC-->D\n```\n{fill}");
+        // Below the diagram, at the start of the line after its closing fence.
+        let below = text.find("```\nline 0").unwrap() + 4;
+        editor.update(cx, |e, cx| e.load(text.clone(), below, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        // Scroll the diagram into view, a little below the top.
+        let start = text.find("```mermaid").unwrap();
+        editor.update(cx, |e, _| {
+            let r = e.rows.iter().find(|r| r.start == start).unwrap();
+            e.scroll_y = (r.y - px(60.)).max(px(0.));
+        });
+        let before = editor.read_with(cx, |e, _| e.scroll_y);
+        assert!(f32::from(before) > 0., "scrolled");
+        // Up, onto the closing fence: the diagram's lines open (they were one image), which pushes
+        // the caret's line down by their height. The view stays where it was.
+        editor.update(cx, |e, cx| e.go(Motion::Up, false, cx));
+        draw(cx);
+        let after = editor.read_with(cx, |e, _| e.scroll_y);
+        assert!(
+            (f32::from(after) - f32::from(before)).abs() < 2.,
+            "view moved: {before:?} -> {after:?}"
+        );
+        // The caret is on a line of the diagram, and visible.
+        let (caret, view) = editor.read_with(cx, |e, _| {
+            let r = e.row_at(e.cursor()).unwrap();
+            (e.rows[r].y + e.rows[r].pad, e.viewport.size.height)
+        });
+        assert!(caret >= after && caret - after < view, "caret in view");
+    }
+
+    #[gpui::test]
+    fn arrows_land_on_a_folded_diagrams_body_lines(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 above, 1 blank, 2 fence, 3..5 body, 6 fence, 7 blank, 8 below.
+        let text = "above\n\n```mermaid\ngraph TD\nA-->B\nC-->D\n```\n\nbelow\n";
+        editor.update(cx, |e, cx| e.load(text.to_string(), 0, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(text);
+        let line = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                lines
+                    .iter()
+                    .position(|l| *l == e.line_range(e.cursor()).start)
+                    .unwrap()
+            })
+        };
+        let go = |cx: &mut gpui::VisualTestContext, m: Motion| {
+            editor.update(cx, |e, cx| e.go(m, false, cx));
+            draw(cx);
+        };
+        // Down into the folded diagram: its first body line, source showing — not the fence.
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 1);
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 3, "first body line");
+        let whole = editor.read_with(cx, |e, _| {
+            e.rows
+                .iter()
+                .find(|r| r.start == lines[3])
+                .unwrap()
+                .fold
+                .whole()
+        });
+        assert!(!whole, "the source shows");
+        // Then every source line in turn, fence and all, out the bottom.
+        for want in [4, 5, 6, 7] {
+            go(cx, Motion::Down);
+            assert_eq!(line(cx), want);
+        }
+        // Up out of the folded diagram: its last body line first.
+        go(cx, Motion::Down);
+        assert_eq!(line(cx), 8);
+        go(cx, Motion::Up);
+        assert_eq!(line(cx), 7);
+        go(cx, Motion::Up);
+        assert_eq!(line(cx), 5, "last body line");
+        for want in [4, 3, 2, 1, 0] {
+            go(cx, Motion::Up);
+            assert_eq!(line(cx), want);
+        }
+    }
+
+    #[gpui::test]
+    fn clicking_a_folded_formula_lands_on_the_clicked_line(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 above, 1 blank, 2 $$, 3..5 body, 6 $$, 7 blank, 8 below.
+        let text = "above\n\n$$\nx^2\n+ y^2\n= z^2\n$$\n\nbelow\n";
+        editor.update(cx, |e, cx| e.load(text.to_string(), 0, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(text);
+        // A point in the drawn formula, `frac` of the way down its image.
+        let spot = |cx: &mut gpui::VisualTestContext, frac: f32| {
+            editor.read_with(cx, |e, _| {
+                let row = e.rows.iter().find(|r| r.start == lines[6]).unwrap();
+                let (_, s) = row.image.as_ref().expect("the formula is drawn");
+                e.origin + point(e.width / 2., row.image_top() + s.height * frac)
+            })
+        };
+        // The caret's line after clicking there.
+        let clicked = |cx: &mut gpui::VisualTestContext, frac: f32| {
+            // Back above the block, so it folds again before the click.
+            editor.update(cx, |e, cx| e.place_cursor(0, cx));
+            draw(cx);
+            let at = spot(cx, frac);
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
+            draw(cx);
+            editor.read_with(cx, |e, _| {
+                lines
+                    .iter()
+                    .position(|l| *l == e.line_range(e.cursor()).start)
+                    .unwrap()
+            })
+        };
+        assert_eq!(clicked(cx, 0.85), 5, "low in the image: the last body line");
+        assert_eq!(
+            clicked(cx, 0.1),
+            3,
+            "high in the image: the first body line"
+        );
+        assert_eq!(clicked(cx, 0.5), 4, "midway: the middle body line");
+    }
+
+    #[gpui::test]
+    fn inline_math_previews_under_the_live_line(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        let text = "Euler $e^{i\\pi}$ and $x^2$.\n\nplain".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let strip = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                let r = e.rows.iter().find(|r| r.start == 0).unwrap();
+                (
+                    r.inline.len(),
+                    r.preview.len(),
+                    r.preview_height(),
+                    r.height,
+                )
+            })
+        };
+        // Off the caret: the formulas draw over their gaps, no strip.
+        let (inline, preview, strip_h, _) = strip(cx);
+        assert_eq!((inline, preview), (2, 0));
+        assert_eq!(strip_h, px(0.));
+        // On the line (a plain keyboard move): the source shows and both formulas preview under it.
+        editor.update(cx, |e, cx| e.place_cursor(8, cx));
+        draw(cx);
+        let (inline, preview, strip_h, height) = strip(cx);
+        assert_eq!(
+            (inline, preview),
+            (0, 2),
+            "every formula of the line previews"
+        );
+        assert!(strip_h > px(0.), "the strip takes room: {strip_h:?}");
+        // The previews sit side by side after the caption, inside the row.
+        let xs = editor.read_with(cx, |e, _| {
+            e.rows[0]
+                .preview
+                .iter()
+                .map(|p| (p.at, p.size.width))
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            xs[0].0 > 0 && xs[1].0 > xs[0].0 + f32::from(xs[0].1) as usize,
+            "{xs:?}"
+        );
+        assert!(height > px(20.), "the line grew by the strip: {height:?}");
+    }
+
+    #[gpui::test]
+    fn a_diagram_keeps_its_drawing_while_it_is_edited(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // 0 fence, 1..3 body, 4 fence, 5 blank, 6 below.
+        let text = "```mermaid\ngraph TD\nA-->B\nC-->D\n```\n\nbelow\n".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+        };
+        draw(cx);
+        cx.run_until_parked();
+        draw(cx);
+        let drawing = |cx: &mut gpui::VisualTestContext| {
+            editor.read_with(cx, |e, _| {
+                let lines = starts(&e.content);
+                let r = e.rows.iter().find(|r| r.start == lines[4]).unwrap();
+                (r.image.is_some(), r.image_height())
+            })
+        };
+        let (drawn, height) = drawing(cx);
+        assert!(drawn && height > px(0.), "the diagram is drawn folded");
+        // Step inside and type: the source changed and its new drawing is still being made, but
+        // the last one stays under the source — the preview does not vanish mid-edit.
+        let body_end = text.find("A-->B").unwrap() + 4;
+        editor.update(cx, |e, cx| {
+            e.place_cursor(body_end, cx);
+            e.edit(body_end..body_end, "2", cx);
+        });
+        draw(cx);
+        let (drawn, height) = drawing(cx);
+        assert!(
+            drawn && height > px(0.),
+            "still drawn while editing: {height:?}"
+        );
+    }
+
     /// Start of each line of `text`, in order.
+    #[gpui::test]
+    fn inline_math_shows_its_source_on_the_carets_line(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        let text = "Euler $e^{i\\pi}$ and **bold**.\n\nplain".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(&text);
+        let shown =
+            |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| displayed(e, lines[0]));
+        let inline =
+            |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| e.rows[0].inline.len());
+        // Off the caret the formula is drawn over its gap: the source is not in the line.
+        let (off, live) = shown(cx);
+        assert!(!live && !off.contains('$'), "off the caret: {off:?}");
+        assert_eq!(inline(cx), 1, "drawn over its gap");
+        // A plain keyboard move onto the line (no click, no edit) shows the source, char by char:
+        // every byte of the line round-trips through its screen positions, the formula included.
+        editor.update(cx, |e, cx| e.place_cursor(lines[0] + 8, cx));
+        draw(cx);
+        let (on, live) = shown(cx);
+        assert!(!live, "the line's other markers stay rendered");
+        assert!(on.contains("$e^{i\\pi}$"), "source shows: {on:?}");
+        assert!(!on.contains("**"), "bold markers stay hidden: {on:?}");
+        assert_eq!(inline(cx), 0, "nothing drawn over the source");
+        // Every byte of the formula's source is addressable: the arrows step through it.
+        let formula = text.find("$e^{i\\pi}$").unwrap();
+        let roundtrip = editor.read_with(cx, |e, _| {
+            (formula..formula + "$e^{i\\pi}$".len())
+                .map(|i| e.index_at(e.point_of(i).unwrap()))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            roundtrip,
+            (formula..formula + "$e^{i\\pi}$".len()).collect::<Vec<_>>()
+        );
+        // Moving away hides it again.
+        editor.update(cx, |e, cx| e.place_cursor(lines[2] + 1, cx));
+        draw(cx);
+        let (off, _) = shown(cx);
+        assert!(!off.contains('$'), "off again: {off:?}");
+        assert_eq!(inline(cx), 1);
+    }
+
     #[gpui::test]
     fn a_blank_line_between_blocks_is_a_nine_pixel_gap(cx: &mut gpui::TestAppContext) {
         cx.update(crate::ui::assets::init_fonts);
@@ -5447,7 +5839,8 @@ mod tests {
     }
 
     /// Off the caret, every inline formula of a line hides its source, and is drawn over the gap
-    /// it leaves in the sentence; on the caret, the source shows and nothing is drawn.
+    /// it leaves in the sentence; on the caret, the source shows, nothing draws over it, and the
+    /// formulas preview in the strip under the line.
     #[gpui::test]
     fn inline_formulas_fold_their_source_and_draw_in_the_line(cx: &mut gpui::TestAppContext) {
         let text = "Intro\n\nSoit $x^2$ et $E = mc^2$ ici.\n\nOutro\n";
@@ -5480,9 +5873,11 @@ mod tests {
         editor.read_with(cx, |e, _| {
             assert_eq!(
                 state(e),
-                (0, 0, 0),
-                "the caret's line shows its source, drawn nowhere else"
+                (2, 0, 0),
+                "the caret's line shows its source; its formulas are kept for the preview strip"
             );
+            let r = e.rows.iter().find(|r| r.start == line).unwrap();
+            assert_eq!(r.preview.len(), 2, "both formulas preview under the line");
         });
     }
 

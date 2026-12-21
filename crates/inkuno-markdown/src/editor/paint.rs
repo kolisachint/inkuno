@@ -880,6 +880,34 @@ impl Editor {
                     .paint_image(at, at, Corners::default(), inline.image.clone(), 0, false)
                     .ok();
             }
+            // A live line's inline formulas preview in a strip under it, after their caption, each
+            // centred in the strip: the source stays readable above while the rendering shows.
+            if !row.preview.is_empty() {
+                let strip_h = row.preview_height() - IMAGE_GAP;
+                let strip_top =
+                    o.y + row.y + row.height - row.gap - row.preview_height() + IMAGE_GAP;
+                label(tr("Preview", "Aperçu"), t.soft, window)
+                    .paint(
+                        point(o.x + row.inset, strip_top + (strip_h - px(18.)) / 2.),
+                        px(18.),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    )
+                    .ok();
+                for preview in &row.preview {
+                    let at = block(
+                        row.inset + px(preview.at as f32),
+                        strip_top + (strip_h - preview.size.height) / 2.,
+                        preview.size.width,
+                        preview.size.height,
+                    );
+                    window
+                        .paint_image(at, at, Corners::default(), preview.image.clone(), 0, false)
+                        .ok();
+                }
+            }
             // Footnote references off the caret: their numbers, raised over the gap their source left.
             for foot in &row.shaped.foots {
                 let p = row.pos(foot.at);
