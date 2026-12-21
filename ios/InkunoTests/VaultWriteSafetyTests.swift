@@ -39,13 +39,13 @@ final class VaultWriteSafetyTests: XCTestCase {
     func testRelinkApplyRereadsFreshText() throws {
         let renamed = try touch("Final.md", "# Final\n")
         let linking = try touch("Journal.md", "See [[Draft]] and [the draft](Draft.md).\n")
-        let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
-        XCTAssertEqual(plan.rewrites.map(\.path), ["Journal.md"])
+        let planned = try XCTUnwrap(store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed))
+        XCTAssertEqual(planned.plan.rewrites.map(\.path), ["Journal.md"])
 
         // The edit made after the plan was read.
         try Data("See [[Draft]] and [the draft](Draft.md).\nkeep me\n".utf8).write(to: linking)
 
-        store.applyRelink(plan)
+        store.applyRelink(planned)
         XCTAssertEqual(
             try store.readNote(at: linking),
             "See [[Final]] and [the draft](Final.md).\nkeep me\n"
@@ -78,18 +78,22 @@ final class VaultWriteSafetyTests: XCTestCase {
 
     // MARK: Task flip / undo
 
-    /// An edit to another line made after the task was listed survives the flip: the flip reads the
-    /// note afresh and saves through the conflict-aware save, so the external line is kept.
+    /// An edit to another line landing after the flip's own read (the `afterRead` seam writes it there,
+    /// deterministically, in the race window between the read and the save) survives the flip: the save is
+    /// conflict-aware, so the flip merges instead of writing its stale-based text over the edit — a plain
+    /// `writeNote` of the flipped text would lose the external line.
     func testFlipPreservesExternalEditToAnotherLine() async throws {
         let note = try touch("Tasks.md", "- [ ] Buy milk\nplain\n")
         let task = try XCTUnwrap(tasksInNote(text: try store.readNote(at: note)).first)
-        try Data("- [ ] Buy milk\nexternal\nplain\n".utf8).write(to: note)
 
-        let tick = try await TaskBook.shared.flip(
-            path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store
+        let tick = try await TaskBook().flip(
+            path: "Tasks.md", line: 0, expecting: task.text, today: "2026-12-21", in: store,
+            afterRead: {
+                try? Data("- [ ] Buy milk\nexternal\n".utf8).write(to: note)
+            }
         )
         XCTAssertTrue(tick.done)
-        XCTAssertEqual(try store.readNote(at: note), "- [x] Buy milk\nexternal\nplain\n")
+        XCTAssertEqual(try store.readNote(at: note), "- [x] Buy milk\nexternal\n")
     }
 
     /// The task line itself changed outside the list: the flip refuses and writes nothing.
@@ -109,23 +113,31 @@ final class VaultWriteSafetyTests: XCTestCase {
         XCTAssertEqual(try store.readNote(at: note), "- [ ] Buy oat milk\n")
     }
 
-    /// Undoing a roll puts the line back and leaves an edit to another line alone.
+    /// Undoing a roll puts the line back, and an edit to another line landing after undo's own read (the
+    /// `afterRead` seam again) survives: a plain `writeNote` of the restored text would lose it.
     func testUndoRollRestoresTheLineAndKeepsExternalEdits() async throws {
-        let note = try touch("Tasks.md", "external\n- [x] Water plants\n")
+        let note = try touch("Tasks.md", "- [x] Water plants\nplain\n")
         let tick = TaskBook.Tick(done: false, lineBefore: "- [ ] Water plants", lineAfter: "- [x] Water plants")
-        try await TaskBook.shared.undoRoll(path: "Tasks.md", line: 1, tick: tick, in: store)
-        XCTAssertEqual(try store.readNote(at: note), "external\n- [ ] Water plants\n")
+        try await TaskBook().undoRoll(
+            path: "Tasks.md", line: 0, tick: tick, in: store,
+            afterRead: {
+                try? Data("- [x] Water plants\nexternal\n".utf8).write(to: note)
+            }
+        )
+        XCTAssertEqual(try store.readNote(at: note), "- [ ] Water plants\nexternal\n")
     }
 
     // MARK: Boot and placeholder notes
 
-    /// The bookmark resolved but the vault cannot be walked at the first index load: the vault is
-    /// forgotten and the error latched, so the app returns to onboarding rather than an empty vault.
+    /// A vault restored at launch (the test seam stands in for `restoreBookmark`) whose folder cannot be
+    /// walked at the first index load: the vault is forgotten, its saved bookmark removed even though this
+    /// store holds no security scope, and the error latched, so the app returns to onboarding rather than
+    /// an empty vault.
     func testInitialLoadFailureClearsTheVault() async throws {
         let file = try touch("NotAFolder.md", "x\n")
-        let broken = VaultStore(
-            vaultURL: file, defaults: UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
-        )
+        let defaults = UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
+        defaults.set(Data([1]), forKey: VaultStore.bookmarkKey)
+        let broken = VaultStore(vaultURL: file, defaults: defaults, restoredAtLaunch: true)
         do {
             _ = try await broken.loadIndex()
             XCTFail("expected the initial load to throw")
@@ -134,7 +146,28 @@ final class VaultWriteSafetyTests: XCTestCase {
         }
         XCTAssertNil(broken.vaultURL)
         XCTAssertFalse(broken.hasVault)
+        XCTAssertNil(defaults.data(forKey: VaultStore.bookmarkKey), "the bookmark is forgotten")
         XCTAssertEqual(broken.lastError, "The notes folder could not be opened. Choose it again.")
+    }
+
+    /// The same failed first load for a vault that was not restored at launch (chosen or set up this
+    /// session, its index dropped by a folder move, say): the vault and its bookmark stay, so a transient
+    /// failure does not send the user back to onboarding.
+    func testFailedLoadAfterNonRestoreSetupKeepsTheVault() async throws {
+        let file = try touch("NotAFolder.md", "x\n")
+        let defaults = UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
+        defaults.set(Data([1]), forKey: VaultStore.bookmarkKey)
+        let broken = VaultStore(vaultURL: file, defaults: defaults)
+        do {
+            _ = try await broken.loadIndex()
+            XCTFail("expected the initial load to throw")
+        } catch {
+            // The load failed; what matters is the vault state it leaves behind.
+        }
+        XCTAssertEqual(broken.vaultURL, file)
+        XCTAssertTrue(broken.hasVault)
+        XCTAssertNotNil(defaults.data(forKey: VaultStore.bookmarkKey), "the bookmark is kept")
+        XCTAssertNil(broken.lastError)
     }
 
     /// A note still in iCloud is left out of the index inputs and of the recorded dates — it is not

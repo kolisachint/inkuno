@@ -96,16 +96,19 @@ final class TaskBook {
     /// `expecting` is given, the line must still hold a task with that text, or nothing is written. An open repeating
     /// task (`every Friday`) is not checked: its due date moves to the next day of its repeat, as Todoist does.
     /// The write goes through the conflict-aware `saveNote` with the fresh text as base: an edit landing after
-    /// the read above merges, or is kept in a conflict copy, instead of being overwritten by the flip.
+    /// the read above merges, or is kept in a conflict copy, instead of being overwritten by the flip. `afterRead`,
+    /// when given, runs after that read and before the save: the seam a test uses to land an external edit in
+    /// exactly the race window the conflict-aware save exists for. Production callers pass nothing.
     @discardableResult
     func flip(path: String, line: UInt32, expecting: String?, today: String = DayISO.of(.now),
-              in vault: VaultStore) async throws -> Tick {
+              in vault: VaultStore, afterRead: (() -> Void)? = nil) async throws -> Tick {
         guard let url = vault.noteURL(path: path) else { throw VaultError.noVault }
         let text = try await vault.readNoteInBackground(at: url)
         guard let task = tasksInNote(text: text).first(where: { $0.line == line }),
               expecting == nil || task.text == expecting,
               let flipped = completeTaskLine(text: text, line: line, todayIso: today)
         else { throw TaskBookError.moved }
+        afterRead?()
         let outcome = try vault.saveNote(flipped, to: url, base: text)
         let written: String
         if case .merged(let merged) = outcome { written = merged } else { written = flipped }
@@ -121,7 +124,9 @@ final class TaskBook {
     /// Puts back the line of a repeating task a tick moved on, only while the line is still the one the tick wrote:
     /// an edit since then is left alone. The write goes through the conflict-aware `saveNote` with the fresh
     /// text as base, as `flip` does, so an edit landing after the read is merged or kept, not overwritten.
-    func undoRoll(path: String, line: UInt32, tick: Tick, in vault: VaultStore) async throws {
+    /// `afterRead` is `flip`'s seam: it runs after the fresh read, before the save. Production passes nothing.
+    func undoRoll(path: String, line: UInt32, tick: Tick, in vault: VaultStore,
+                  afterRead: (() -> Void)? = nil) async throws {
         guard let before = tick.lineBefore, let after = tick.lineAfter else { return }
         guard let url = vault.noteURL(path: path) else { throw VaultError.noVault }
         let text = try await vault.readNoteInBackground(at: url)
@@ -129,6 +134,7 @@ final class TaskBook {
         guard Int(line) < lines.count, lines[Int(line)] == after else { throw TaskBookError.moved }
         lines[Int(line)] = before
         let restored = lines.joined(separator: "\n")
+        afterRead?()
         let outcome = try vault.saveNote(restored, to: url, base: text)
         if case .merged(let merged) = outcome {
             cache[path] = Cached(modified: Self.modified(of: url), text: merged)
