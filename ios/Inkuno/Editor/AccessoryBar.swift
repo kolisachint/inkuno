@@ -9,6 +9,9 @@ enum EditorAccessoryAction {
 /// The bar above the keyboard: `/ # - task indent outdent undo`, then Done at the right, which puts the keyboard away
 /// (prototype v6.1: the note's bar comes back). A bullet, not a `[[` link: bullets are far more common on the phone,
 /// and a link to a note is one `/` away (Insert block). 44 pt, on the InkColor tokens.
+///
+/// Every key is the same fixed-width button, and the stack spreads them evenly from the leading inset to Done, so the
+/// row reads as one rhythm rather than a cluster at the left. Symbols and the text keys share one point size and weight.
 final class EditorAccessoryBar: UIView {
     var onAction: ((EditorAccessoryAction) -> Void)?
 
@@ -24,6 +27,14 @@ final class EditorAccessoryBar: UIView {
         (.undo, nil, "arrow.uturn.backward", "Undo"),
     ]
 
+    /// The point size and weight of every key's glyph, symbol or text: one size, so the keys look alike.
+    private static let keySize: CGFloat = 18
+    private static let keyWeight = UIImage.SymbolWeight.medium
+    /// The fixed width of one key button: the same for all, so the gaps between them are equal.
+    private static let keyWidth: CGFloat = 40
+    /// The room before the first key and after Done.
+    private static let edgeInset: CGFloat = 8
+
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
         autoresizingMask = .flexibleWidth
@@ -32,7 +43,9 @@ final class EditorAccessoryBar: UIView {
         let buttons = Self.items.enumerated().map { index, item in makeButton(index, item) }
         let stack = UIStackView(arrangedSubviews: buttons)
         stack.axis = .horizontal
-        stack.distribution = .fillEqually
+        // Equal fixed-width keys, spread evenly across the bar from the leading inset to Done.
+        stack.distribution = .equalSpacing
+        stack.alignment = .fill
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         // Done, in the accent, as text: it hides the keyboard (`hideKeyboard`).
@@ -56,9 +69,9 @@ final class EditorAccessoryBar: UIView {
         addSubview(done)
         addSubview(hairline)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: done.leadingAnchor),
-            done.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.edgeInset),
+            stack.trailingAnchor.constraint(equalTo: done.leadingAnchor, constant: -Self.edgeInset),
+            done.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.edgeInset),
             done.topAnchor.constraint(equalTo: topAnchor),
             done.bottomAnchor.constraint(equalTo: bottomAnchor),
             doneWidth,
@@ -83,14 +96,20 @@ final class EditorAccessoryBar: UIView {
         let button = UIButton(type: .system)
         if let title = item.title {
             button.setTitle(title, for: .normal)
-            button.titleLabel?.font = .monospacedSystemFont(ofSize: 17, weight: .medium)
+            button.titleLabel?.font = .monospacedSystemFont(ofSize: Self.keySize, weight: .medium)
         }
         if let symbol = item.symbol {
-            button.setImage(UIImage(systemName: symbol), for: .normal)
+            let configuration = UIImage.SymbolConfiguration(pointSize: Self.keySize, weight: Self.keyWeight)
+            button.setImage(UIImage(systemName: symbol, withConfiguration: configuration), for: .normal)
         }
         button.tintColor = UIColor(InkColor.icon)
+        // The glyph stays centred in its button, at the same size whether it is a symbol or a text key.
+        button.contentHorizontalAlignment = .center
+        button.contentVerticalAlignment = .center
         button.accessibilityLabel = item.label
         button.tag = index
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: Self.keyWidth).isActive = true
         button.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
         return button
     }

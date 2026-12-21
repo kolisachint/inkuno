@@ -410,6 +410,11 @@ public enum InkMetrics {
     public static let headerContentSpacing: CGFloat = 16
 
     public static let rowMinHeight: CGFloat = 44
+    /// A row of the Notes tab's tree (and the palette's note rows): tighter than `rowMinHeight` so more of the vault
+    /// fits at a glance.
+    public static let treeRowMinHeight: CGFloat = 36
+    /// The top and bottom list row insets of a tree row (the list's own room around a row is much larger).
+    public static let treeRowInsetV: CGFloat = 4
     public static let rowPaddingH: CGFloat = 14
     public static let rowPaddingV: CGFloat = 8
 

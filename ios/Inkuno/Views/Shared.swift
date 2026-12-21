@@ -70,7 +70,7 @@ struct NoteRow: View {
             Image(systemName: entry.notDownloaded ? "icloud.and.arrow.down" : "doc.text")
                 .frame(width: InkMetrics.markerIconSize)
                 .foregroundStyle(InkColor.icon)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(entry.title)
                     .font(InkType.rowTitle)
                     .foregroundStyle(InkColor.ink)
@@ -91,7 +91,7 @@ struct NoteRow: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
     }
 }
 

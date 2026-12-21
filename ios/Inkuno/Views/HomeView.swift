@@ -161,8 +161,9 @@ struct HomeView: View {
     // MARK: Parts
 
     /// The header: the date eyebrow in the accent colour, above a row with the big serif "Home" title and the compose
-    /// button at its right, centred on the title line. As the prototype's `.hhead` sets them (13 pt SemiBold eyebrow
-    /// 2 pt above a 38 pt serif title at -0.02 em, 22 pt in). The tab root hides the system bar, so the button lives here.
+    /// and settings buttons at its right, centred on the title line. As the prototype's `.hhead` sets them (13 pt SemiBold
+    /// eyebrow 2 pt above a 38 pt serif title at -0.02 em, 22 pt in). The tab root hides the system bar, so the buttons
+    /// live here: compose writes a new note, and the gear opens the Settings screen the Notes tab's list used to link to.
     private var eyebrow: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(Self.weekdayLine(.now))
@@ -187,6 +188,16 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("New note")
                 .accessibilityIdentifier("home.newNote")
+                Button {
+                    path.append(.settings)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("home.settings")
             }
         }
         .padding(.horizontal, 22)
