@@ -485,8 +485,9 @@ final class VaultStore {
         return try rebuildIndex()
     }
 
-    /// Reads every note of the vault and builds the index from them, on the calling (main) thread. A note that
-    /// cannot be read is indexed with an empty body.
+    /// Reads every note of the vault and builds the index from them, on the calling (main) thread. A downloaded
+    /// note that cannot be read is indexed with an empty body; a note still in iCloud is left out of the index
+    /// (it stays listed).
     @discardableResult
     func rebuildIndex() throws -> VaultIndex {
         guard let root = vaultURL else { throw VaultError.noVault }
@@ -500,7 +501,10 @@ final class VaultStore {
 
     /// The index, read in the background. The first call builds it from every note; with `refresh`, a built index
     /// reads again only the notes whose modification date moved, and drops the notes gone (a sync from another
-    /// device). Concurrent calls share one read; the index already built answers searches meanwhile.
+    /// device). Concurrent calls share one read; the index already built answers searches meanwhile. When that
+    /// first build fails and no index was ever built (the bookmark resolved but the vault cannot be read), the
+    /// vault is forgotten and `lastError` set, as `restoreBookmark` does on failure, so the app returns to
+    /// onboarding instead of showing an empty vault; a failed later refresh leaves the vault and its index alone.
     @discardableResult
     func loadIndex(refresh: Bool = false) async throws -> VaultIndex {
         if let index, !refresh { return index }
@@ -541,13 +545,27 @@ final class VaultStore {
         }
         indexLoad = load
         defer { indexLoad = nil }
-        return try await load.value
+        do {
+            return try await load.value
+        } catch {
+            // Only the initial build, and only while that vault is still the chosen one (a vault chosen
+            // during the load is not this load's to forget) and no index landed meanwhile.
+            if current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
+                if scopedURL != nil {
+                    defaults.removeObject(forKey: Self.bookmarkKey)
+                    stopScopedAccess()
+                }
+                vaultURL = nil
+                lastError = "The notes folder could not be opened. Choose it again."
+            }
+            throw error
+        }
     }
 
     /// The notes `notes` holds, read for the index: those whose date differs from `known` (all of them when
     /// `known` is empty), several at once since a coordinated read can wait on the file provider. Off the main
-    /// thread. Returns the notes read and every note's date.
-    nonisolated private static func readIndex(
+    /// thread. Returns the downloaded notes read and every downloaded note's date.
+    nonisolated static func readIndex(
         root: URL, notes: [VaultEntry], known: [String: Date?]
     ) throws -> (inputs: [NoteInput], dates: [String: Date?]) {
         let rootPath = canonicalPath(root)
@@ -557,6 +575,12 @@ final class VaultStore {
             let path = canonicalPath(entry.url)
             guard path.hasPrefix(rootPath + "/") else { continue }
             let relative = String(path.dropFirst(rootPath.count + 1))
+            // A note still in iCloud stays listed (the walk keeps it) but is not indexed: an empty body
+            // is not its content, and its date is not recorded, so once it downloads it reads as new —
+            // as the stamp cache refuses a text for a file it cannot stat. A downloaded note that becomes
+            // a placeholder drops out of `dates`, so a refresh takes it out of the index instead of
+            // indexing "" for it.
+            if entry.notDownloaded { continue }
             dates[relative] = entry.modified
             if known[relative] == nil || known[relative]! != entry.modified {
                 stale.append((relative, entry))
@@ -565,7 +589,7 @@ final class VaultStore {
         let bodies = Slots<String>(count: stale.count, empty: "")
         DispatchQueue.concurrentPerform(iterations: stale.count) { i in
             let entry = stale[i].entry
-            bodies.set(i, entry.notDownloaded ? "" : ((try? coordinatedNoteText(at: entry.url)) ?? ""))
+            bodies.set(i, (try? coordinatedNoteText(at: entry.url)) ?? "")
         }
         let read = bodies.values
         let inputs = stale.enumerated().map { i, note in

@@ -116,4 +116,39 @@ final class VaultWriteSafetyTests: XCTestCase {
         try await TaskBook.shared.undoRoll(path: "Tasks.md", line: 1, tick: tick, in: store)
         XCTAssertEqual(try store.readNote(at: note), "external\n- [ ] Water plants\n")
     }
+
+    // MARK: Boot and placeholder notes
+
+    /// The bookmark resolved but the vault cannot be walked at the first index load: the vault is
+    /// forgotten and the error latched, so the app returns to onboarding rather than an empty vault.
+    func testInitialLoadFailureClearsTheVault() async throws {
+        let file = try touch("NotAFolder.md", "x\n")
+        let broken = VaultStore(
+            vaultURL: file, defaults: UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
+        )
+        do {
+            _ = try await broken.loadIndex()
+            XCTFail("expected the initial load to throw")
+        } catch {
+            // The load failed; what matters is the vault state it leaves behind.
+        }
+        XCTAssertNil(broken.vaultURL)
+        XCTAssertFalse(broken.hasVault)
+        XCTAssertEqual(broken.lastError, "The notes folder could not be opened. Choose it again.")
+    }
+
+    /// A note still in iCloud is left out of the index inputs and of the recorded dates — it is not
+    /// indexed as an empty body, and once downloaded it reads as new — while a downloaded note is read.
+    func testReadIndexLeavesNotDownloadedNotesUnindexed() throws {
+        let downloaded = try touch("Downloaded.md", "body\n")
+        let placeholder = root.appendingPathComponent("Placeholder.md")
+        let modified = Date(timeIntervalSince1970: 1_700_000_000)
+        let read = try VaultStore.readIndex(root: root, notes: [
+            VaultEntry(url: downloaded, kind: .note, modified: modified),
+            VaultEntry(url: placeholder, kind: .note, notDownloaded: true, modified: modified),
+        ], known: [:])
+        XCTAssertEqual(read.inputs.map(\.path), ["Downloaded.md"])
+        XCTAssertEqual(read.inputs.first?.body, "body\n")
+        XCTAssertEqual(Set(read.dates.keys), ["Downloaded.md"])
+    }
 }
