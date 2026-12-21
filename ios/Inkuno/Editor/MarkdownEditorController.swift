@@ -31,6 +31,19 @@ final class MarkdownEditorController: NSObject {
     private var figureViews: [Int: FigureView] = [:]
     /// The lines that held figures on the last styling pass: restyled again, so no hidden source lingers.
     private var previousFigureLines: Set<Int> = []
+    /// A figure's last drawn size (the image alone, no header band) and image, by its position: its first
+    /// line for a block figure, its run's location for inline math. While an edited source re-renders, the
+    /// layout stands this in (`FigureLayout.build`'s `fallback`), so the preview keeps its height and image
+    /// instead of collapsing to the estimate and blinking out.
+    private struct FigureFallbackKey: Hashable {
+        let kind: FigureKind
+        let position: Int
+        init(_ figure: FigureBlock) {
+            kind = figure.kind
+            position = figure.kind == .mathInline ? figure.range.location : figure.lines.lowerBound
+        }
+    }
+    private var figureFallbacks: [FigureFallbackKey: (size: CGSize, entry: FigureCache.Entry)] = [:]
     /// The caret is in a figure's lines: the note shows Done in the nav bar.
     private var figureEditing = false
     /// Observes the figure renders landing.
@@ -482,8 +495,22 @@ final class MarkdownEditorController: NSObject {
             columnWidth: textView.textContainer.size.width, scale: scale, dark: dark, ink: ink,
             bodySize: scaledTextSize,
             quoteInset: { lines.indices.contains($0) ? MarkdownStyler.quoteInset(of: lines[$0]) : 0 },
+            remembered: { [weak self] in self?.figureCache.rememberedEntry(for: $0) ?? .loading },
+            fallback: { [weak self] figure in self?.figureFallbacks[FigureFallbackKey(figure)] },
             lookup: { [weak self] in self?.figureCache.entry(for: $0) ?? .loading }
         )
+        // Every figure that drew ready refreshes its stand-in; figures that are gone lose theirs.
+        var current: Set<FigureFallbackKey> = []
+        for placed in figureLayout.placed {
+            let key = FigureFallbackKey(placed.figure)
+            current.insert(key)
+            if case .ready = placed.entry {
+                let imageHeight = max(0, placed.displaySize.height
+                    - FigureLayout.headerHeight(entry: placed.entry, live: placed.live))
+                figureFallbacks[key] = (CGSize(width: placed.displaySize.width, height: imageHeight), placed.entry)
+            }
+        }
+        figureFallbacks = figureFallbacks.filter { current.contains($0.key) }
         let editing = figures.contains { $0.lines.contains(caret) }
         if editing != figureEditing {
             figureEditing = editing

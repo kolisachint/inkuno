@@ -112,6 +112,28 @@ final class FigureCacheTests: XCTestCase {
         XCTAssertEqual(cache.entry(for: request), .failed)
     }
 
+    func testRememberedEntryAnswersForASizeStillLoading() {
+        let cache = FigureCache()
+        let image = UIImage(systemName: "square")!
+        cache.render = { _ in .success((image, CGSize(width: 600, height: 300))) }
+        var probe = mermaidRequest()
+        probe.widthPx = 0
+        let done = expectation(description: "probe lands")
+        _ = cache.observeChanges { done.fulfill() }
+        _ = cache.entry(for: probe)
+        wait(for: [done], timeout: 5)
+        // A new width's render is in flight, but the same source's last ready render is remembered.
+        XCTAssertEqual(cache.entry(for: mermaidRequest(widthPx: 900)), .loading)
+        guard case .ready(_, let pixels) = cache.rememberedEntry(for: mermaidRequest(widthPx: 900)) else {
+            return XCTFail("expected the remembered probe render")
+        }
+        XCTAssertEqual(pixels, CGSize(width: 600, height: 300))
+        // Another source has no remembered render.
+        var other = mermaidRequest()
+        other.source = "graph TD\n  X --> Y"
+        XCTAssertNil(cache.rememberedEntry(for: other))
+    }
+
     func testStubbedRenderNeedsNoCore() {
         let cache = FigureCache()
         let image = UIImage(systemName: "square")!
@@ -305,6 +327,58 @@ final class FigureLayoutTests: XCTestCase {
         // caption adds nothing off the caret.
         XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: FigureLayout.magnifierBand + 150))
         XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
+    }
+
+    func testLoadingBlockKeepsItsRememberedHeight() {
+        let text = "```mermaid\nA --> B\n```\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 600, height: 300)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: nil, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            remembered: { _ in stub }, lookup: { _ in .loading }
+        )
+        // 600x300 probe px is a 300x150 natural diagram: the remembered height, not the 140 pt estimate,
+        // and the remembered image draws while the exact render loads.
+        XCTAssertEqual(layout.placed[0].displaySize, CGSize(width: 300, height: FigureLayout.magnifierBand + 150))
+        XCTAssertEqual(layout.placed[0].entry, stub)
+        XCTAssertEqual(layout.spacing[0], FigureLayout.gap + FigureLayout.magnifierBand + 150 + FigureLayout.gap)
+    }
+
+    func testLoadingBlockStandsInItsLastDrawnSizeWhileEdited() {
+        // The source changed under the caret, so nothing remembers it by content: the per-position
+        // stand-in (last size and image) holds the preview open instead of the estimate.
+        let text = "```mermaid\nA --> B edited\n```\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 600, height: 300)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 1, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            fallback: { _ in (CGSize(width: 300, height: 150), stub) }, lookup: { _ in .loading }
+        )
+        XCTAssertEqual(layout.placed[0].displaySize.width, 300)
+        XCTAssertEqual(layout.placed[0].displaySize.height, FigureLayout.magnifierBand + 150)
+        XCTAssertEqual(layout.placed[0].entry, stub)
+    }
+
+    func testLoadingInlineKeepsItsLastDrawnSizeWhileEdited() {
+        let text = "see $a+b$ here\n"
+        let figures = FigureBlock.detect(text: text)
+        let stub = FigureCache.Entry.ready(
+            image: UIImage(systemName: "square")!, pixels: CGSize(width: 504, height: 144)
+        )
+        let layout = FigureLayout.build(
+            figures: figures, caretLine: 0, columnWidth: 300, scale: 3, dark: false,
+            ink: FigureCache.Ink(red: 0, green: 0, blue: 0), bodySize: 16,
+            fallback: { _ in (CGSize(width: 84, height: 24), stub) }, lookup: { _ in .loading }
+        )
+        XCTAssertEqual(layout.placed[0].entry, stub)
+        XCTAssertEqual(layout.placed[0].displaySize.width, 84, accuracy: 0.01)
+        XCTAssertEqual(layout.placed[0].displaySize.height, 24, accuracy: 0.01)
     }
 
     func testNaturalPointsDivideByThePixelsPerPoint() {
@@ -707,6 +781,30 @@ final class FigureControllerTests: XCTestCase {
                        accuracy: 0.5)
     }
 
+
+    func testTypingInABlockKeepsItsPreviewAndHeightWhileItReRenders() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: "```mermaid\nflowchart LR\n  A --> B\n```\n")
+        wait(for: [done], timeout: 30)
+        let before = figureViews(of: controller)
+        XCTAssertEqual(before.count, 1)
+        let height = before[0].frame.height
+        XCTAssertGreaterThan(height, 20)
+        // Type inside the block: the new source has not rendered yet (its landing cannot run on this
+        // synchronous pass), so the stale image and height stand in: no blank 140 pt gap, no blink.
+        let body = ("```mermaid\nflowchart LR" as NSString).length
+        controller.textView.selectedRange = NSRange(location: body, length: 0)
+        controller.selectionChanged()
+        controller.textView.insertText("X")
+        let during = figureViews(of: controller)
+        XCTAssertEqual(during.count, 1, "the stale preview keeps drawing while the edit re-renders")
+        XCTAssertEqual(during[0].frame.height, height, accuracy: 1)
+    }
 
     func testFigureEditingReports() {
         let controller = MarkdownEditorController()

@@ -131,8 +131,22 @@ public final class FigureCache {
         lock.unlock()
     }
 
+    /// A figure source by its kind and hash, ignoring size/theme: what `rememberedEntry` keeps.
+    private struct ContentKey: Hashable {
+        let kind: FigureKind
+        let sourceHash: UInt64
+    }
+
     private let lock = NSLock()
     private var entries: [Key: Entry] = [:]
+    /// The last ready render of each source at its probe rate (Mermaid at width 0, math at any width:
+    /// the rates `FigureLayout.blockSize` divides by), so a re-render at a new size keeps the height
+    /// the source already measured instead of collapsing to the estimate while it loads.
+    private var lastReady: [ContentKey: Entry] = [:]
+    /// Content keys in the order they last rendered, oldest first; over `rememberedCapacity` the oldest goes.
+    private var lastReadyOrder: [ContentKey] = []
+    /// How many sources' last ready renders are kept for `rememberedEntry`.
+    public static let rememberedCapacity = 32
     /// Keys in the order they rendered, oldest first; over capacity the oldest goes.
     private var order: [Key] = []
     private let queue = DispatchQueue(label: "inkuno.figures", qos: .userInitiated)
@@ -163,11 +177,22 @@ public final class FigureCache {
         return .loading
     }
 
+    /// The last ready render of `request`'s source (kind and content), at the probe rate above, or nil
+    /// when the source never rendered ready. Keyed by content alone, so it answers while the exact
+    /// request (a new width or theme) is still loading.
+    public func rememberedEntry(for request: Request) -> Entry? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastReady[ContentKey(kind: request.kind, sourceHash: Self.hash(request.source))]
+    }
+
     /// Forgets every entry, so a theme change renders the figures in the new colours.
     public func reset() {
         lock.lock()
         entries = [:]
         order = []
+        lastReady = [:]
+        lastReadyOrder = []
         lock.unlock()
     }
 
@@ -179,6 +204,15 @@ public final class FigureCache {
             order.append(key)
             while order.count > Self.capacity {
                 entries.removeValue(forKey: order.removeFirst())
+            }
+            if key.widthPx == 0 || key.kind != .mermaid {
+                let content = ContentKey(kind: key.kind, sourceHash: key.sourceHash)
+                lastReady[content] = entries[key]
+                lastReadyOrder.removeAll { $0 == content }
+                lastReadyOrder.append(content)
+                while lastReadyOrder.count > Self.rememberedCapacity {
+                    lastReady.removeValue(forKey: lastReadyOrder.removeFirst())
+                }
             }
         } else {
             entries[key] = .failed
