@@ -7,6 +7,9 @@ at "Open items" below.
 - Prototype: [`prototypes/v3-ios.html`](prototypes/v3-ios.html), published at
   https://claude.ai/artifact/68n8SgCXhVCDZft9GCEbgh. The decision and complexity table is in
   [`prototypes/README.md`](prototypes/README.md) under "v3-ios".
+- Reference: [`ios-platform-map.md`](ios-platform-map.md) (where the iOS code lives),
+  [`ios-ui-spec.md`](ios-ui-spec.md) (prototype tokens and the Swift differences) and
+  [`ffi-api.md`](ffi-api.md) (the `inkuno-ffi` surface).
 - The owner approved the limited v1 scope on 2026-11-24.
 
 ## Decisions (owner)
