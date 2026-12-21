@@ -161,7 +161,12 @@ final class ViewCache {
     /// Writes every kept result to Caches now, on the calling thread: the setters queue their writes for
     /// after `writeDelay`, and the tests use this to make them land before they read them back.
     func persistNow(in vault: VaultStore) {
-        flushPendingWrites()
+        // Everything kept is written below, synchronously: the pending writes are dropped, and the ones already
+        // queued finish first, so none of them lands after (and over) what this call writes.
+        writeFlush?.cancel()
+        writeFlush = nil
+        pendingWrites = [:]
+        Self.persistQueue.sync {}
         sync(vault)
         guard let root = vault.vaultURL else { return }
         let directory = snapshotsDirectory
