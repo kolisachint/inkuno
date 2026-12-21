@@ -297,6 +297,43 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertFalse(view.isSelectable)
     }
 
+    func testBlankNoteStartsEditingAtItsEnd() {
+        controller.readsFirst = true
+        controller.update(text: "")
+        XCTAssertFalse(view.isEditable, "a blank note opens read until the host asks")
+
+        XCTAssertTrue(controller.beginEditingIfBlank())
+        XCTAssertTrue(view.isEditable)
+        XCTAssertTrue(view.isSelectable)
+        XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0))
+    }
+
+    func testWhitespaceOnlyNoteStartsEditingAtItsEnd() {
+        controller.readsFirst = true
+        controller.update(text: " \n")
+
+        XCTAssertTrue(controller.beginEditingIfBlank())
+        XCTAssertEqual(view.selectedRange.location, 2, "the caret lands at the end")
+    }
+
+    func testNonBlankNoteStaysReading() {
+        controller.readsFirst = true
+        controller.update(text: "Hello")
+
+        XCTAssertFalse(controller.beginEditingIfBlank())
+        XCTAssertFalse(view.isEditable, "a note with text still opens to read")
+    }
+
+    func testBelowTheLastLineIsPastTheContentLessItsBottomInset() {
+        // Content 500 tall with a 24 bottom inset: the last line ends at 476.
+        XCTAssertTrue(MarkdownEditorController.isBelowLastLine(pointY: 477, contentHeight: 500, bottomInset: 24))
+        XCTAssertTrue(MarkdownEditorController.isBelowLastLine(pointY: 900, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 476, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 100, contentHeight: 500, bottomInset: 24))
+        XCTAssertFalse(MarkdownEditorController.isBelowLastLine(pointY: 100, contentHeight: 0, bottomInset: 24),
+                       "no content yet is never below the last line")
+    }
+
     func testReadingFirstIsOffByDefault() {
         controller.update(text: "Hello")
 

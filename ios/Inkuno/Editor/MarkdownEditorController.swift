@@ -1082,6 +1082,16 @@ final class MarkdownEditorController: NSObject {
         beginEditing(at: textView.offset(from: textView.beginningOfDocument, to: position))
     }
 
+    /// Starts editing at the end when the note holds no text (only whitespace): new, scratch and today
+    /// notes are created empty, so they open ready to write instead of as a blank read page. The note
+    /// screen calls this once the text has loaded. True when editing started.
+    @discardableResult
+    func beginEditingIfBlank() -> Bool {
+        guard InkunoCore.scratchIsBlank(text: textView.textStorage.string) else { return false }
+        beginEditing(at: (textView.textStorage.string as NSString).length)
+        return true
+    }
+
     /// VoiceOver: the note opens to read, so editing is offered as an action on the text.
     @objc private func editFromAccessibility() -> Bool {
         beginEditing(at: textView.selectedRange.location)
@@ -1112,6 +1122,12 @@ final class MarkdownEditorController: NSObject {
     /// Leaves figure editing from the note's Done button: the keyboard goes.
     func endFigureEditing() {
         textView.resignFirstResponder()
+    }
+
+    /// True when `pointY` (in the text view's content coordinates) is below the last line: past the
+    /// content's end less its bottom inset. Pure, so the tests check it without a layout.
+    nonisolated static func isBelowLastLine(pointY: CGFloat, contentHeight: CGFloat, bottomInset: CGFloat) -> Bool {
+        contentHeight > 0 && pointY > contentHeight - bottomInset
     }
 
     /// A tap inside a figure view belongs to the figure, not to the text under it.
@@ -1565,6 +1581,13 @@ final class MarkdownEditorController: NSObject {
         // A tap on a figure belongs to the figure (reveal its source, open it fullscreen).
         if figureViewHit(at: point) { return }
         if copyCodeBlock(at: point) { return }
+        // A tap on the empty area below the last line while reading starts writing at the end: the common
+        // way to begin. A cheap content-height check (`point` is in content coordinates): no layout needed.
+        if reading, Self.isBelowLastLine(pointY: point.y, contentHeight: textView.contentSize.height,
+                                          bottomInset: textView.textContainerInset.bottom) {
+            beginEditing(at: (textView.text as NSString).length)
+            return
+        }
         guard let position = textView.closestPosition(to: point) else { return }
         let offset = textView.offset(from: textView.beginningOfDocument, to: position)
         let index = layouts.lineIndex(containing: offset)
