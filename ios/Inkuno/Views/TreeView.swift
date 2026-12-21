@@ -211,6 +211,7 @@ struct TreeView: View {
                         NavigationLink(value: Route.tree(entry.url)) {
                             folderRow(entry)
                         }
+                        .treeRow()
                         .contextMenu {
                             FileItemMenu(isFolder: true) { perform($0, on: entry.url) }
                         }
@@ -226,20 +227,24 @@ struct TreeView: View {
                             NavigationLink(value: Route.page(entry.url)) {
                                 pageRow(entry)
                             }
+                            .treeRow()
                         } else if entry.kind == .image {
                             // An image named like a conflict copy still opens as an image: binary
                             // data is never merged as text.
                             NavigationLink(value: Route.image(entry.url)) {
                                 imageRow(entry)
                             }
+                            .treeRow()
                         } else if entry.isConflictCopy {
                             NavigationLink(value: Route.conflict(entry.url)) {
                                 conflictRow(entry)
                             }
+                            .treeRow()
                         } else {
                             NavigationLink(value: Route.note(entry.url)) {
                                 NoteRow(entry: entry, snippet: excerpts[entry.url].flatMap { $0.isEmpty ? nil : $0 })
                             }
+                            .treeRow()
                             .contextMenu {
                                 FileItemMenu(isFolder: false) { perform($0, on: entry.url) }
                             }
@@ -257,12 +262,15 @@ struct TreeView: View {
                         Label("New scratch", systemImage: "pencil.and.scribble")
                             .font(InkType.rowTitle)
                             .foregroundStyle(InkColor.accent)
+                            .frame(minHeight: InkMetrics.treeRowMinHeight)
                     }
+                    .treeRow()
                     .id(Self.newScratchID)
                     ForEach(scratches) { scratch in
                         NavigationLink(value: Route.note(scratch.url)) {
                             scratchRow(scratch)
                         }
+                        .treeRow()
                         .contextMenu {
                             Button(role: .destructive) {
                                 trashScratch(scratch.url)
@@ -294,9 +302,10 @@ struct TreeView: View {
             }
         }
         // The grouped list's own top margin and default header height would push the title down; the title row's
-        // inset is the only space above it.
+        // inset is the only space above it. The floor on a row's height is 34 pt, the system's least tap target.
         .contentMargins(.top, 0, for: .scrollContent)
         .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 34)
     }
 
     /// At the root: Trash with its count, then the count of notes. Settings is the gear at Home's top right.
@@ -317,9 +326,10 @@ struct TreeView: View {
                             .foregroundStyle(InkColor.faint)
                     }
                 }
-                .frame(minHeight: InkMetrics.rowMinHeight)
+                .frame(minHeight: InkMetrics.treeRowMinHeight)
             }
             .accessibilityIdentifier("notes.trash")
+            .treeRow()
         } header: {
             InkSectionTitle("More", uppercase: false)
         } footer: {
@@ -448,7 +458,7 @@ struct TreeView: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
     }
 
     /// An HTML page row: a page icon, the `<title>` (else the file name), an HTML tag and the age.
@@ -469,7 +479,7 @@ struct TreeView: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
     }
 
     /// An image row: an image icon, the file name and the age.
@@ -487,7 +497,7 @@ struct TreeView: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
     }
 
     /// A conflict-copy row: like a note, with a warning dot for the clash.
@@ -509,7 +519,7 @@ struct TreeView: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
     }
 
     /// Reads the folder and the visible-entry count of each subfolder once, not on every render, off the main
@@ -767,7 +777,17 @@ struct TreeView: View {
                 .font(InkType.caption)
                 .foregroundStyle(InkColor.faint)
         }
-        .frame(minHeight: InkMetrics.rowMinHeight)
+        .frame(minHeight: InkMetrics.treeRowMinHeight)
+    }
+}
+
+/// A row of the Notes tree: the list's own room above and below a row is the system's (about 11 pt each side);
+/// these insets tighten it to `InkMetrics.treeRowInsetV`, keeping the system's side insets so a row's text stays put.
+extension View {
+    func treeRow() -> some View {
+        listRowInsets(EdgeInsets(
+            top: InkMetrics.treeRowInsetV, leading: 16, bottom: InkMetrics.treeRowInsetV, trailing: 16
+        ))
     }
 }
 
