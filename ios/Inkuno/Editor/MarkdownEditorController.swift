@@ -576,13 +576,18 @@ final class MarkdownEditorController: NSObject {
         let length = (textView.text as NSString).length
         let line = layouts.lineIndex(containing: min(max(0, anchor.location), max(0, length - 1)))
         guard layouts.indices.contains(line), let frame = lineFrame(line) else { return }
-        let delta = (frame.minY - textView.contentOffset.y) - anchor.screenY
-        if abs(delta) > 0.5 {
-            let minY = -textView.adjustedContentInset.top
-            let maxY = max(minY, textView.contentSize.height - textView.bounds.height
-                           + textView.adjustedContentInset.bottom)
-            let y = min(max(textView.contentOffset.y + delta, minY), maxY)
-            textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: y)
+        let inset = textView.adjustedContentInset
+        let minY = -inset.top
+        // The text view's content height may not have caught up with the restyle yet (its layout pass runs
+        // later), so the laid-out usage bounds also count: a stale, too-small height would clamp the offset
+        // to the top and jump the note there, the very jump this anchoring exists to stop.
+        let laidOut = (textView.textLayoutManager?.usageBoundsForTextContainer.height ?? 0)
+            + textView.textContainerInset.top + textView.textContainerInset.bottom
+        let contentHeight = max(textView.contentSize.height, laidOut)
+        let maxY = max(minY, contentHeight - textView.bounds.height + inset.bottom)
+        let offset = Self.anchoredOffset(anchorTop: frame.minY, screenY: anchor.screenY, minY: minY, maxY: maxY)
+        if abs(offset - textView.contentOffset.y) > 0.5 {
+            textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
         }
         guard anchor.caretWasVisible else { return }
         let caretLine = layouts.lineIndex(containing: caretLocation)
@@ -592,6 +597,13 @@ final class MarkdownEditorController: NSObject {
         if !visible.intersects(caretFrame) {
             textView.scrollRectToVisible(caretFrame, animated: false)
         }
+    }
+
+    /// The content offset that keeps an anchor line at the same screen y across a restyle: the line now
+    /// starts at `anchorTop`, and it sat `screenY` below the visible top before. Clamped to the
+    /// scrollable range `[minY, maxY]`. Pure, so the tests check it without a layout.
+    nonisolated static func anchoredOffset(anchorTop: CGFloat, screenY: CGFloat, minY: CGFloat, maxY: CGFloat) -> CGFloat {
+        min(max(anchorTop - screenY, minY), maxY)
     }
 
     /// A source line's laid-out frame in the text view's content space (its first line fragment's union,

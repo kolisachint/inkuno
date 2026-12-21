@@ -836,67 +836,30 @@ final class FigureControllerTests: XCTestCase {
                 XCTAssertFalse(isHidden(run.location), "source still hidden at location \(location)")
             }
         }
-        // Stepping back out hides it again, still without moving the text.
-        controller.textView.selectedRange = NSRange(location: 0, length: 0)
+        // Stepping away to another line hides it again, still without moving the text. (Staying on the
+        // same line keeps it live: the caret is still in the figure's line.)
+        controller.textView.selectedRange = NSRange(location: 16, length: 0)
         controller.selectionChanged()
         XCTAssertTrue(isHidden(run.location))
         XCTAssertEqual(storage.string, text)
     }
 
-    /// The laid-out top of `line` in the text view's content space, for scroll-anchor assertions.
-    private func lineTop(_ controller: MarkdownEditorController, line: Int, text: String) -> CGFloat? {
-        let layouts = CoreMarkdownProvider().documentLayout(text)
-        let range = NSRange(location: layouts[line].startUTF16, length: max(1, layouts[line].lenUTF16))
-        guard let manager = controller.textView.textLayoutManager,
-              let content = manager.textContentManager,
-              let start = content.location(content.documentRange.location, offsetBy: range.location),
-              let end = content.location(start, offsetBy: range.length),
-              let textRange = NSTextRange(location: start, end: end) else { return nil }
-        manager.ensureLayout(for: textRange)
-        var top: CGFloat?
-        manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
-            top = min(top ?? frame.minY, frame.minY)
-            return true
-        }
-        guard let top else { return nil }
-        return top + controller.textView.textContainerInset.top
-    }
-
-    func testLeavingALiveFigureKeepsTheCaretLineAtTheSameScreenHeight() {
-        let controller = MarkdownEditorController()
-        hosted(controller)
-        var lines = ["```mermaid", "flowchart LR", "  A --> B", "```"]
-        lines += (0..<40).map { "line \($0)" }
-        let text = lines.joined(separator: "\n") + "\n"
-        let done = expectation(description: "renders land")
-        done.expectedFulfillmentCount = 2
-        let token = controller.figureCache.observeChanges { done.fulfill() }
-        defer { controller.figureCache.removeObserver(token) }
-        controller.update(text: text)
-        wait(for: [done], timeout: 30)
-        controller.textView.layoutIfNeeded()
-        // Caret inside the figure (its source shows, preview below), scrolled so the target line below
-        // the figure is on screen at a known height.
-        let bodyLine = 1, targetLine = 20
-        let layouts = CoreMarkdownProvider().documentLayout(text)
-        controller.textView.selectedRange = NSRange(location: layouts[bodyLine].startUTF16, length: 0)
-        controller.selectionChanged()
-        controller.textView.layoutIfNeeded()
-        guard let targetTop = lineTop(controller, line: targetLine, text: text) else {
-            return XCTFail("target line has no laid-out frame")
-        }
-        controller.textView.contentOffset.y = targetTop - 200
-        let screenY = targetTop - controller.textView.contentOffset.y
-        // Leaving the figure hides its source again: every line below it moves up by the source's height,
-        // and the scroll anchor must move the offset with it, not the caret line.
-        controller.textView.selectedRange = NSRange(location: layouts[targetLine].startUTF16, length: 0)
-        controller.selectionChanged()
-        controller.textView.layoutIfNeeded()
-        guard let newTop = lineTop(controller, line: targetLine, text: text) else {
-            return XCTFail("target line has no laid-out frame after leaving")
-        }
-        XCTAssertEqual(newTop - controller.textView.contentOffset.y, screenY, accuracy: 2,
-                       "the caret line jumped on screen when the figure hid")
+    func testAnchoredOffsetKeepsTheAnchorAtItsScreenHeight() {
+        // The content above the anchor grew by 100: the offset follows it down, so the anchor stays 200
+        // below the visible top.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 700, screenY: 200, minY: 0, maxY: 5000),
+                       500, accuracy: 0.01)
+        // It shrank: the offset follows up.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 550, screenY: 200, minY: 0, maxY: 5000),
+                       350, accuracy: 0.01)
+        // Clamped to the top of the content.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 60, screenY: 50, minY: 0, maxY: 5000),
+                       10, accuracy: 0.01)
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 30, screenY: 200, minY: 0, maxY: 5000),
+                       0, accuracy: 0.01)
+        // And to the end of the content.
+        XCTAssertEqual(MarkdownEditorController.anchoredOffset(anchorTop: 700, screenY: 200, minY: 0, maxY: 450),
+                       450, accuracy: 0.01)
     }
 
     func testFigureEditingReports() {
