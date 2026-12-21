@@ -782,7 +782,7 @@ struct NoteView: View {
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
         // As the desktop's save: no rename while a link to the note sits in a pending change of a linking note.
         // The text is saved under the current name.
-        guard !vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target).refused else {
+        guard vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target)?.plan.refused != true else {
             flash("A note that links here has a pending change on that link: accept or reject it first.")
             return
         }
@@ -819,7 +819,9 @@ struct NoteView: View {
     /// whose link sits in a pending change keeps it, as the desktop's `apply_links` keeps it.
     private func relinkFollowingTitle() {
         guard !isScratch, let origin = linkOrigin, origin != file else { return }
-        vault.applyRelink(vault.relinkPlan(from: origin, current: file, to: file))
+        if let planned = vault.relinkPlan(from: origin, current: file, to: file) {
+            vault.applyRelink(planned)
+        }
         linkOrigin = file
     }
 

@@ -39,13 +39,13 @@ final class VaultWriteSafetyTests: XCTestCase {
     func testRelinkApplyRereadsFreshText() throws {
         let renamed = try touch("Final.md", "# Final\n")
         let linking = try touch("Journal.md", "See [[Draft]] and [the draft](Draft.md).\n")
-        let plan = store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed)
-        XCTAssertEqual(plan.rewrites.map(\.path), ["Journal.md"])
+        let planned = try XCTUnwrap(store.relinkPlan(from: root.appendingPathComponent("Draft.md"), current: renamed, to: renamed))
+        XCTAssertEqual(planned.plan.rewrites.map(\.path), ["Journal.md"])
 
         // The edit made after the plan was read.
         try Data("See [[Draft]] and [the draft](Draft.md).\nkeep me\n".utf8).write(to: linking)
 
-        store.applyRelink(plan)
+        store.applyRelink(planned)
         XCTAssertEqual(
             try store.readNote(at: linking),
             "See [[Final]] and [the draft](Final.md).\nkeep me\n"
