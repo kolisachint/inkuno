@@ -51,4 +51,28 @@ final class VaultWriteSafetyTests: XCTestCase {
             "See [[Final]] and [the draft](Final.md).\nkeep me\n"
         )
     }
+
+    // MARK: Clash save order
+
+    /// Both sides changed the same line: ours lands in the note, theirs in the conflict copy beside it.
+    func testClashKeepsBothVersions() throws {
+        let note = try touch("Plan.md", "a\ntheirs\nc\n")
+        let outcome = try store.saveNote("a\nmine\nc\n", to: note, base: "a\nb\nc\n")
+        guard case .keptBoth(let copy) = outcome else { return XCTFail("expected keptBoth, got \(outcome)") }
+        XCTAssertEqual(try store.readNote(at: note), "a\nmine\nc\n")
+        XCTAssertEqual(try store.readNote(at: copy), "a\ntheirs\nc\n")
+    }
+
+    /// The conflict copy cannot be written (the folder is read-only): the save throws and the file on
+    /// disk is left untouched, instead of ours overwriting theirs with theirs nowhere kept.
+    func testClashCopyFailureLeavesFileUntouched() throws {
+        let note = try touch("Plan.md", "a\ntheirs\nc\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) }
+
+        XCTAssertThrowsError(try store.saveNote("a\nmine\nc\n", to: note, base: "a\nb\nc\n"))
+        XCTAssertEqual(try store.readNote(at: note), "a\ntheirs\nc\n")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        XCTAssertFalse(names.contains { $0.contains("(conflict") }, "no half-written conflict copy: \(names)")
+    }
 }

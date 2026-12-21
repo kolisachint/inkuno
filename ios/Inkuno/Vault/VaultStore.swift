@@ -746,17 +746,36 @@ final class VaultStore {
 
     /// Saves the editor's text without losing a change another device made to the file since the editor read it
     /// (`base`): Dropbox or iCloud may have replaced the file while the note was open or the app was away. The read
-    /// and the write happen in one coordinated write, so no other coordinated writer slips between them.
+    /// and the write happen in one coordinated write, so no other coordinated writer slips between them. On a
+    /// clash the disk version goes to the conflict copy FIRST, inside that same coordinated write, before ours
+    /// overwrites the file: if the copy cannot be written the save throws and the file is left exactly as it
+    /// was, as the desktop's `take_outside` refuses to save then (`notes.rs`).
     func saveNote(_ text: String, to url: URL, base: String, now: Date = .now) throws -> SaveOutcome {
-        let reconciled = try coordinateWrite(url, options: .forReplacing) { coordinated -> Reconciled in
+        let written = try coordinateWrite(url, options: .forReplacing) { coordinated -> (result: Reconciled, conflictCopy: URL?) in
             let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
             let result = Self.reconcile(ours: text, base: base, disk: disk)
-            let written: String
-            if case .merged(let merged) = result { written = merged } else { written = text }
-            try Data(written.utf8).write(to: coordinated, options: .atomic)
-            return result
+            switch result {
+            case .ours:
+                try Data(text.utf8).write(to: coordinated, options: .atomic)
+                return (result, nil)
+            case .merged(let merged):
+                try Data(merged.utf8).write(to: coordinated, options: .atomic)
+                return (result, nil)
+            case .clash(let theirs):
+                // Theirs first, at a free name beside the note; a failure here throws out of the
+                // coordinated write before ours is written, so nothing is overwritten.
+                let folder = url.deletingLastPathComponent()
+                let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+                let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
+                let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
+                let name = conflictCopyName(name: url.lastPathComponent, date: date)
+                let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
+                try Data(theirs.utf8).write(to: copy, options: .withoutOverwriting)
+                try Data(text.utf8).write(to: coordinated, options: .atomic)
+                return (result, copy)
+            }
         }
-        switch reconciled {
+        switch written.result {
         case .ours:
             indexNote(at: url, text: text)
             return .written
@@ -764,14 +783,10 @@ final class VaultStore {
             indexNote(at: url, text: merged)
             return .merged(merged)
         case .clash(let theirs):
+            guard let copy = written.conflictCopy else {
+                throw VaultError.coordination("the conflict copy was not written")
+            }
             indexNote(at: url, text: text)
-            let folder = url.deletingLastPathComponent()
-            let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-            let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
-            let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
-            let name = conflictCopyName(name: url.lastPathComponent, date: date)
-            let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
-            try coordinateWrite(copy) { try Data(theirs.utf8).write(to: $0, options: .withoutOverwriting) }
             indexNote(at: copy, text: theirs)
             NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
             return .keptBoth(conflictCopy: copy)
