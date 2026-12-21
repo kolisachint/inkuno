@@ -12,31 +12,15 @@ extension View {
     }
 }
 
-/// Puts the tab bar in the bottom safe area inset, dropped into the room the home indicator takes: the pill's bottom
-/// sits `InkTabBar.homeIndicatorGap` above the indicator line, while the inset the page is given stays the bar's full
-/// height, so lists and scroll views still end clear of the pill.
+/// Puts the tab bar in the bottom safe area inset. The bar reads the device's bottom inset itself (`InkTabBar`): a
+/// reader on the page would see the inset this modifier adds, feed the bar's height back into itself and never settle.
 private struct InkTabBarInset: ViewModifier {
-    /// The room the bottom safe area (the home indicator) takes: read off the page's own frame, which fills the screen.
-    @State private var bottomSafeArea: CGFloat = 0
-
     func body(content: Content) -> some View {
         content
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: BottomSafeAreaKey.self, value: proxy.safeAreaInsets.bottom)
-                }
-            }
-            .onPreferenceChange(BottomSafeAreaKey.self) { bottomSafeArea = $0 }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                InkTabBar(bottomSafeArea: bottomSafeArea)
+                InkTabBar()
             }
     }
-}
-
-/// The bottom safe area inset of the screen, from the page's background reader up to `InkTabBarInset`.
-private struct BottomSafeAreaKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The tab bar (prototype v6.2 `#tabbar`): a rounded pill with Home, Notes, Tasks and Search, each an icon over a small
@@ -44,8 +28,9 @@ private struct BottomSafeAreaKey: PreferenceKey {
 /// the palette with the keyboard up. The bar steps aside while the keyboard is up (prototype v6.2 row 10).
 struct InkTabBar: View {
     @Environment(Navigator.self) private var nav
-    /// The room the screen's bottom safe area takes (the home indicator): read by `InkTabBarInset`.
-    var bottomSafeArea: CGFloat = 0
+    /// The room the screen's bottom safe area takes (the home indicator), read off the bar's own background: the
+    /// inset's content sees the device's inset, not the inset it adds, so the reading does not depend on the drop.
+    @State private var bottomSafeArea: CGFloat = 0
     /// The on-screen keyboard is up (a hardware keyboard's small bar does not count).
     @State private var keyboardUp = false
 
@@ -68,6 +53,15 @@ struct InkTabBar: View {
         VStack(spacing: 0) {
             if !keyboardUp {
                 bar
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { bottomSafeArea = proxy.safeAreaInsets.bottom }
+                    .onChange(of: proxy.safeAreaInsets.bottom) { _, inset in
+                        if abs(inset - bottomSafeArea) > 0.5 { bottomSafeArea = inset }
+                    }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
