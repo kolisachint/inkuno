@@ -267,7 +267,13 @@ public struct FigureLayout: Equatable {
                 }
                 if table != nil, live {
                     // A live table shows its raw Markdown: the formula's source is the table's text, with no preview
-                    // and no room, so nothing is placed (the styler hides nothing, and no view is drawn).
+                    // and no room, so nothing is placed (the styler hides nothing, and no view is drawn). Deliberately
+                    // no strip here (item: live previews in tables): a strip under the formula's row would need
+                    // paragraph spacing reserved on that row, but the live table's styling owns its rows' spacing
+                    // (`tableRowPadding`) and draws one contiguous grid box whose border closes on the last row, so
+                    // room inside the grid would split the rows; a strip after the whole table instead would detach
+                    // the preview from its cell and need a last-row spacing exception in both the styler and the
+                    // placement. The raw source in the cell is the preview while its table is live.
                     continue
                 }
                 // While an edited source re-renders, its last drawn size and image stand in (`fallback`),
