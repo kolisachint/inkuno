@@ -2,20 +2,21 @@ import Foundation
 
 /// The navigation remembered across a relaunch, as a cache file holds it: the tab on screen, each tab's
 /// stack, and the open notes. Routes are held by what they are safe to rebuild after the app has died: a
-/// note, folder, image, page or conflict copy by its vault-relative path, a linked note with its line. The
-/// routes that name no file (Tasks, Settings, Trash) are transient and are not kept: a stack holding one
-/// ends there, as if the app had been left before pushing it.
+/// note, folder, image, page or conflict copy by its vault-relative path (a scratch note by its path in the
+/// scratch folder). A note a link opened is remembered as the plain note: the line it scrolled to when it
+/// was opened is not worth returning to on a relaunch. The routes that name no file (Tasks, Settings,
+/// Trash) are transient and are not kept: a stack holding one ends there, as if the app had been left
+/// before pushing it.
 struct PersistedNavigation: Codable, Equatable {
     /// The route kind, as `Route` names it.
     enum Kind: String, Codable {
-        case tree, note, image, linked, page, conflict
+        case tree, note, image, page, conflict
     }
 
-    /// One remembered route: its kind, its file as a `CachedPath`, and for a linked note the line to scroll to.
+    /// One remembered route: its kind and its file as a `CachedPath`.
     struct Route: Codable, Equatable {
         let kind: Kind
         let file: CachedPath
-        var line: Int? = nil
     }
 
     /// The tab on screen (`AppTab.rawValue`).
@@ -42,14 +43,15 @@ enum NavigatorPersistence {
     }
 
     /// The remembered navigation of `nav` for the vault at `root`. Transient routes are dropped (a stack
-    /// ends at the first one); a file outside the vault (a scratch note) is held by its absolute path.
+    /// ends at the first one); a file outside the vault and its scratch folder is held by its absolute path.
     static func state(of nav: Navigator, vaultRoot root: URL) -> PersistedNavigation {
         let remembered = nav.remembered()
+        let scratchFolder = ScratchStore.folder(forVault: root)
         var stacks: [String: [PersistedNavigation.Route]] = [:]
         for tab in AppTab.allCases {
             var kept: [PersistedNavigation.Route] = []
             for route in remembered.stacks[tab] ?? [] {
-                guard let persisted = persisted(route, vaultRoot: root) else { break }
+                guard let persisted = persisted(route, vaultRoot: root, scratchFolder: scratchFolder) else { break }
                 kept.append(persisted)
             }
             if !kept.isEmpty {
@@ -59,7 +61,7 @@ enum NavigatorPersistence {
         return PersistedNavigation(
             tab: remembered.tab.rawValue,
             stacks: stacks,
-            openNotes: remembered.openNotes.map { CachedPath(url: $0, root: root) }
+            openNotes: remembered.openNotes.map { CachedPath(url: $0, root: root, scratchFolder: scratchFolder) }
         )
     }
 
@@ -81,17 +83,18 @@ enum NavigatorPersistence {
     @discardableResult
     static func restore(into nav: Navigator, vaultRoot root: URL, directory: URL? = nil) -> Bool {
         guard let saved = load(vaultRoot: root, directory: directory) else { return false }
+        let scratchFolder = ScratchStore.folder(forVault: root)
         var stacks: [AppTab: [Route]] = [:]
         for tab in AppTab.allCases {
             var kept: [Route] = []
             for persisted in saved.stacks[tab.rawValue] ?? [] {
-                guard persisted.file.exists(root: root) else { break }
-                kept.append(route(persisted, vaultRoot: root))
+                guard persisted.file.exists(root: root, scratchFolder: scratchFolder) else { break }
+                kept.append(route(persisted, vaultRoot: root, scratchFolder: scratchFolder))
             }
             stacks[tab] = kept
         }
         let openNotes = saved.openNotes
-            .map { $0.url(root: root) }
+            .map { $0.url(root: root, scratchFolder: scratchFolder) }
             .filter { path in
                 // The same cheap existence check as the stacks: FileManager only, no coordinated read.
                 FileManager.default.fileExists(atPath: path.path)
@@ -105,34 +108,38 @@ enum NavigatorPersistence {
         return true
     }
 
-    /// `route` as it is remembered, or nil when it names no file to remember (Tasks, Settings, Trash).
-    private static func persisted(_ route: Route, vaultRoot root: URL) -> PersistedNavigation.Route? {
+    /// `route` as it is remembered, or nil when it names no file to remember (Tasks, Settings, Trash). A
+    /// linked note is remembered as the plain note it opened: the line is where the link pointed, not where
+    /// the note should come back to after a relaunch.
+    private static func persisted(
+        _ route: Route, vaultRoot root: URL, scratchFolder: URL
+    ) -> PersistedNavigation.Route? {
+        func file(_ url: URL) -> CachedPath { CachedPath(url: url, root: root, scratchFolder: scratchFolder) }
         switch route {
         case .tree(let url):
-            return PersistedNavigation.Route(kind: .tree, file: CachedPath(url: url, root: root))
+            return PersistedNavigation.Route(kind: .tree, file: file(url))
         case .note(let url):
-            return PersistedNavigation.Route(kind: .note, file: CachedPath(url: url, root: root))
+            return PersistedNavigation.Route(kind: .note, file: file(url))
         case .image(let url):
-            return PersistedNavigation.Route(kind: .image, file: CachedPath(url: url, root: root))
-        case .linked(let url, let line):
-            return PersistedNavigation.Route(kind: .linked, file: CachedPath(url: url, root: root), line: line)
+            return PersistedNavigation.Route(kind: .image, file: file(url))
+        case .linked(let url, _):
+            return PersistedNavigation.Route(kind: .note, file: file(url))
         case .page(let url):
-            return PersistedNavigation.Route(kind: .page, file: CachedPath(url: url, root: root))
+            return PersistedNavigation.Route(kind: .page, file: file(url))
         case .conflict(let url):
-            return PersistedNavigation.Route(kind: .conflict, file: CachedPath(url: url, root: root))
+            return PersistedNavigation.Route(kind: .conflict, file: file(url))
         case .tasks, .settings, .trash:
             return nil
         }
     }
 
     /// The route `persisted` names under the vault at `root`.
-    private static func route(_ persisted: PersistedNavigation.Route, vaultRoot root: URL) -> Route {
-        let url = persisted.file.url(root: root)
+    private static func route(_ persisted: PersistedNavigation.Route, vaultRoot root: URL, scratchFolder: URL) -> Route {
+        let url = persisted.file.url(root: root, scratchFolder: scratchFolder)
         switch persisted.kind {
         case .tree: return .tree(url)
         case .note: return .note(url)
         case .image: return .image(url)
-        case .linked: return .linked(url, line: persisted.line)
         case .page: return .page(url)
         case .conflict: return .conflict(url)
         }

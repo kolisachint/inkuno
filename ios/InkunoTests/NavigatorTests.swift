@@ -395,7 +395,10 @@ final class NavigatorTests: XCTestCase {
         let restored = Navigator()
         XCTAssertTrue(NavigatorPersistence.restore(into: restored, vaultRoot: root, directory: directory))
         XCTAssertEqual(restored.tab, .notes)
-        XCTAssertEqual(restored.path, [.tree(file("A")), .linked(file("one.md"), line: 3)])
+        XCTAssertEqual(
+            restored.path, [.tree(file("A")), .note(file("one.md"))],
+            "a note a link opened comes back as the plain note, not scrolled to the line the link named"
+        )
         XCTAssertEqual(restored.openNotes.urls, [file("two.md"), file("one.md")])
         // The other tab's stack came back too.
         restored.select(.home)

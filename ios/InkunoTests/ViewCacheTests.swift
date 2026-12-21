@@ -174,6 +174,11 @@ final class ViewCacheTests: XCTestCase {
             ),
             started: started, in: store
         )
+        // The Tasks snapshot keeps no cache file of its own: the next launch seeds it from the index bodies.
+        IndexBodyStore.save(
+            ["A/inA.md": NoteInput(path: "A/inA.md", body: "# In A\n- [ ] due task\n", mtimeUnix: 1_700_000_000)],
+            vaultRoot: root, directory: cacheDirectory
+        )
         let folderURL = root.appendingPathComponent("A", isDirectory: true)
         cache.setTree(
             TreeSnapshot(
@@ -213,7 +218,9 @@ final class ViewCacheTests: XCTestCase {
         XCTAssertTrue(relaunched.isCurrent(home, in: store), "it was read for this vault")
         XCTAssertFalse(relaunched.isFresh(home, in: store), "but seeded stale, so Home reads again in the background")
 
-        let tasks = relaunched.tasks(in: store)
+        // The Tasks snapshot is decoded off the main thread, on the tab's refresh path, and kept as the
+        // seeded one: no read landed meanwhile.
+        let tasks = await relaunched.seedTasks(in: store)
         XCTAssertEqual(tasks?.value.snapshots.map(\.text), ["# In A\n- [ ] due task\n"])
         XCTAssertEqual(tasks?.value.totalOpen, 1)
         XCTAssertFalse(relaunched.isFresh(tasks, in: store))
@@ -238,16 +245,83 @@ final class ViewCacheTests: XCTestCase {
 
         let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
         XCTAssertNil(relaunched.home(in: store), "a format from another build is ignored, never migrated")
-        XCTAssertNotNil(relaunched.tasks(in: store), "the other files are unaffected")
+        let tasks = await relaunched.seedTasks(in: store)
+        XCTAssertNotNil(tasks, "the other files are unaffected")
     }
 
-    func testNothingSeededWhenNothingWasKept() {
+    func testNothingSeededWhenNothingWasKept() async {
         let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
         relaunched.seedIfNeeded(in: store)
         XCTAssertNil(relaunched.home(in: store))
         XCTAssertNil(relaunched.tasks(in: store))
+        let seeded = await relaunched.seedTasks(in: store)
+        XCTAssertNil(seeded)
         XCTAssertNil(relaunched.tree(root, in: store))
         XCTAssertNil(relaunched.lastWalk(in: store))
+    }
+
+    /// `App.init` seeds only what is small: the walk and the Tasks snapshot (which holds every note's text)
+    /// are read on their first use, so the first frame never waits on them.
+    func testSeedAtLaunchLeavesWalkAndTasksForFirstUse() async throws {
+        try await keepAndPersistAll()
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        relaunched.seedIfNeeded(in: store)
+        XCTAssertNotNil(relaunched.home(in: store), "Home seeds at once")
+        XCTAssertNotNil(relaunched.tree(root, in: store), "and so does the root tree")
+        XCTAssertNil(relaunched.tasks(in: store), "Tasks is decoded off the main thread on its refresh path")
+        XCTAssertNotNil(relaunched.lastWalk(in: store), "the walk is seeded lazily, on first use")
+        let tasks = await relaunched.seedTasks(in: store)
+        XCTAssertEqual(tasks?.value.snapshots.map(\.text), ["# In A\n- [ ] due task\n"])
+    }
+
+    /// A fresh read that lands while the cached Tasks snapshot decodes is the truth: the seed is dropped.
+    func testASeededTasksSnapshotNeverReplacesAFreshRead() async throws {
+        try await keepAndPersistAll()
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        relaunched.seedIfNeeded(in: store)
+        let started = relaunched.readStamp(in: store)
+        let fresh = TasksSnapshot(snapshots: [], totalOpen: 7)
+        relaunched.setTasks(fresh, started: started, in: store)
+        let seeded = await relaunched.seedTasks(in: store)
+        XCTAssertEqual(seeded?.value.totalOpen, 7, "the fresh read stands")
+        XCTAssertEqual(relaunched.tasks(in: store)?.value.totalOpen, 7)
+    }
+
+    // MARK: Coalesced writes
+
+    /// A burst of Home reads writes once, with the last value, and only after the delay (or on the flush the
+    /// app runs when it goes to the background).
+    func testSnapshotWritesAreDebouncedAndCoalescedToTheLatestValue() async throws {
+        cache.setHome(homeSnapshot(today: "2026-12-20"), started: cache.readStamp(in: store), in: store)
+        cache.setHome(homeSnapshot(today: "2026-12-21"), started: cache.readStamp(in: store), in: store)
+        XCTAssertNil(
+            ViewSnapshotStore.loadHome(vaultRoot: root, directory: cacheDirectory),
+            "the write waits for the delay instead of running after every read"
+        )
+        cache.flushPendingWrites()
+        var landed: HomeSnapshot?
+        for _ in 0..<100 where landed == nil {
+            try? await Task.sleep(for: .milliseconds(20))
+            landed = ViewSnapshotStore.loadHome(vaultRoot: root, directory: cacheDirectory)
+        }
+        XCTAssertEqual(landed?.today, "2026-12-21", "only the latest value of the burst was written")
+    }
+
+    /// A task tick keeps its snapshot in memory and writes no cache file: the Tasks snapshot is every note's
+    /// text, which the index body cache already holds, so it is not stored twice.
+    func testTasksAreSeededFromTheIndexBodiesAndKeepNoCacheFileOfTheirOwn() async throws {
+        try await keepAndPersistAll()
+        let tasksFile = ViewSnapshotStore.fileURL("tasks", vaultRoot: root, directory: cacheDirectory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tasksFile.path), "no tasks file is written")
+        let started = cache.readStamp(in: store)
+        cache.setTasks(TasksSnapshot(snapshots: [], totalOpen: 3), started: started, in: store)
+        cache.persistNow(in: store)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tasksFile.path), "a tick writes no cache file")
+        let relaunched = ViewCache(now: { [unowned self] in self.clock }, snapshotDirectory: cacheDirectory)
+        relaunched.seedIfNeeded(in: store)
+        let seeded = await relaunched.seedTasks(in: store)
+        XCTAssertEqual(seeded?.value.snapshots.map(\.path), ["A/inA.md"], "the seed is the index bodies")
+        XCTAssertEqual(seeded?.value.totalOpen, 1, "the open tasks are counted off the bodies")
     }
 
 }

@@ -286,6 +286,7 @@ final class VaultStore {
 
     /// Remembers a folder the user picked in the Files app. Replaces any earlier choice.
     func chooseVault(_ url: URL) throws {
+        let previous = vaultURL
         stopScopedAccess()
         let granted = url.startAccessingSecurityScopedResource()
         do {
@@ -302,6 +303,26 @@ final class VaultStore {
         indexBodies = nil
         lastError = nil
         markChanged()
+        // The cache files of the vault left behind go (they can hold every note's body), and the cache folders
+        // are capped at the new vault and one previous one.
+        if let previous, Self.canonicalPath(previous) != Self.canonicalPath(url) {
+            removeCachedFiles(of: previous)
+        }
+        pruneCachedFiles(keeping: url)
+    }
+
+    /// The cache files of the vault at `root` go: nothing reads them again once that vault is left or forgotten.
+    private func removeCachedFiles(of root: URL) {
+        for directory in [VaultCacheFiles.cachesDirectory(), VaultCacheFiles.supportDirectory()] {
+            VaultCacheFiles.remove(vaultRoot: root, directory: directory)
+        }
+    }
+
+    /// Caps the cache folders at the vault at `root` and one previous vault (see `VaultCacheFiles.prune`).
+    private func pruneCachedFiles(keeping root: URL?) {
+        for directory in [VaultCacheFiles.cachesDirectory(), VaultCacheFiles.supportDirectory()] {
+            VaultCacheFiles.prune(directory: directory, keeping: root)
+        }
     }
 
     private func restoreBookmark() {
@@ -325,7 +346,9 @@ final class VaultStore {
         } catch {
             // Unresolvable (folder deleted, or the bookmark came from another device): forget it and ask again.
             defaults.removeObject(forKey: Self.bookmarkKey)
+            if let lost = vaultURL { removeCachedFiles(of: lost) }
             vaultURL = nil
+            pruneCachedFiles(keeping: nil)
             lastError = "The notes folder could not be opened. Choose it again."
         }
     }
@@ -554,8 +577,10 @@ final class VaultStore {
             // is known the cache file is left alone rather than overwritten with a partial one.
             var bodies = fresh ? [String: NoteInput]() : (self.indexBodies ?? [:])
             let haveWholeBodies = fresh || self.indexBodies != nil
+            let gone = Set(known.keys).subtracting(read.dates.keys)
+            let wroteDuringLoad = !self.writesDuringLoad.isEmpty
             for input in read.inputs { bodies[input.path] = input }
-            for gone in Set(known.keys).subtracting(read.dates.keys) { bodies.removeValue(forKey: gone) }
+            for gonePath in gone { bodies.removeValue(forKey: gonePath) }
             for write in self.writesDuringLoad {
                 if let body = write.body {
                     let input = NoteInput(path: write.path, body: body, mtimeUnix: Self.nowUnix())
@@ -573,7 +598,11 @@ final class VaultStore {
             self.restoredAtLaunch = false
             if haveWholeBodies {
                 self.indexBodies = bodies
-                Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
+                // A refresh that read no new note, dropped none and took no write during the load changed
+                // nothing the cache holds: the whole file (every note's body) is left as it is.
+                if Self.indexCacheChanged(fresh: fresh, inputs: read.inputs, gone: gone.count, wroteDuringLoad: wroteDuringLoad) {
+                    Task.detached { IndexBodyStore.save(bodies, vaultRoot: root) }
+                }
             }
             return target
         }
@@ -587,13 +616,21 @@ final class VaultStore {
             if restoredAtLaunch, current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
                 defaults.removeObject(forKey: Self.bookmarkKey)
                 stopScopedAccess()
+                removeCachedFiles(of: root)
                 vaultURL = nil
+                pruneCachedFiles(keeping: nil)
                 indexBodies = nil
                 restoredAtLaunch = false
                 lastError = "The notes folder could not be opened. Choose it again."
             }
             throw error
         }
+    }
+
+    /// Whether a load changed what the index body cache holds: a first build, a note read again, a note gone
+    /// or a write that landed during the load. A refresh with none of them leaves the cache file alone.
+    nonisolated static func indexCacheChanged(fresh: Bool, inputs: [NoteInput], gone: Int, wroteDuringLoad: Bool) -> Bool {
+        fresh || !inputs.isEmpty || gone > 0 || wroteDuringLoad
     }
 
     /// The notes `notes` holds, read for the index: those whose date differs from `known` (all of them when
@@ -620,8 +657,9 @@ final class VaultStore {
             // A first build (no known date) reuses the cached body when the file still has the modification
             // time it was read with; the body cache is the last launch's, and a moved time means a read.
             if known[relative] == nil,
+               let modified = entry.modified,
                let cached = cachedBodies[relative],
-               cached.mtimeUnix == Int64((entry.modified ?? .distantPast).timeIntervalSince1970) {
+               cached.mtimeUnix == Int64(modified.timeIntervalSince1970) {
                 inputs.append(cached)
             } else if known[relative] == nil || known[relative]! != entry.modified {
                 stale.append((relative, entry))

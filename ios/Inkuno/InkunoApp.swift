@@ -172,6 +172,8 @@ struct RootView: View {
                     // The navigation is saved at once, not debounced: the app may be killed from here.
                     navSaveTask?.cancel()
                     NavigatorPersistence.save(nav, vaultRoot: root)
+                    // The cached snapshots wait for their debounce: they are written now too, for the same reason.
+                    ViewCache.shared.flushPendingWrites()
                     NotificationCenter.default.post(name: .inkunoAppWentBackground, object: nil)
                     UIApplication.shared.endBackgroundTask(task)
                 default:
@@ -181,9 +183,11 @@ struct RootView: View {
             .onChange(of: nav.searchRequest) { _, _ in openSearch() }
             // Another vault: the stacks of the old one name files that are not there.
             // Another vault: the stacks of the old one name files that are not there. The new vault's
-            // remembered navigation (if it has one) takes their place.
-            .onChange(of: vault.vaultURL) { _, newRoot in
+            // remembered navigation (if it has one) takes their place, and the old vault's is saved under
+            // that vault first, so switching back reopens where it was left.
+            .onChange(of: vault.vaultURL) { old, newRoot in
                 navSaveTask?.cancel()
+                if let old { NavigatorPersistence.save(nav, vaultRoot: old) }
                 if let newRoot {
                     if !NavigatorPersistence.restore(into: nav, vaultRoot: newRoot) {
                         nav.reset()
