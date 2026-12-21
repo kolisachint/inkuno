@@ -1723,12 +1723,13 @@ impl Editor {
     pub(super) fn relayout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let t = self.theme;
         let cursor = self.cursor();
-        // Every caret, and the revealed line's byte: whether a folded span shows its source is the
-        // core's rule (`md::span_live`), the same one iOS folds by. The spans themselves still come
-        // from the scans below (a code fence's too, which `md::figures` does not give).
-        let carets: Vec<Range<usize>> = std::iter::once(self.sel.clone())
-            .chain(self.more.iter().map(|(sel, _)| sel.clone()))
-            .collect();
+        // The main selection, and the revealed line's byte: whether a folded span shows its source is
+        // the core's rule (`md::span_live`), the same one iOS folds by (its caret-line rule). The
+        // extra cursors do not count: `LayoutKey` and the dirty plan track only `sel`, so a span
+        // kept live by one of them would never be laid out again when it goes away. The spans
+        // themselves still come from the scans below (a code fence's too, which `md::figures` does
+        // not give).
+        let carets: Vec<Range<usize>> = vec![self.sel.clone()];
         let revealed_offsets: Vec<usize> = self.revealed.into_iter().collect();
         let width = (bounds.size.width - SIDE * 2.)
             .min(t.page.measure(t.size))
@@ -4596,6 +4597,54 @@ mod tests {
         let (off, _) = shown(cx);
         assert!(!off.contains('$'), "off again: {off:?}");
         assert_eq!(inline(cx), 1);
+    }
+
+    /// Several cursors do not keep a formula live: only the main selection (and the revealed line)
+    /// decides, as on iOS. Clearing the extra cursors (Escape) and moving then lays out exactly
+    /// what a full layout would (the reuse comparison in `layout` asserts it on every frame).
+    #[gpui::test]
+    fn several_cursors_do_not_keep_a_formula_live(cx: &mut gpui::TestAppContext) {
+        let text = "one $zz$ here\ntwo $zz$ there\nplain end\n".to_string();
+        let (editor, cx) = laid_out(cx, &text);
+        let lines = starts(&text);
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        let shown = |cx: &mut gpui::VisualTestContext, line: usize| {
+            editor.read_with(cx, |e, _| displayed(e, lines[line]))
+        };
+        // Select the first `zz`, then its next occurrence: two cursors, one per line. (No line is
+        // revealed: reached by keyboard, as Cmd+D is.)
+        let first = text.find("zz").unwrap();
+        editor.update(cx, |e, cx| {
+            e.revealed = None;
+            e.move_to(first, cx);
+            e.select_to(first + 2, cx);
+            e.select_next(cx);
+        });
+        draw(cx);
+        assert_eq!(editor.read_with(cx, |e, _| e.cursors()), 2);
+        // Only the main selection's line shows its source; the extra cursor's line folds.
+        assert!(
+            shown(cx, 1).0.contains("$zz$"),
+            "main cursor's line: {:?}",
+            shown(cx, 1)
+        );
+        assert!(
+            !shown(cx, 0).0.contains('$'),
+            "extra cursor's line folds: {:?}",
+            shown(cx, 0)
+        );
+        // Escape back to one cursor, then a plain move: the reused layout must match a full one.
+        editor.update(cx, |e, cx| {
+            e.more.clear();
+            cx.notify();
+        });
+        draw(cx);
+        editor.update(cx, |e, cx| e.place_cursor(lines[2] + 1, cx));
+        draw(cx);
+        assert!(!shown(cx, 0).0.contains('$') && !shown(cx, 1).0.contains('$'));
     }
 
     #[gpui::test]
