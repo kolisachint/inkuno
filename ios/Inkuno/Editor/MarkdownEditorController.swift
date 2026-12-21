@@ -377,7 +377,9 @@ final class MarkdownEditorController: NSObject {
             revealedLines = []
         }
         guard !changed.isEmpty else { return }
+        let anchor = captureScrollAnchor(caretLocation: caret)
         style(changed.sorted())
+        restoreScrollAnchor(anchor, caretLocation: caret)
     }
 
     /// Scrolls to `line` (0-based, as the outline and the comments give it) and puts the caret at its start.
@@ -499,8 +501,77 @@ final class MarkdownEditorController: NSObject {
     /// Not during composition: the storage then holds the input method's marked text, which the layouts do not.
     private func restyleMedia() {
         guard textView.window != nil, textView.markedTextRange == nil else { return }
+        let anchor = captureScrollAnchor(caretLocation: styledCaret)
         style([])
         syncImageViews()
+        restoreScrollAnchor(anchor, caretLocation: styledCaret)
+    }
+
+    /// Where the view stood before a restyle, so the restyle does not move it: the anchor line's top
+    /// (the caret's line when it was on screen, else the first visible line) and its distance below the
+    /// visible top. A restyle that hides or shows a figure changes the height above the anchor, and
+    /// UIKit has already placed the caret against the old heights, so without this the note jumps.
+    private struct ScrollAnchor {
+        let location: Int
+        let screenY: CGFloat
+        let caretWasVisible: Bool
+    }
+
+    /// Captures the scroll anchor against the current (pre-restyle) layout. Nil while the user is
+    /// scrolling (dragging or decelerating: never fight that), while the view has no laid-out bounds,
+    /// or while the anchor line's frame cannot be read.
+    private func captureScrollAnchor(caretLocation: Int) -> ScrollAnchor? {
+        let view = textView
+        guard !view.isDragging, !view.isDecelerating, !view.isTracking,
+              view.bounds.height > 0, view.textContainer.size.width > 0, !layouts.isEmpty else { return nil }
+        let caretLine = layouts.lineIndex(containing: caretLocation)
+        guard layouts.indices.contains(caretLine), let caretFrame = lineFrame(caretLine) else { return nil }
+        let top = view.contentOffset.y
+        let caretVisible = caretFrame.maxY > top && caretFrame.minY < top + view.bounds.height
+        if caretVisible {
+            return ScrollAnchor(location: layouts[caretLine].startUTF16,
+                                screenY: caretFrame.minY - top, caretWasVisible: true)
+        }
+        // The caret is off screen (the user is reading elsewhere): hold the first visible line still instead.
+        let point = CGPoint(x: view.textContainerInset.left, y: top + 1)
+        guard let position = view.closestPosition(to: point) else { return nil }
+        let firstLine = layouts.lineIndex(containing: view.offset(from: view.beginningOfDocument, to: position))
+        guard layouts.indices.contains(firstLine), let frame = lineFrame(firstLine) else { return nil }
+        return ScrollAnchor(location: layouts[firstLine].startUTF16,
+                            screenY: frame.minY - top, caretWasVisible: false)
+    }
+
+    /// Puts the view back where `captureScrollAnchor` found it, after the restyle: the anchor line keeps
+    /// its screen y, clamped to the scrollable range. A caret that was on screen and is off screen after
+    /// clamping is scrolled back into view, minimally; a caret that was off screen stays off screen.
+    private func restoreScrollAnchor(_ anchor: ScrollAnchor?, caretLocation: Int) {
+        guard let anchor, textView.bounds.height > 0, !layouts.isEmpty else { return }
+        let length = (textView.text as NSString).length
+        let line = layouts.lineIndex(containing: min(max(0, anchor.location), max(0, length - 1)))
+        guard layouts.indices.contains(line), let frame = lineFrame(line) else { return }
+        let delta = (frame.minY - textView.contentOffset.y) - anchor.screenY
+        if abs(delta) > 0.5 {
+            let minY = -textView.adjustedContentInset.top
+            let maxY = max(minY, textView.contentSize.height - textView.bounds.height
+                           + textView.adjustedContentInset.bottom)
+            let y = min(max(textView.contentOffset.y + delta, minY), maxY)
+            textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: y)
+        }
+        guard anchor.caretWasVisible else { return }
+        let caretLine = layouts.lineIndex(containing: caretLocation)
+        guard layouts.indices.contains(caretLine), let caretFrame = lineFrame(caretLine) else { return }
+        let visible = CGRect(x: textView.contentOffset.x, y: textView.contentOffset.y,
+                             width: textView.bounds.width, height: textView.bounds.height)
+        if !visible.intersects(caretFrame) {
+            textView.scrollRectToVisible(caretFrame, animated: false)
+        }
+    }
+
+    /// A source line's laid-out frame in the text view's content space (its first line fragment's union,
+    /// the whole line). Nil while the line is not laid out.
+    private func lineFrame(_ index: Int) -> CGRect? {
+        let line = layouts[index]
+        return segmentFrame(for: NSRange(location: line.startUTF16, length: max(1, line.lenUTF16)))
     }
 
     /// Creates, configures and positions the figure views: under their block or live formula line (the room the
