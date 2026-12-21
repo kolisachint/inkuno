@@ -503,6 +503,10 @@ pub struct Editor {
     reveal: bool,
     /// With `reveal`: the cursor's line goes to the top of the view (jump to a heading).
     reveal_top: bool,
+    /// The text at the top of the view before the last layout, and how far it was below the view's top:
+    /// after it, the view stays on that text, so a fold opening or closing under the caret moves the
+    /// lines, not the view (see `place`).
+    view_anchor: Option<(usize, Pixels)>,
     find: Option<Finder>,
     /// The find bar once closed: Ctrl+F opens it again on the same search.
     found: Option<Finder>,
@@ -628,6 +632,7 @@ impl Editor {
             scroll_y: px(0.),
             reveal: false,
             reveal_top: false,
+            view_anchor: None,
             find: None,
             found: None,
             naming: None,

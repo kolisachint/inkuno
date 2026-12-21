@@ -1637,6 +1637,12 @@ impl Editor {
         };
         if self.laid_out.as_ref() != Some(&key) {
             self.laid_out = None;
+            // The text at the top of the view, before the layout moves the lines: after it, the view
+            // stays on it (`place`). Only a move that asks to be revealed keeps it; a load or a
+            // search jump places the view itself.
+            self.view_anchor = (self.reveal && !self.reveal_top)
+                .then(|| self.top_text())
+                .flatten();
             self.relayout(bounds, window, cx);
             // Tests redo the whole layout on the side, to find the reused one in it.
             #[cfg(any(test, feature = "test-support"))]
@@ -3622,6 +3628,17 @@ impl Editor {
         self.cells = cells;
     }
 
+    /// The text at the top of the view, and how far it is below the view's top: the first line that
+    /// ends below the scroll position.
+    pub(super) fn top_text(&self) -> Option<(usize, Pixels)> {
+        let r = self
+            .rows
+            .partition_point(|row| row.y + row.height <= self.scroll_y)
+            .min(self.rows.len().checked_sub(1)?);
+        let row = &self.rows[r];
+        Some((row.start, row.y - self.scroll_y))
+    }
+
     /// What depends on scrolling and the window size, and is redone every frame:
     /// view, table frames, clickable zones.
     pub(super) fn place(&mut self, bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
@@ -3643,6 +3660,13 @@ impl Editor {
         } else {
             TOP.max(self.strip)
         };
+        // A fold opening or closing under the caret changes the height of the lines above it: the
+        // view moves with the text it was showing, not to the caret (which jumped to the top before).
+        if let Some((at, offset)) = self.view_anchor.take()
+            && let Some(r) = self.row_at(at)
+        {
+            self.scroll_y = self.rows[r].y - offset;
+        }
         if reveal {
             let c = self.cursor();
             if let Some(r) = self.row_at(c) {
@@ -4216,6 +4240,48 @@ mod tests {
             text.push_str(&l.text);
         }
         (text, row.live)
+    }
+
+    #[gpui::test]
+    fn a_fold_opening_under_the_caret_keeps_the_view(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        // Enough lines above and below the diagram to scroll in a test window.
+        let fill = (0..40).map(|i| format!("line {i}\n")).collect::<String>();
+        let text = format!("{fill}```mermaid\ngraph TD\nA-->B\nC-->D\n```\n{fill}");
+        // Below the diagram, at the start of the line after its closing fence.
+        let below = text.find("```\nline 0").unwrap() + 4;
+        editor.update(cx, |e, cx| e.load(text.clone(), below, cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        // Scroll the diagram into view, a little below the top.
+        let start = text.find("```mermaid").unwrap();
+        editor.update(cx, |e, _| {
+            let r = e.rows.iter().find(|r| r.start == start).unwrap();
+            e.scroll_y = (r.y - px(60.)).max(px(0.));
+        });
+        let before = editor.read_with(cx, |e, _| e.scroll_y);
+        assert!(f32::from(before) > 0., "scrolled");
+        // Up, onto the closing fence: the diagram's lines open (they were one image), which pushes
+        // the caret's line down by their height. The view stays where it was.
+        editor.update(cx, |e, cx| e.go(Motion::Up, false, cx));
+        draw(cx);
+        let after = editor.read_with(cx, |e, _| e.scroll_y);
+        assert!(
+            (f32::from(after) - f32::from(before)).abs() < 2.,
+            "view moved: {before:?} -> {after:?}"
+        );
+        // The caret is on a line of the diagram, and visible.
+        let (caret, view) = editor.read_with(cx, |e, _| {
+            let r = e.row_at(e.cursor()).unwrap();
+            (e.rows[r].y + e.rows[r].pad, e.viewport.size.height)
+        });
+        assert!(caret >= after && caret - after < view, "caret in view");
     }
 
     /// Start of each line of `text`, in order.
