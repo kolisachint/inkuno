@@ -180,6 +180,10 @@ final class VaultStore {
     private var indexLoad: Task<VaultIndex, Error>?
     /// Notes written or removed while `indexLoad` reads the vault: applied once it lands, so none is lost.
     private var writesDuringLoad: [(path: String, body: String?)] = []
+    /// True only between a bookmark restored at launch (`restoreBookmark`) and its first successful index
+    /// load (or a vault the user chooses): `loadIndex` forgets the vault on a failed first load only then,
+    /// never for a vault chosen this session or rebuilt after a folder move dropped the index.
+    @ObservationIgnored private var restoredAtLaunch = false
     /// The rename the last relink plan was made for (set by `relinkPlan`, VaultTrash), so `applyRelink` can
     /// replan each rewrite from the note's fresh text instead of writing the plan's stale text over it.
     @ObservationIgnored var lastRelinkContext: RelinkContext?
@@ -221,11 +225,13 @@ final class VaultStore {
     static let debugVaultPathKey = "InkunoVaultPath"
     #endif
 
-    /// A store on a known folder with no bookmark and no security scope. Used by tests.
-    init(vaultURL: URL, defaults: UserDefaults = .standard) {
+    /// A store on a known folder with no bookmark and no security scope. Used by tests; `restoredAtLaunch`
+    /// stands in for a bookmark restored at launch, so a test can drive `loadIndex`'s forget gate.
+    init(vaultURL: URL, defaults: UserDefaults = .standard, restoredAtLaunch: Bool = false) {
         self.defaults = defaults
         observeChanges()
         self.vaultURL = vaultURL
+        self.restoredAtLaunch = restoredAtLaunch
     }
 
     var hasVault: Bool { vaultURL != nil }
@@ -290,6 +296,7 @@ final class VaultStore {
         }
         scopedURL = granted ? url : nil
         vaultURL = url
+        restoredAtLaunch = false
         index = nil
         lastError = nil
         markChanged()
@@ -303,6 +310,7 @@ final class VaultStore {
             let granted = url.startAccessingSecurityScopedResource()
             scopedURL = granted ? url : nil
             vaultURL = url
+            restoredAtLaunch = true
             index = nil
             if stale {
                 // The bookmark still resolves but is out of date: save a fresh one while access is granted.
@@ -502,9 +510,10 @@ final class VaultStore {
     /// The index, read in the background. The first call builds it from every note; with `refresh`, a built index
     /// reads again only the notes whose modification date moved, and drops the notes gone (a sync from another
     /// device). Concurrent calls share one read; the index already built answers searches meanwhile. When that
-    /// first build fails and no index was ever built (the bookmark resolved but the vault cannot be read), the
-    /// vault is forgotten and `lastError` set, as `restoreBookmark` does on failure, so the app returns to
-    /// onboarding instead of showing an empty vault; a failed later refresh leaves the vault and its index alone.
+    /// first build fails for a vault restored at launch (the bookmark resolved but the vault cannot be read),
+    /// the vault is forgotten and `lastError` set, as `restoreBookmark` does on failure, so the app returns to
+    /// onboarding instead of showing an empty vault; a failed first load for a vault chosen this session, and
+    /// a failed later refresh, leave the vault (and any index) alone.
     @discardableResult
     func loadIndex(refresh: Bool = false) async throws -> VaultIndex {
         if let index, !refresh { return index }
@@ -541,6 +550,7 @@ final class VaultStore {
             self.index = target
             self.indexedDates = read.dates
             self.indexVersion += 1
+            self.restoredAtLaunch = false
             return target
         }
         indexLoad = load
@@ -548,14 +558,13 @@ final class VaultStore {
         do {
             return try await load.value
         } catch {
-            // Only the initial build, and only while that vault is still the chosen one (a vault chosen
-            // during the load is not this load's to forget) and no index landed meanwhile.
-            if current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
-                if scopedURL != nil {
-                    defaults.removeObject(forKey: Self.bookmarkKey)
-                    stopScopedAccess()
-                }
+            // Only a launch-restored vault's initial build, and only while that vault is still the chosen
+            // one (a vault chosen during the load is not this load's to forget) and no index landed meanwhile.
+            if restoredAtLaunch, current == nil, index == nil, vaultURL == root, !(error is CancellationError) {
+                defaults.removeObject(forKey: Self.bookmarkKey)
+                stopScopedAccess()
                 vaultURL = nil
+                restoredAtLaunch = false
                 lastError = "The notes folder could not be opened. Choose it again."
             }
             throw error

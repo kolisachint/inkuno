@@ -119,13 +119,15 @@ final class VaultWriteSafetyTests: XCTestCase {
 
     // MARK: Boot and placeholder notes
 
-    /// The bookmark resolved but the vault cannot be walked at the first index load: the vault is
-    /// forgotten and the error latched, so the app returns to onboarding rather than an empty vault.
+    /// A vault restored at launch (the test seam stands in for `restoreBookmark`) whose folder cannot be
+    /// walked at the first index load: the vault is forgotten, its saved bookmark removed even though this
+    /// store holds no security scope, and the error latched, so the app returns to onboarding rather than
+    /// an empty vault.
     func testInitialLoadFailureClearsTheVault() async throws {
         let file = try touch("NotAFolder.md", "x\n")
-        let broken = VaultStore(
-            vaultURL: file, defaults: UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
-        )
+        let defaults = UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
+        defaults.set(Data([1]), forKey: VaultStore.bookmarkKey)
+        let broken = VaultStore(vaultURL: file, defaults: defaults, restoredAtLaunch: true)
         do {
             _ = try await broken.loadIndex()
             XCTFail("expected the initial load to throw")
@@ -134,7 +136,28 @@ final class VaultWriteSafetyTests: XCTestCase {
         }
         XCTAssertNil(broken.vaultURL)
         XCTAssertFalse(broken.hasVault)
+        XCTAssertNil(defaults.data(forKey: VaultStore.bookmarkKey), "the bookmark is forgotten")
         XCTAssertEqual(broken.lastError, "The notes folder could not be opened. Choose it again.")
+    }
+
+    /// The same failed first load for a vault that was not restored at launch (chosen or set up this
+    /// session, its index dropped by a folder move, say): the vault and its bookmark stay, so a transient
+    /// failure does not send the user back to onboarding.
+    func testFailedLoadAfterNonRestoreSetupKeepsTheVault() async throws {
+        let file = try touch("NotAFolder.md", "x\n")
+        let defaults = UserDefaults(suiteName: "inkuno-write-safety-\(UUID().uuidString)")!
+        defaults.set(Data([1]), forKey: VaultStore.bookmarkKey)
+        let broken = VaultStore(vaultURL: file, defaults: defaults)
+        do {
+            _ = try await broken.loadIndex()
+            XCTFail("expected the initial load to throw")
+        } catch {
+            // The load failed; what matters is the vault state it leaves behind.
+        }
+        XCTAssertEqual(broken.vaultURL, file)
+        XCTAssertTrue(broken.hasVault)
+        XCTAssertNotNil(defaults.data(forKey: VaultStore.bookmarkKey), "the bookmark is kept")
+        XCTAssertNil(broken.lastError)
     }
 
     /// A note still in iCloud is left out of the index inputs and of the recorded dates — it is not
