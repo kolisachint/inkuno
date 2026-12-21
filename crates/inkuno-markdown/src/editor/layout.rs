@@ -2470,7 +2470,12 @@ impl Editor {
                 // the previous frame: typing only reprocesses the touched line.
                 // Typora-style: only the clicked or edited line shows its source (its markers).
                 // A plain cursor move (keyboard, search) does not reveal: it leaves `revealed` alone.
+                // Inline formulas are the exception (the core's live rule): a caret or selection on
+                // the line makes its `$…$` source show — and step char by char — while the line's
+                // other markers stay hidden until it is clicked or edited.
                 let live = self.shows_markers(offset);
+                let math_live = self.markers != Markers::None
+                    && md::span_live(&(offset..offset + line.len()), &carets, &revealed_offsets);
                 let composed = marked
                     .clone()
                     .filter(|m| m.start <= offset + line.len() && m.end >= offset);
@@ -2508,6 +2513,7 @@ impl Editor {
                         ),
                         (
                             live,
+                            math_live,
                             near,
                             f32::from(width).to_bits(),
                             f32::from(room).to_bits(),
@@ -2659,7 +2665,7 @@ impl Editor {
                         // figure is drawn over it (`Row::inline`). The gap is plain text, so its style is plain
                         // too. A formula that is invalid, or too wide for the gap, keeps its source.
                         let mut placed = Vec::new();
-                        if hide && !formulas.is_empty() {
+                        if hide && !math_live && !formulas.is_empty() {
                             let text_system = window.text_system();
                             let space = text_system
                                 .advance(text_system.resolve_font(&font(sans())), font_size, ' ')
@@ -4213,6 +4219,56 @@ mod tests {
     }
 
     /// Start of each line of `text`, in order.
+    #[gpui::test]
+    fn inline_math_shows_its_source_on_the_carets_line(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::ui::assets::init_fonts);
+        let theme = Theme::of(&Prefs::parse(""), WindowAppearance::Light);
+        let (editor, cx) = cx.add_window_view(|_, cx| Editor::new(theme, cx));
+        let text = "Euler $e^{i\\pi}$ and **bold**.\n\nplain".to_string();
+        editor.update(cx, |e, cx| e.load(text.clone(), text.len(), cx));
+        cx.run_until_parked();
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            let _ = cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let lines = starts(&text);
+        let shown =
+            |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| displayed(e, lines[0]));
+        let inline =
+            |cx: &mut gpui::VisualTestContext| editor.read_with(cx, |e, _| e.rows[0].inline.len());
+        // Off the caret the formula is drawn over its gap: the source is not in the line.
+        let (off, live) = shown(cx);
+        assert!(!live && !off.contains('$'), "off the caret: {off:?}");
+        assert_eq!(inline(cx), 1, "drawn over its gap");
+        // A plain keyboard move onto the line (no click, no edit) shows the source, char by char:
+        // every byte of the line round-trips through its screen positions, the formula included.
+        editor.update(cx, |e, cx| e.place_cursor(lines[0] + 8, cx));
+        draw(cx);
+        let (on, live) = shown(cx);
+        assert!(!live, "the line's other markers stay rendered");
+        assert!(on.contains("$e^{i\\pi}$"), "source shows: {on:?}");
+        assert!(!on.contains("**"), "bold markers stay hidden: {on:?}");
+        assert_eq!(inline(cx), 0, "nothing drawn over the source");
+        // Every byte of the formula's source is addressable: the arrows step through it.
+        let formula = text.find("$e^{i\\pi}$").unwrap();
+        let roundtrip = editor.read_with(cx, |e, _| {
+            (formula..formula + "$e^{i\\pi}$".len())
+                .map(|i| e.index_at(e.point_of(i).unwrap()))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            roundtrip,
+            (formula..formula + "$e^{i\\pi}$".len()).collect::<Vec<_>>()
+        );
+        // Moving away hides it again.
+        editor.update(cx, |e, cx| e.place_cursor(lines[2] + 1, cx));
+        draw(cx);
+        let (off, _) = shown(cx);
+        assert!(!off.contains('$'), "off again: {off:?}");
+        assert_eq!(inline(cx), 1);
+    }
+
     #[gpui::test]
     fn a_blank_line_between_blocks_is_a_nine_pixel_gap(cx: &mut gpui::TestAppContext) {
         cx.update(crate::ui::assets::init_fonts);
