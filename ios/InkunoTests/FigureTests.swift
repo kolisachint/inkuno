@@ -806,6 +806,99 @@ final class FigureControllerTests: XCTestCase {
         XCTAssertEqual(during[0].frame.height, height, accuracy: 1)
     }
 
+    func testCaretSteppingIntoInlineMathRevealsItsSourceWithoutMovingText() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        let text = "see $a+b$ here\n\nnext\n"
+        let done = expectation(description: "render lands")
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        let storage = controller.textView.textStorage
+        let run = (text as NSString).range(of: "$a+b$")
+        func isHidden(_ index: Int) -> Bool {
+            let font = storage.attribute(.font, at: index, effectiveRange: nil) as? UIFont
+            return (font?.pointSize ?? 1) < 0.1
+        }
+        // Off the caret line the run's source hides behind the drawn formula...
+        controller.textView.selectedRange = NSRange(location: (text as NSString).length - 1, length: 0)
+        controller.selectionChanged()
+        XCTAssertTrue(isHidden(run.location))
+        // ...and stepping the caret char by char into the line (as the right arrow does) reveals it on
+        // entry, with every offset and the text itself unchanged: there is no caret-into-hidden-run state.
+        for location in stride(from: run.location - 1, through: NSMaxRange(run), by: 1) {
+            controller.textView.selectedRange = NSRange(location: location, length: 0)
+            controller.selectionChanged()
+            XCTAssertEqual(storage.string, text, "text moved at location \(location)")
+            XCTAssertEqual(controller.textView.selectedRange.location, location)
+            if location >= run.location {
+                XCTAssertFalse(isHidden(run.location), "source still hidden at location \(location)")
+            }
+        }
+        // Stepping back out hides it again, still without moving the text.
+        controller.textView.selectedRange = NSRange(location: 0, length: 0)
+        controller.selectionChanged()
+        XCTAssertTrue(isHidden(run.location))
+        XCTAssertEqual(storage.string, text)
+    }
+
+    /// The laid-out top of `line` in the text view's content space, for scroll-anchor assertions.
+    private func lineTop(_ controller: MarkdownEditorController, line: Int, text: String) -> CGFloat? {
+        let layouts = CoreMarkdownProvider().documentLayout(text)
+        let range = NSRange(location: layouts[line].startUTF16, length: max(1, layouts[line].lenUTF16))
+        guard let manager = controller.textView.textLayoutManager,
+              let content = manager.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: range.location),
+              let end = content.location(start, offsetBy: range.length),
+              let textRange = NSTextRange(location: start, end: end) else { return nil }
+        manager.ensureLayout(for: textRange)
+        var top: CGFloat?
+        manager.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+            top = min(top ?? frame.minY, frame.minY)
+            return true
+        }
+        guard let top else { return nil }
+        return top + controller.textView.textContainerInset.top
+    }
+
+    func testLeavingALiveFigureKeepsTheCaretLineAtTheSameScreenHeight() {
+        let controller = MarkdownEditorController()
+        hosted(controller)
+        var lines = ["```mermaid", "flowchart LR", "  A --> B", "```"]
+        lines += (0..<40).map { "line \($0)" }
+        let text = lines.joined(separator: "\n") + "\n"
+        let done = expectation(description: "renders land")
+        done.expectedFulfillmentCount = 2
+        let token = controller.figureCache.observeChanges { done.fulfill() }
+        defer { controller.figureCache.removeObserver(token) }
+        controller.update(text: text)
+        wait(for: [done], timeout: 30)
+        controller.textView.layoutIfNeeded()
+        // Caret inside the figure (its source shows, preview below), scrolled so the target line below
+        // the figure is on screen at a known height.
+        let bodyLine = 1, targetLine = 20
+        let layouts = CoreMarkdownProvider().documentLayout(text)
+        controller.textView.selectedRange = NSRange(location: layouts[bodyLine].startUTF16, length: 0)
+        controller.selectionChanged()
+        controller.textView.layoutIfNeeded()
+        guard let targetTop = lineTop(controller, line: targetLine, text: text) else {
+            return XCTFail("target line has no laid-out frame")
+        }
+        controller.textView.contentOffset.y = targetTop - 200
+        let screenY = targetTop - controller.textView.contentOffset.y
+        // Leaving the figure hides its source again: every line below it moves up by the source's height,
+        // and the scroll anchor must move the offset with it, not the caret line.
+        controller.textView.selectedRange = NSRange(location: layouts[targetLine].startUTF16, length: 0)
+        controller.selectionChanged()
+        controller.textView.layoutIfNeeded()
+        guard let newTop = lineTop(controller, line: targetLine, text: text) else {
+            return XCTFail("target line has no laid-out frame after leaving")
+        }
+        XCTAssertEqual(newTop - controller.textView.contentOffset.y, screenY, accuracy: 2,
+                       "the caret line jumped on screen when the figure hid")
+    }
+
     func testFigureEditingReports() {
         let controller = MarkdownEditorController()
         controller.update(text: "before\n\n```mermaid\nA --> B\n```\n")
