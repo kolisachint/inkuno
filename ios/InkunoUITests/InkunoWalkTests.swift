@@ -273,8 +273,8 @@ final class InkunoWalkTests: XCTestCase {
         // is there when Today is opened again.
         app.buttons["home.today"].tap()
         expect(app.keyboards.firstMatch, "the keyboard on the new daily note")
-        let editor = app.textViews["editor.text"]
-        XCTAssertTrue((editor.value as? String ?? "").hasPrefix("# 2"), "it starts with its date")
+        let dayEditor = app.textViews["editor.text"]
+        XCTAssertTrue((dayEditor.value as? String ?? "").hasPrefix("# 2"), "it starts with its date")
         shot("21-daily-note")
         expect(app.buttons["editor.done"], "Done on the daily note").tap()
         goBack(app)
@@ -283,12 +283,12 @@ final class InkunoWalkTests: XCTestCase {
         expect(app.buttons.matching(identifier: "home.today").matching(unwritten).firstMatch, "nothing was written")
         app.buttons["home.today"].tap()
         expect(app.keyboards.firstMatch, "the keyboard on the daily note again")
-        editor.typeText("Milk")
+        dayEditor.typeText("Milk")
         expect(app.buttons["editor.done"], "Done after typing").tap()
         goBack(app)
         app.buttons["home.today"].tap()
-        expect(editor, "the daily note opened again")
-        XCTAssertTrue(waitFor(editor, toContain: "Milk"), "Today opens the note of the day")
+        expect(dayEditor, "the daily note opened again")
+        XCTAssertTrue(waitFor(dayEditor, toContain: "Milk"), "Today opens the note of the day")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "a written note opens to read")
         goBack(app)
     }
