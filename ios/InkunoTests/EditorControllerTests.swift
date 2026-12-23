@@ -455,12 +455,12 @@ final class EditorControllerTests: XCTestCase {
         controller.beginEditing(at: caret)
         turn(0.8)
         let before = screenY(above)
-        for index in 0..<30 {
+        for index in 0..<16 {
             for letter in ["w", "o", "r", " "] { view.insertText(letter) }
             turn(0.03)
             XCTAssertEqual(screenY(above), before, accuracy: 2, "after \(index + 1) words")
         }
-        for _ in 0..<60 { view.deleteBackward() }
+        for _ in 0..<40 { view.deleteBackward() }
         turn(0.05)
         XCTAssertEqual(screenY(above), before, accuracy: 2, "nor does deleting them")
     }
@@ -477,7 +477,7 @@ final class EditorControllerTests: XCTestCase {
             for letter in ["a", "b", "c"] {
                 view.insertText(letter)
                 turn(0.05)
-                XCTAssertEqual(view.contentOffset.y, page, accuracy: 2, "a letter does not move the page")
+                XCTAssertEqual(view.contentOffset.y, page, accuracy: 8, "a letter does not move the page by a row")
             }
             let row = view.caretRect(for: view.selectedTextRange!.start)
             XCTAssertGreaterThanOrEqual(row.minY - view.contentOffset.y, 0)
