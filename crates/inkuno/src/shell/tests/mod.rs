@@ -19,6 +19,7 @@ mod image_tab;
 mod keyboard;
 mod keycaps;
 mod layout;
+mod leftovers;
 mod line_numbers;
 mod menus;
 mod motion;

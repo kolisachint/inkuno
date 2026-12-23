@@ -67,7 +67,13 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     cx.simulate_input("Idées");
     cx.simulate_keystrokes("enter");
     assert_eq!(text(cx), "# Idées\n\n");
+    // No file until something is written in it.
+    assert!(!root.join("Idées.md").exists());
+    cx.simulate_input("x");
+    j.shell.update(cx, |s, cx| s.flush(cx));
     assert!(root.join("Idées.md").is_file());
+    cx.simulate_keystrokes("backspace");
+    j.shell.update(cx, |s, cx| s.flush(cx));
     assert!(
         fs::read_to_string(root.join("Courses.md"))
             .unwrap()

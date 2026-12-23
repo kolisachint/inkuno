@@ -31,7 +31,7 @@ Without the command, edit the files directly, and keep every rule below by hand.
 
 - One note is one `.md` file, in UTF-8, written in GitHub Flavored Markdown. No other syntax.
 - The first line is the title, `# Title`, and the file is named after it: `# Groceries` is `Groceries.md`.
-- Dates are always `YYYY-MM-DD`. A daily note is named by its date.
+- Dates are always `YYYY-MM-DD`. A daily note is `Journal/YYYY/YYYYMMDD.md`; an older one may be named `YYYY-MM-DD.md`.
 - Never overwrite a file. Pick another name when one is taken.
 
 ## Links

@@ -470,11 +470,10 @@ fn search_lists_the_places_first_and_goes_there(cx: &mut TestAppContext) {
     cx.simulate_input("today");
     cx.simulate_keystrokes("enter");
     frames(cx);
-    let path = shown_path(&shell, cx).expect("the daily note");
+    assert_eq!(shown_path(&shell, cx), None, "it has no file yet");
     assert_eq!(
-        path.file_stem().unwrap().to_string_lossy().len(),
-        10,
-        "{path:?}"
+        shell.read_with(cx, |s, cx| s.pane().editor.read(cx).text().to_string()),
+        daily::draft(today())
     );
     let _ = fs::remove_dir_all(root);
 }

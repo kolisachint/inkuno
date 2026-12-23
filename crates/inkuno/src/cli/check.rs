@@ -482,9 +482,9 @@ fn bytes_on_disk_stay_bytes() {
         &mut vault,
         &json!({"date": "2026-01-02", "append": "a line"}),
     ));
-    assert!(daily["path"].as_str().unwrap().contains("2026-01-02"));
+    assert!(daily["path"].as_str().unwrap().contains("20260102"));
     assert!(
-        fs::read_to_string(root.join("2026-01-02.md"))
+        fs::read_to_string(root.join("Journal/2026/20260102.md"))
             .unwrap()
             .contains("a line")
     );
