@@ -490,16 +490,15 @@ impl Shell {
 
     /// Tells the editor where to look for images: next to the note, then in the vault.
     pub(super) fn push_dirs(&mut self, cx: &mut Context<Self>) {
-        let note_dir = self
-            .pane()
-            .path
+        let place = self.place();
+        let note_dir = place
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         let dirs = note_dir.into_iter().chain(self.vault.clone()).collect();
         // A note of the vault (not a template): dropped files go to its `Attachments/` folder.
         let attach = self.vault.clone().and_then(|root| {
-            let path = self.pane().path.clone()?;
+            let path = place.clone()?;
             if vault::in_templates(&root, &path) {
                 return None;
             }

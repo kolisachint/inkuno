@@ -290,6 +290,7 @@ impl Shell {
         let tab = self.active;
         let pane = self.pane_mut();
         (pane.path, pane.preview, pane.fresh) = (None, false, false);
+        (pane.day, pane.draft) = (None, String::new());
         self.panes[tab].home = Some(HomeTab {
             focus: cx.focus_handle(),
             back: None,

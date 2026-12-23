@@ -119,8 +119,7 @@ fn a_daily_note_taken_back_leaves_no_folder(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// The note of the day written before under its older name is the one Today opens; one that another device
-/// writes while the new one is on screen is merged with what is typed, not doubled.
+/// The note of the day written before under its older name is the one Today opens, and it keeps that name.
 #[gpui::test]
 fn today_finds_the_note_that_is_there(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "leftovers-there");
@@ -136,18 +135,139 @@ fn today_finds_the_note_that_is_there(cx: &mut TestAppContext) {
     close(&shell, cx);
     assert!(older.is_file(), "a note that was there stays");
 
-    fs::remove_file(&older).unwrap();
+    // Its heading changes: it is still the note of its day.
+    today_note(&shell, cx);
+    shell.update(cx, |s, cx| {
+        let editor = s.pane().editor.clone();
+        editor.update(cx, |e, cx| e.load("# Tuesday\n\nhi\n".into(), 0, cx));
+        s.pane_mut().dirty = true;
+    });
+    save(&shell, cx);
+    assert!(fs::read_to_string(&older).unwrap().starts_with("# Tuesday"));
+    close(&shell, cx);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Another device writes the day's note while this one is started and not written yet: one note of the day, with
+/// the text of both. Both under the heading, the other text is kept beside it, as with any clash.
+#[gpui::test]
+fn todays_note_from_another_device_is_the_same_note(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "leftovers-both");
+    let note = root.join(daily::path(today()));
+    for (theirs, copies) in [
+        (format!("- Phone\n\n{}", daily::draft(today())), 0),
+        (format!("{}Phone\n", daily::draft(today())), 1),
+    ] {
+        let _ = fs::remove_dir_all(root.join("Journal"));
+        shell.update(cx, |s, cx| s.rescan(&root, cx));
+        cx.run_until_parked();
+        today_note(&shell, cx);
+        fs::create_dir_all(note.parent().unwrap()).unwrap();
+        fs::write(&note, &theirs).unwrap();
+        cx.simulate_input("Milk");
+        save(&shell, cx);
+        let all: Vec<String> = fs::read_dir(note.parent().unwrap())
+            .unwrap()
+            .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        assert_eq!(all.len(), 1 + copies, "{all:?}");
+        assert!(fs::read_to_string(&note).unwrap().contains("Milk"));
+        assert!(all.iter().any(|text| text.contains("Phone")), "{all:?}");
+        close(&shell, cx);
+        assert!(note.is_file());
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What another device wrote in a new note is not this pane's to take away, whether the tab is still open (the
+/// note is read again) or closes before anyone noticed. Nor does a rename while it is open drop it.
+#[gpui::test]
+fn a_heading_from_another_device_stays(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "leftovers-theirs");
+    let new = |typed: &str, cx: &mut gpui::VisualTestContext| {
+        shell.update_in(cx, |s, window, cx| s.new_note_in(None, window, cx));
+        cx.run_until_parked();
+        cx.simulate_input(typed);
+        save(&shell, cx);
+    };
+    let trashed = || root.join(".inkuno/trash").exists();
+    new("# Groceries", cx);
+    let note = root.join("Groceries.md");
+    fs::write(&note, "# Groceries Sat").unwrap();
+    shell.update(cx, |s, cx| s.reload(cx));
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "# Groceries Sat");
+    close(&shell, cx);
+    assert!(note.is_file() && !trashed());
+
+    new("# Plan", cx);
+    let note = root.join("Plan.md");
+    fs::write(&note, "# Plan for Goa").unwrap();
+    close(&shell, cx);
+    assert_eq!(fs::read_to_string(&note).unwrap(), "# Plan for Goa");
+    assert!(!trashed());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The folder of an open daily note goes with the note another device dropped: what is typed next makes both again.
+#[gpui::test]
+fn a_daily_note_whose_folder_went_is_still_saved(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "leftovers-folder");
+    today_note(&shell, cx);
+    cx.simulate_input("x");
+    save(&shell, cx);
+    fs::remove_dir_all(root.join("Journal")).unwrap();
+    cx.simulate_input("y");
+    save(&shell, cx);
+    let note = root.join(daily::path(today()));
+    assert!(fs::read_to_string(&note).unwrap().ends_with("xy"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A link typed at once in a new daily note is written from the folder the note will be in; and Today comes back to
+/// a note started in a tab that Home, or a picture, took since.
+#[gpui::test]
+fn a_started_day_knows_its_place(cx: &mut TestAppContext) {
+    let (root, shell, cx, _config) = start(cx, "leftovers-place");
+    fs::write(root.join("Plan.md"), "# Plan\n\nx\n").unwrap();
+    fs::write(
+        root.join("dot.svg"),
+        "<svg xmlns='http://www.w3.org/2000/svg'/>",
+    )
+    .unwrap();
     shell.update(cx, |s, cx| s.rescan(&root, cx));
     cx.run_until_parked();
     today_note(&shell, cx);
-    let note = root.join(daily::path(today()));
-    fs::create_dir_all(note.parent().unwrap()).unwrap();
-    let theirs = format!("- From the phone\n\n{}", daily::draft(today()));
-    fs::write(&note, &theirs).unwrap();
-    cx.simulate_input("Milk");
+    cx.simulate_input("[[Pla");
+    cx.simulate_keystrokes("enter");
+    assert!(
+        text(&shell, cx).ends_with("[Plan](../../Plan.md)"),
+        "{}",
+        text(&shell, cx)
+    );
+    for _ in 0..30 {
+        cx.simulate_keystrokes("backspace");
+    }
     save(&shell, cx);
-    assert_eq!(fs::read_to_string(&note).unwrap(), format!("{theirs}Milk"));
-    assert_eq!(fs::read_dir(note.parent().unwrap()).unwrap().count(), 1);
+    close(&shell, cx);
+
+    let started = |cx: &mut gpui::VisualTestContext| {
+        shell.read_with(cx, |s, _| {
+            let pane = s.pane();
+            pane.day == Some(today()) && pane.home.is_none() && pane.file.is_none()
+        })
+    };
+    today_note(&shell, cx);
+    shell.update_in(cx, |s, window, cx| s.open_home(window, cx));
+    cx.run_until_parked();
+    today_note(&shell, cx);
+    assert!(started(cx), "after Home");
+    shell.update_in(cx, |s, window, cx| {
+        s.open(&root.join("dot.svg"), window, cx)
+    });
+    cx.run_until_parked();
+    today_note(&shell, cx);
+    assert!(started(cx), "after a picture");
     let _ = fs::remove_dir_all(&root);
 }
 

@@ -90,8 +90,8 @@ pub fn daily_note_day(path: String) -> Option<Ymd> {
     daily::day_at(Path::new(&path)).map(Ymd::of)
 }
 
-/// Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: a daily
-/// note at its place.
+/// Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: every
+/// daily note.
 #[uniffi::export]
 pub fn daily_note_keeps_name(path: String) -> bool {
     daily::keeps_name(Path::new(&path))

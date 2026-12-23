@@ -64,11 +64,10 @@ pub fn day_at(path: &Path) -> Option<Date> {
 /// The daily note of `date` among the notes at `paths` (from the vault's root): the one at `path(date)`,
 /// then another of that day in `Journal/`, then one still named `2026-10-09` anywhere.
 pub fn find<'a>(paths: impl IntoIterator<Item = &'a Path>, date: Date) -> Option<&'a Path> {
-    let own = path(date);
-    let rank = |found: &Path| match (found.to_str(), in_journal(found)) {
-        (Some(text), _) if text.replace('\\', "/").eq_ignore_ascii_case(&own) => 0,
-        (_, true) => 1,
-        _ => 2,
+    let rank = |found: &Path| match is_place(found, date) {
+        true => 0,
+        false if in_journal(found) => 1,
+        false => 2,
     };
     paths
         .into_iter()
@@ -76,15 +75,20 @@ pub fn find<'a>(paths: impl IntoIterator<Item = &'a Path>, date: Date) -> Option
         .min_by_key(|found| rank(found))
 }
 
-/// Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: a
-/// daily note at its own place. Renamed after an edited heading, it would no longer be found as its day's.
-pub fn keeps_name(found: &Path) -> bool {
-    let own = day_at(found).map(path);
-    own.is_some_and(|own| {
-        found
-            .to_str()
-            .is_some_and(|text| text.replace('\\', "/").eq_ignore_ascii_case(&own))
-    })
+/// Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: every
+/// daily note. Renamed after an edited heading, it would no longer be found as its day's.
+pub fn keeps_name(path: &Path) -> bool {
+    day_at(path).is_some()
+}
+
+/// Whether `found` (from the vault's root, or absolute) is the place of the daily note of `date`, whatever the
+/// case it is written in.
+pub fn is_place(found: &Path, date: Date) -> bool {
+    let own = path(date);
+    let text = found.to_string_lossy().replace('\\', "/");
+    text.len() >= own.len()
+        && text.is_char_boundary(text.len() - own.len())
+        && text[text.len() - own.len()..].eq_ignore_ascii_case(&own)
 }
 
 /// The day a link's words name when no note answers it: `2026-10-09` or `20261009`, the way a `[[link]]`
@@ -175,12 +179,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_note_at_its_days_place_keeps_its_name() {
+    fn every_daily_note_keeps_its_name() {
         assert!(keeps_name(Path::new("Journal/2026/20261009.md")));
-        assert!(keeps_name(Path::new("journal/2026/20261009.md")));
-        assert!(!keeps_name(Path::new("Journal/2025/20261009.md")));
-        assert!(!keeps_name(Path::new("2026-10-09.md")));
+        assert!(keeps_name(Path::new("Journal/20261009.md")));
+        assert!(keeps_name(Path::new("2026-10-09.md")));
         assert!(!keeps_name(Path::new("Journal/2026/Plan.md")));
+        assert!(!keeps_name(Path::new("Scans/20261009.md")));
+    }
+
+    #[test]
+    fn a_day_has_its_place_whatever_the_case() {
+        assert!(is_place(Path::new("Journal/2026/20261009.md"), DAY));
+        assert!(is_place(Path::new("/vault/journal/2026/20261009.md"), DAY));
+        assert!(!is_place(Path::new("Journal/20261009.md"), DAY));
+        assert!(!is_place(Path::new("é.md"), DAY));
     }
 
     #[test]

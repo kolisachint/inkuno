@@ -586,8 +586,8 @@ impl Shell {
 
     /// A note created here and left without being written in leaves nothing in the vault, nor in the recent
     /// list: blank or as the app started it, its file is deleted; with only a heading someone typed, it goes
-    /// to the Trash, with an undo (`logic::leftover`). The file must say the same as the editor, so nothing
-    /// another program wrote in it is lost.
+    /// to the Trash, with an undo (`logic::leftover`). The file must still hold what this pane last wrote:
+    /// nothing another device or program wrote goes.
     pub(super) fn drop_if_empty(&mut self, cx: &mut Context<Self>) {
         use logic::leftover::{self, Leftover};
         if !std::mem::take(&mut self.pane_mut().fresh) {
@@ -595,21 +595,25 @@ impl Shell {
         }
         let draft = std::mem::take(&mut self.pane_mut().draft);
         let made = std::mem::take(&mut self.pane_mut().made);
-        let shown = leftover::of(self.pane().editor.read(cx).text(), &draft);
+        let left = leftover::of(self.pane().editor.read(cx).text(), &draft);
         let (Some(root), Some(path)) = (self.vault.clone(), self.pane().path.clone()) else {
             return;
         };
         // Still shown in another tab: it is not being left.
         let open = |pane: &&Pane| pane.path.as_ref() == Some(&path);
-        if shown == Leftover::Keep || self.panes.iter().filter(open).count() > 1 {
+        if left == Leftover::Keep || self.panes.iter().filter(open).count() > 1 {
             return;
         }
-        let Ok(disk) = fs::read_to_string(&path) else {
+        let home = platform::revisions::home_of(&path, Some(root.as_path()));
+        let own = fs::read_to_string(&path).is_ok_and(|disk| {
+            platform::sidecar::display(home.as_ref(), &path, &disk) == self.pane().base
+        });
+        if !own {
             return;
-        };
-        match (shown, leftover::of(&disk, &draft)) {
-            (_, Leftover::Keep) => return,
-            (Leftover::Delete, Leftover::Delete) => {
+        }
+        match left {
+            Leftover::Keep => return,
+            Leftover::Delete => {
                 if fs::remove_file(&path).is_err() {
                     return;
                 }
@@ -618,7 +622,7 @@ impl Shell {
                 vault::save_config(&root, &self.recent);
                 self.pane_mut().path = None;
             }
-            _ => {
+            Leftover::Trash => {
                 self.pane_mut().path = None;
                 self.trash(&root, &path, cx);
             }
@@ -896,6 +900,9 @@ impl Shell {
             // where they were.
             let (preview, listing) = (self.pane_mut().preview, self.pane_mut().listing.take());
             let (at, scroll) = self.pane().editor.read(cx).view();
+            // Nor is it leaving the note: a new one with only its heading is still open, and what another
+            // program wrote in it is not this pane's to take away (`drop_if_empty`).
+            self.pane_mut().fresh = false;
             if self.load_note(&path, cx) {
                 self.pane()
                     .editor
@@ -1069,31 +1076,31 @@ impl Shell {
             (None, Some(day)) => Some(root.join(daily::path(day))),
             _ => None,
         };
-        let written = match &place {
-            Some(place) => {
-                // The folders this write makes, outer first.
-                let mut made: Vec<PathBuf> = place
-                    .ancestors()
-                    .skip(1)
-                    .take_while(|dir| *dir != root && !dir.exists())
-                    .map(Path::to_path_buf)
-                    .collect();
-                made.reverse();
-                let written = place
-                    .parent()
-                    .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| vault::write(place, &content))
-                    .map(|()| place.clone());
-                self.pane_mut().made = made;
-                written
-            }
+        // A daily note's folder can be missing: it is made with its first note, and goes with it when another
+        // device dropped the note open here. Made (again), outer first. Any other missing folder was moved or
+        // deleted by someone: the save fails, and says so.
+        let folder = place
+            .as_deref()
+            .or(old_path.as_deref().filter(|_| keeps))
+            .and_then(Path::parent)
+            .filter(|dir| root.is_dir() && !dir.exists());
+        let made: Vec<PathBuf> = folder
+            .iter()
+            .flat_map(|dir| dir.ancestors())
+            .take_while(|dir| dir.starts_with(&root) && !dir.exists())
+            .map(Path::to_path_buf)
+            .collect();
+        let ready = folder.map_or(Ok(()), fs::create_dir_all);
+        let written = ready.and_then(|()| match &place {
+            Some(place) => vault::write(place, &content).map(|()| place.clone()),
             None => vault::save(
                 dir,
                 self.pane().path.as_deref(),
                 self.pane().synced,
                 &content,
             ),
-        };
+        });
+        self.pane_mut().made.extend(made.into_iter().rev());
         match written {
             Ok(path) => {
                 // The changes follow the note to its name; the old list goes when the name changed.
@@ -1300,11 +1307,7 @@ impl Shell {
         let Some(root) = self.vault.clone() else {
             return;
         };
-        let from = self
-            .pane()
-            .path
-            .clone()
-            .unwrap_or_else(|| root.join("New.md"));
+        let from = self.place().unwrap_or_else(|| root.join("New.md"));
         let target = logic::wiki::note_at(&root, &from, address);
         if !self.notes.iter().any(|n| n.path == target) {
             // Not a note of the vault: the file as written, when it is on disk. A PDF or a picture
@@ -1419,15 +1422,35 @@ impl Shell {
     /// a sync tool just brought is not in the list yet.
     pub(super) fn daily_note(&self, date: markdown::Date) -> Option<PathBuf> {
         let root = self.vault.as_ref()?;
-        let own = root.join(daily::path(date));
-        if own.is_file() {
-            return Some(own);
-        }
-        let paths = self
+        let listed = self
             .notes
             .iter()
             .filter_map(|n| n.path.strip_prefix(root).ok());
-        daily::find(paths, date).map(|path| root.join(path))
+        let listed = daily::find(listed, date).map(|path| root.join(path));
+        let own = root.join(daily::path(date));
+        match listed {
+            // Named as the list names it: `journal/` is the same folder on a Mac, and a tab may show it.
+            Some(path) if path.is_file() && (daily::is_place(&path, date) || !own.is_file()) => {
+                Some(path)
+            }
+            _ => own.is_file().then_some(own),
+        }
+    }
+
+    /// The file of the active tab's note, or the one its first save will make: a daily note's in `Journal/`, the
+    /// one a `[[link]]` or the palette named. What is linked or dropped in the note is written from there. `None`
+    /// for a new note with no name yet.
+    pub(super) fn place(&self) -> Option<PathBuf> {
+        let pane = self.pane();
+        let root = self.vault.as_ref()?;
+        pane.path.clone().or_else(|| match pane.day {
+            Some(day) => Some(root.join(daily::path(day))),
+            None if pane.scratch || pane.draft.trim().is_empty() => None,
+            None => {
+                let dir = pane.new_dir.as_ref().unwrap_or(root);
+                Some(dir.join(format!("{}.md", vault::title_of(&pane.draft))))
+            }
+        })
     }
 
     /// Opens the daily note of `date`. One not written yet starts with its date as heading, and is filed in
@@ -1447,11 +1470,17 @@ impl Shell {
         // Started in another tab, with nothing typed yet: that tab.
         let started = |pane: &Pane| pane.day == Some(date) && pane.path.is_none();
         if let Some(tab) = self.panes.iter().position(started) {
+            // A picture or a list page may have been put over it.
+            self.in_pane(tab, |this| {
+                this.set_file(None, cx);
+                this.pane_mut().listing = None;
+            });
             return self.focus_pane(tab, window, cx);
         }
         self.fresh_tab(window, cx);
         self.new_note(daily::draft(date), cx);
         self.pane_mut().day = Some(date);
+        self.push_dirs(cx);
         window.focus(&self.pane().editor.focus_handle(cx), cx);
     }
 
