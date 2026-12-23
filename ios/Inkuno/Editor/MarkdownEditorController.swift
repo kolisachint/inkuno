@@ -238,6 +238,8 @@ final class MarkdownEditorController: NSObject {
     private var heldAnchor: ScrollAnchor?
     private var heldUntil = Date.distantPast
     private var placingPage = false
+    /// A finger started the last scroll, and it has not come to rest (`isUserScrolling`).
+    private var fingerScrolled = false
 
     // MARK: Setup
 
@@ -294,6 +296,10 @@ final class MarkdownEditorController: NSObject {
         view.onTraitChange = { [weak self] in
             self?.figureCache.reset()
             self?.restyleAll()
+        }
+        view.isPageHeld = { [weak self] in
+            guard let self else { return false }
+            return heldAnchor != nil && Date() <= heldUntil && !isUserScrolling
         }
         view.onAccessibilityScroll = { [weak self] in
             self?.heldAnchor = nil
@@ -612,7 +618,7 @@ final class MarkdownEditorController: NSObject {
     private var pendingRevealIsActive: Bool {
         guard let index = pendingRevealLine, layouts.indices.contains(index),
               Date() <= pendingRevealUntil, !textView.isFirstResponder,
-              !textView.isDragging, !textView.isDecelerating else { return false }
+              !isUserScrolling else { return false }
         return true
     }
 
@@ -904,7 +910,7 @@ final class MarkdownEditorController: NSObject {
     /// `captureScrollAnchor`, from where the page is now.
     private func scrollAnchor(at location: Int) -> ScrollAnchor? {
         let view = textView
-        guard !view.isDragging, !view.isDecelerating,
+        guard !isUserScrolling,
               view.bounds.height > 0, view.textContainer.size.width > 0, !layouts.isEmpty else { return nil }
         let top = view.contentOffset.y + view.adjustedContentInset.top
         let bottom = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom
@@ -945,8 +951,16 @@ final class MarkdownEditorController: NSObject {
     /// the keyboard comes up: each moved the page once more after it was put back. The user's scrolling, another
     /// change and a jump to a line end the hold.
     private func holdPage(by anchor: ScrollAnchor?) {
+        // A glide stopped by a touch ends without a word from UIKit.
+        if !textView.isDragging, !textView.isDecelerating { fingerScrolled = false }
         heldAnchor = anchor
         heldUntil = Date().addingTimeInterval(0.6)
+    }
+
+    /// The user's finger scrolls the page, or the page still glides from it. `isDragging` and `isDecelerating` alone can
+    /// hold for a scroll UIKit animates on its own.
+    private var isUserScrolling: Bool {
+        fingerScrolled && (textView.isDragging || textView.isDecelerating)
     }
 
     /// A finger drags the caret or a selection handle (a gesture of UIKit's on the text, not a scroll nor a tap).
@@ -960,7 +974,7 @@ final class MarkdownEditorController: NSObject {
     /// until it stays; not from inside a layout.
     private func placeHeldPage(settling: Bool) {
         guard let anchor = heldAnchor, !placingPage else { return }
-        guard Date() <= heldUntil, !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
+        guard Date() <= heldUntil, !isUserScrolling, textView.bounds.height > 0,
               textView.markedTextRange == nil, !layouts.isEmpty else {
             heldAnchor = nil
             return
@@ -995,7 +1009,8 @@ final class MarkdownEditorController: NSObject {
         let contentHeight = max(textView.contentSize.height, laidOut)
         let maxY = max(minY, contentHeight - textView.bounds.height + inset.bottom)
         let offset = Self.anchoredOffset(anchorTop: row.minY, screenY: anchor.screenY, minY: minY, maxY: maxY)
-        textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
+        // Not `contentOffset`: this also ends a scroll UIKit has under way.
+        textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offset), animated: false)
     }
 
     /// The row holding the character at `location` (the one before it at the end of the text), in the text view's
@@ -1011,7 +1026,7 @@ final class MarkdownEditorController: NSObject {
     /// `height` (from inside a layout), only a caret that showed while the view was that high.
     private func keepCaretVisible(ifSeenAt height: CGFloat? = nil) {
         guard textView.isFirstResponder, textView.selectedRange.length == 0,
-              !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
+              !isUserScrolling, textView.bounds.height > 0,
               !layouts.isEmpty, !placingPage else { return }
         placingPage = true
         defer { placingPage = false }
@@ -1043,7 +1058,7 @@ final class MarkdownEditorController: NSObject {
                 first = 0
                 continue
             }
-            textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
+            textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offset), animated: false)
         }
         if abs(textView.contentOffset.y - start) > 0.5 {
             holdPage(by: scrollAnchor(at: textView.selectedRange.location))
@@ -1370,6 +1385,7 @@ final class MarkdownEditorController: NSObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, let frame = self.figureViews[figure.range.location]?.frame else { return }
             let source = self.segmentFrame(for: NSRange(location: location, length: 0)) ?? frame
+            self.heldAnchor = nil
             self.textView.scrollRectToVisible(source.union(frame).insetBy(dx: 0, dy: -FigureLayout.gap), animated: true)
         }
     }
@@ -2135,9 +2151,24 @@ extension MarkdownEditorController: UITextViewDelegate {
         return true
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        fingerScrolled = true
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { fingerScrolled = false }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        fingerScrolled = false
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // The user is scrolling: the reveal lets go, so no later restyle pulls the note back to its line.
-        if textView.isDragging || textView.isDecelerating { (pendingRevealLine, heldAnchor) = (nil, nil) }
+        if isUserScrolling { (pendingRevealLine, heldAnchor) = (nil, nil) }
+        // UIKit animates a scroll of its own to the caret after a key, to where it guessed the caret (past the end of the
+        // note for a new last line): undone in the same frame while the page is held.
+        placeHeldPage(settling: false)
         onScroll?(scrollView.contentOffset.y)
     }
 

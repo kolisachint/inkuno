@@ -418,7 +418,9 @@ final class EditorControllerTests: XCTestCase {
         let start = Date()
         trail = []
         controller.onScroll = { [weak self] y in
-            self?.trail.append("\(Int(Date().timeIntervalSince(start) * 1000)) ms: \(Int(y))")
+            guard let self else { return }
+            let own = view.isDragging ? " drag" : view.isDecelerating ? " glide" : ""
+            trail.append("\(Int(Date().timeIntervalSince(start) * 1000)) ms: \(Int(y))\(own)")
         }
     }
 
