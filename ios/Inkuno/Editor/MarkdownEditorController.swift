@@ -295,6 +295,9 @@ final class MarkdownEditorController: NSObject {
             self?.figureCache.reset()
             self?.restyleAll()
         }
+        view.onAccessibilityScroll = { [weak self] in
+            self?.heldAnchor = nil
+        }
         view.onLayout = { [weak self] in
             self?.textViewDidLayout()
         }
@@ -487,6 +490,12 @@ final class MarkdownEditorController: NSObject {
             // table the edit did not touch keeps drawing at the offset the pan left it at.
             lines.formUnion(layouts.indices.filter { layouts[$0].content == .table })
         }
+        // A character of the edited line or below can be on another row now (the word typed wrapped): the page is not
+        // held by it, but by where the caret's row is now.
+        if change.isChanged, let held = heldAnchor,
+           held.location >= new.lineRange(for: NSRange(location: change.prefix, length: 0)).location {
+            heldAnchor = nil
+        }
         // The restyle can change the height of lines above the caret (a figure's, a heading's): the caret stays put.
         let anchor = captureScrollAnchor(at: styledCaret)
         style(lines.sorted())
@@ -530,10 +539,10 @@ final class MarkdownEditorController: NSObject {
         let anchor = captureScrollAnchor(at: caret)
         style(changed.sorted())
         restoreScrollAnchor(anchor)
-        if textView.selectedRange.length == 0 {
+        if textView.selectedRange.length == 0, !isTouchMovingText {
             keepCaretVisible()
         } else {
-            // A selection being stretched scrolls the page itself.
+            // A selection being stretched, or a caret dragged, scrolls the page itself.
             heldAnchor = nil
         }
     }
@@ -900,7 +909,8 @@ final class MarkdownEditorController: NSObject {
         let top = view.contentOffset.y + view.adjustedContentInset.top
         let bottom = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom
         if let row = rowFrame(at: location), row.maxY > top, row.minY < bottom {
-            return ScrollAnchor(location: location, screenY: row.minY - view.contentOffset.y)
+            // At the end of the text the row is that of the last character, so the page is held by that one.
+            return ScrollAnchor(location: min(location, view.textStorage.length - 1), screenY: row.minY - view.contentOffset.y)
         }
         let point = CGPoint(x: view.textContainerInset.left, y: top + 1)
         guard let position = view.closestPosition(to: point) else { return nil }
@@ -932,15 +942,24 @@ final class MarkdownEditorController: NSObject {
         heldUntil = Date().addingTimeInterval(0.6)
     }
 
+    /// A finger drags the caret or a selection handle (a gesture of UIKit's on the text, not a scroll nor a tap).
+    private var isTouchMovingText: Bool {
+        (textView.gestureRecognizers ?? []).contains {
+            $0 !== textView.panGestureRecognizer && ($0.state == .began || $0.state == .changed)
+        }
+    }
+
     /// Puts the held page back where it is held, if a layout moved it. `settling` lays the view out and looks again,
     /// until it stays; not from inside a layout.
     private func placeHeldPage(settling: Bool) {
         guard let anchor = heldAnchor, !placingPage else { return }
         guard Date() <= heldUntil, !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
-              !layouts.isEmpty else {
+              textView.markedTextRange == nil, !layouts.isEmpty else {
             heldAnchor = nil
             return
         }
+        // Between a change of the text and its restyle, the held character is not known to be the same.
+        guard textView.textStorage.length == styledText.length else { return }
         placingPage = true
         defer { placingPage = false }
         for _ in 0..<(settling ? 4 : 1) {

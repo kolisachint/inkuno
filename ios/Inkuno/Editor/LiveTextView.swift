@@ -43,6 +43,14 @@ final class EditorTextView: UITextView {
         super.paste(itemProviders: itemProviders)
     }
 
+    /// Called as VoiceOver scrolls the note with three fingers: the scroll is the user's.
+    var onAccessibilityScroll: (() -> Void)?
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        onAccessibilityScroll?()
+        return super.accessibilityScroll(direction)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         onLayout?()

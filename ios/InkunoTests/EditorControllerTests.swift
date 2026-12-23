@@ -446,6 +446,45 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does leaving the keyboard")
     }
 
+    /// Fast typing over several rows: a word that wraps moves the caret down, never the page.
+    func testTypingOverSeveralRowsKeepsThePageStill() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        // The row above the caret's line is not touched by the typing.
+        let above = (view.text as NSString).lineRange(for: NSRange(location: caret, length: 0)).location - 2
+        controller.beginEditing(at: caret)
+        turn(0.8)
+        let before = screenY(above)
+        for index in 0..<30 {
+            for letter in ["w", "o", "r", " "] { view.insertText(letter) }
+            turn(0.03)
+            XCTAssertEqual(screenY(above), before, accuracy: 2, "after \(index + 1) words")
+        }
+        for _ in 0..<60 { view.deleteBackward() }
+        turn(0.05)
+        XCTAssertEqual(screenY(above), before, accuracy: 2, "nor does deleting them")
+    }
+
+    /// Return and letters at the end of a note: the page scrolls only to keep the caret in view.
+    func testReturnAtTheEndOfANoteMovesThePageByNoMoreThanTheCaretNeeds() {
+        longNote(scrolledTo: 90)
+        controller.beginEditing(at: (view.text as NSString).length)
+        turn(0.8)
+        for _ in 0..<3 {
+            view.insertText("\n")
+            turn(0.05)
+            let page = view.contentOffset.y
+            for letter in ["a", "b", "c"] {
+                view.insertText(letter)
+                turn(0.05)
+                XCTAssertEqual(view.contentOffset.y, page, accuracy: 2, "a letter does not move the page")
+            }
+            let row = view.caretRect(for: view.selectedTextRange!.start)
+            XCTAssertGreaterThanOrEqual(row.minY - view.contentOffset.y, 0)
+            XCTAssertLessThanOrEqual(row.maxY - view.contentOffset.y, view.bounds.height)
+        }
+    }
+
     /// The line tapped stays under the finger while the one the caret leaves hides its markers, and shows them again.
     func testMovingTheCaretToAnotherLineKeepsThatLineStill() {
         longNote(scrolledTo: 43)
