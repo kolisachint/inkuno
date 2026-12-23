@@ -54,7 +54,7 @@ pub fn vault_info(vault: &Vault) -> Outcome {
         "attachments": vault.attachments.len(),
         "folders": folders,
         "tags": tags.into_iter().map(|(tag, count)| json!({"tag": tag, "count": count})).collect::<Vec<_>>(),
-        "daily": date_name(clock::today()),
+        "daily": daily_name(vault, clock::today()),
         "version": env!("CARGO_PKG_VERSION"),
         "unreadable": vault.unreadable.iter().map(|(path, kind)| json!({
             "path": vault::rel(&vault.root, path),
@@ -1136,8 +1136,10 @@ pub fn daily_note(vault: &mut Vault, args: &Value) -> Outcome {
         },
         None => clock::today(),
     };
-    let name = date_name(date);
-    if vault.find_note(&name).is_err() {
+    let name = daily::name(date);
+    let note = daily_path(vault, date);
+    let path = vault.root.join(&note);
+    if !vault.notes.iter().any(|n| n.path == path) {
         let template = daily_template(vault);
         let body = match template {
             Some(path) => {
@@ -1149,22 +1151,36 @@ pub fn daily_note(vault: &mut Vault, args: &Value) -> Outcome {
             }
             None => format!("# {name}\n\n"),
         };
-        let path = vault.root.join(format!("{name}.md"));
         if path.exists() {
-            return Outcome::err(format!(
-                "a note already has the name `{name}` ({})",
-                vault::rel(&vault.root, &path)
-            ));
+            return Outcome::err(format!("a file is already at `{note}`"));
         }
-        if let Err(message) = files::write(&path, &body).map_err(disk) {
+        let made = path.parent().map_or(Ok(()), fs::create_dir_all);
+        if let Err(message) = made.and_then(|()| files::write(&path, &body)).map_err(disk) {
             return Outcome::err(message);
         }
         vault.rescan();
     }
     if let Some(text) = arg_opt(args, "append") {
-        return append_to_note(vault, &json!({"note": name, "text": text}));
+        return append_to_note(vault, &json!({"note": note, "text": text}));
     }
-    read_note(vault, &json!({"note": name}))
+    read_note(vault, &json!({"note": note}))
+}
+
+/// The daily note of `date` from the vault's root: where it is, or where it will be created.
+fn daily_path(vault: &Vault, date: markdown::Date) -> String {
+    let paths = vault
+        .notes
+        .iter()
+        .filter_map(|n| n.path.strip_prefix(&vault.root).ok());
+    match daily::find(paths, date) {
+        Some(path) => vault::rel(&vault.root, &vault.root.join(path)),
+        None => daily::path(date),
+    }
+}
+
+/// The name of the daily note of `date`, as it is written or will be.
+fn daily_name(vault: &Vault, date: markdown::Date) -> String {
+    files::stem(Path::new(&daily_path(vault, date)))
 }
 
 pub fn parse_date(text: &str) -> Result<(i32, u32, u32), String> {

@@ -416,6 +416,9 @@ impl Shell {
                 self.pane_mut().synced = !scratch
                     && inkuno_logic::title::follows_at_load(&vault::stem(path), &text, false);
                 self.pane_mut().fresh = false;
+                self.pane_mut().draft.clear();
+                self.pane_mut().day = None;
+                self.pane_mut().made.clear();
                 self.pane_mut().h1 = vault::h1_of(&text);
                 self.pane_mut().origin = (!scratch).then(|| vault::stem(path));
                 self.pane_mut().path = Some(path.to_path_buf());
@@ -524,6 +527,7 @@ impl Shell {
         self.settle_nav(window, cx);
     }
 
+    /// The pane becomes a new note that starts with `text`. No file is made: the first change writes it.
     pub(super) fn new_note(&mut self, text: String, cx: &mut Context<Self>) {
         self.pane_mut().peek = false;
         if !self.leave(cx) {
@@ -539,7 +543,10 @@ impl Shell {
         self.pane_mut().scratch = false;
         self.pane_mut().compare = None;
         self.pane_mut().fresh = true;
-        self.pane_mut().dirty = !text.is_empty();
+        self.pane_mut().draft = text.clone();
+        self.pane_mut().day = None;
+        self.pane_mut().made.clear();
+        self.pane_mut().dirty = false;
         let cursor = text.len();
         self.pane()
             .editor
@@ -577,28 +584,52 @@ impl Shell {
         }
     }
 
-    /// A note created here then emptied leaves no empty file behind, nor in the
-    /// recent list. Only an empty file on disk is removed: nothing written is lost.
+    /// A note created here and left without being written in leaves nothing in the vault, nor in the recent
+    /// list: blank or as the app started it, its file is deleted; with only a heading someone typed, it goes
+    /// to the Trash, with an undo (`logic::leftover`). The file must say the same as the editor, so nothing
+    /// another program wrote in it is lost.
     pub(super) fn drop_if_empty(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.pane_mut().fresh)
-            || !self.pane_mut().editor.read(cx).text().trim().is_empty()
-        {
+        use logic::leftover::{self, Leftover};
+        if !std::mem::take(&mut self.pane_mut().fresh) {
             return;
         }
-        let Some(path) = self.pane().path.clone() else {
+        let draft = std::mem::take(&mut self.pane_mut().draft);
+        let made = std::mem::take(&mut self.pane_mut().made);
+        let shown = leftover::of(self.pane().editor.read(cx).text(), &draft);
+        let (Some(root), Some(path)) = (self.vault.clone(), self.pane().path.clone()) else {
             return;
         };
-        if fs::read_to_string(&path).is_ok_and(|text| text.trim().is_empty())
-            && fs::remove_file(&path).is_ok()
-        {
-            self.notes.retain(|n| n.path != path);
-            self.recent.retain(|p| *p != path);
-            if let Some(root) = &self.vault {
-                vault::save_config(root, &self.recent);
-            }
-            self.pane_mut().path = None;
-            self.push_names(cx);
+        // Still shown in another tab: it is not being left.
+        let open = |pane: &&Pane| pane.path.as_ref() == Some(&path);
+        if shown == Leftover::Keep || self.panes.iter().filter(open).count() > 1 {
+            return;
         }
+        let Ok(disk) = fs::read_to_string(&path) else {
+            return;
+        };
+        match (shown, leftover::of(&disk, &draft)) {
+            (_, Leftover::Keep) => return,
+            (Leftover::Delete, Leftover::Delete) => {
+                if fs::remove_file(&path).is_err() {
+                    return;
+                }
+                self.notes.retain(|n| n.path != path);
+                self.recent.retain(|p| *p != path);
+                vault::save_config(&root, &self.recent);
+                self.pane_mut().path = None;
+            }
+            _ => {
+                self.pane_mut().path = None;
+                self.trash(&root, &path, cx);
+            }
+        }
+        // The folders made for it, inner first; one that holds anything else by now is not empty and stays.
+        for dir in made.iter().rev() {
+            if fs::remove_dir(dir).is_ok() {
+                self.dirs.retain(|d| d != dir);
+            }
+        }
+        self.push_names(cx);
     }
 
     /// `[[links]]` to `old` now point to `new` in every note, and the relative links to a note
@@ -969,18 +1000,29 @@ impl Shell {
         if !self.pane().dirty {
             return true;
         }
+        // A new note with nothing written in it yet has no file, and gets none.
+        if self.pane().path.is_none() && self.untouched(cx) {
+            self.pane_mut().dirty = false;
+            return true;
+        }
         // Held until the note is written: a background save of it waits for this one.
         let guard = vault::save_lock();
+        // Another device or program wrote the day's note since this one was started: both are one note.
+        if let Some(place) = self.pane().day.map(|day| root.join(daily::path(day)))
+            && self.pane().path.is_none()
+            && place.is_file()
+        {
+            let pane = self.pane_mut();
+            pane.base = pane.draft.clone();
+            pane.path = Some(place);
+            pane.fresh = false;
+        }
         if let Some(path) = self.pane().path.clone()
             && !self.take_outside(&path, cx)
         {
             return false;
         }
         let shown = self.migrated_text(cx);
-        if self.pane().path.is_none() && shown.trim().is_empty() {
-            self.pane_mut().dirty = false;
-            return true;
-        }
         // The file's text, and the pending changes that go beside it (none in the file itself).
         let home = self
             .pane()
@@ -994,9 +1036,18 @@ impl Shell {
             }
             None => (shown.clone(), Vec::new()),
         };
-        // A `#` title added or changed at the top: the file now bears its name.
-        let synced =
-            inkuno_logic::title::follows(self.pane().synced, self.pane().h1.as_deref(), &content);
+        // A `#` title added or changed at the top: the file now bears its name. A daily note keeps the name
+        // of its day, whatever its heading becomes, so that Today finds it.
+        let keeps = match &old_path {
+            Some(path) => daily::keeps_name(path.strip_prefix(&root).unwrap_or(path)),
+            None => self.pane().day.is_some(),
+        };
+        let synced = !keeps
+            && inkuno_logic::title::follows(
+                self.pane().synced,
+                self.pane().h1.as_deref(),
+                &content,
+            );
         self.pane_mut().synced = synced;
         // A title that renames the file (as `vault::save` decides it) is refused, with nothing
         // written, when the links to the old name would change a pending change.
@@ -1014,12 +1065,36 @@ impl Shell {
             }
         }
         let dir = self.pane().new_dir.as_deref().unwrap_or(&root);
-        match vault::save(
-            dir,
-            self.pane().path.as_deref(),
-            self.pane().synced,
-            &content,
-        ) {
+        let place = match (&old_path, self.pane().day) {
+            (None, Some(day)) => Some(root.join(daily::path(day))),
+            _ => None,
+        };
+        let written = match &place {
+            Some(place) => {
+                // The folders this write makes, outer first.
+                let mut made: Vec<PathBuf> = place
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|dir| *dir != root && !dir.exists())
+                    .map(Path::to_path_buf)
+                    .collect();
+                made.reverse();
+                let written = place
+                    .parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| vault::write(place, &content))
+                    .map(|()| place.clone());
+                self.pane_mut().made = made;
+                written
+            }
+            None => vault::save(
+                dir,
+                self.pane().path.as_deref(),
+                self.pane().synced,
+                &content,
+            ),
+        };
+        match written {
             Ok(path) => {
                 // The changes follow the note to its name; the old list goes when the name changed.
                 if let Some(home) = &home {
@@ -1259,6 +1334,11 @@ impl Shell {
                 cx.open_with_system(&file);
                 return;
             }
+            // The day of an `@` date whose note is not written yet.
+            let day = target.strip_prefix(&root).ok().and_then(daily::day_at);
+            if let Some(date) = day {
+                return self.open_day(date, window, cx);
+            }
             let shown = address.to_string();
             return self.say(
                 Tone::Failed,
@@ -1330,14 +1410,49 @@ impl Shell {
             .cloned()
     }
 
-    /// Daily note: the note named after the local date, wherever it is in the
-    /// vault; created with that date as title if it does not exist yet.
-    /// (No template anymore: the cut keeps plain Markdown editing only.)
+    /// Today's daily note (`open_day`).
     pub(super) fn open_today(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_day(today(), window, cx);
+    }
+
+    /// The daily note of `date`, when it is written (`logic::daily::find`). The disk is asked too: a note
+    /// a sync tool just brought is not in the list yet.
+    pub(super) fn daily_note(&self, date: markdown::Date) -> Option<PathBuf> {
+        let root = self.vault.as_ref()?;
+        let own = root.join(daily::path(date));
+        if own.is_file() {
+            return Some(own);
+        }
+        let paths = self
+            .notes
+            .iter()
+            .filter_map(|n| n.path.strip_prefix(root).ok());
+        daily::find(paths, date).map(|path| root.join(path))
+    }
+
+    /// Opens the daily note of `date`. One not written yet starts with its date as heading, and is filed in
+    /// `Journal/` once something is typed in it.
+    pub(super) fn open_day(
+        &mut self,
+        date: markdown::Date,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.vault.is_none() {
             return;
         }
-        self.open_wiki(&date_name(today()), window, cx);
+        if let Some(path) = self.daily_note(date) {
+            return self.open(&path, window, cx);
+        }
+        // Started in another tab, with nothing typed yet: that tab.
+        let started = |pane: &Pane| pane.day == Some(date) && pane.path.is_none();
+        if let Some(tab) = self.panes.iter().position(started) {
+            return self.focus_pane(tab, window, cx);
+        }
+        self.fresh_tab(window, cx);
+        self.new_note(daily::draft(date), cx);
+        self.pane_mut().day = Some(date);
+        window.focus(&self.pane().editor.focus_handle(cx), cx);
     }
 
     /// The note a `[[link]]` points to: by its name first, otherwise by an alias in its
@@ -1349,6 +1464,7 @@ impl Shell {
     pub(super) fn open_wiki(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.wiki_path(name).or_else(|| self.wiki_file(name)) {
             Some(path) => self.open(&path, window, cx),
+            None if let Some(date) = daily::day_linked(name) => self.open_day(date, window, cx),
             None => {
                 self.fresh_tab(window, cx);
                 self.new_note(format!("# {name}\n\n"), cx);

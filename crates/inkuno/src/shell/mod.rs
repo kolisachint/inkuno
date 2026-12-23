@@ -45,7 +45,7 @@ use toasts::*;
 use crate::actions::*;
 use crate::lang::{date_name, tr};
 use crate::logic::{
-    self, commands,
+    self, commands, daily,
     layout::{self, Node, Side, Zone},
     markdown,
     prefs::Prefs,

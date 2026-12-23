@@ -143,15 +143,10 @@ final class NoteLocationTests: XCTestCase {
         XCTAssertEqual(location("Ideas/Garden.md").label, "Ideas")
         XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md"), .scratch)
         XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md").label, "Scratch")
-        // A day's name inside a folder is that folder's note, not the daily note.
-        XCTAssertEqual(location("Journal/2026-12-18.md").label, "Journal")
-    }
-
-    func testADailyNameIsADateAndNothingElse() {
-        XCTAssertTrue(NoteLocation.isDailyName("2026-12-18"))
-        XCTAssertFalse(NoteLocation.isDailyName("2026-1-18"))
-        XCTAssertFalse(NoteLocation.isDailyName("2026-12-18 2"))
-        XCTAssertFalse(NoteLocation.isDailyName("Plan-12-18"))
+        XCTAssertEqual(location("Journal/2026/20261218.md"), .daily)
+        XCTAssertEqual(location("Journal/2026/Plan.md").label, "2026")
+        // Eight digits outside Journal are that folder's note, not a daily note.
+        XCTAssertEqual(location("Scans/20261218.md").label, "Scans")
     }
 }
 

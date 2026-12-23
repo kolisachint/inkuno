@@ -70,8 +70,7 @@ impl Editor {
         ))
     }
 
-    /// Where the note `name` (or alias) is. A note that does not exist yet goes at the vault's root,
-    /// where the daily note is created (`ops::daily_note`).
+    /// Where the note `name` (or alias) is. A note that does not exist yet goes at the vault's root.
     pub(super) fn note_path(&self, name: &str) -> PathBuf {
         let wanted = name.to_lowercase();
         self.targets
@@ -82,6 +81,18 @@ impl Editor {
                 let root = self.dirs.last().cloned().unwrap_or_default();
                 root.join(format!("{name}.md"))
             })
+    }
+
+    /// Where the daily note of `date` is, or will be when it is first written in (`logic::daily`).
+    fn daily_path(&self, date: md::Date) -> PathBuf {
+        use crate::logic::daily;
+        let root = self.dirs.last().cloned().unwrap_or_default();
+        let paths = self
+            .targets
+            .iter()
+            .filter_map(|(_, path)| path.strip_prefix(&root).ok());
+        let found = daily::find(paths, date).map(Path::to_path_buf);
+        root.join(found.unwrap_or_else(|| daily::path(date).into()))
     }
 
     /// The Markdown link `[title](path)` to `to`, the path relative to the folder of the note being edited.
@@ -461,8 +472,7 @@ impl Editor {
             }
             // The day becomes a link to its daily note, created when first opened.
             Choice::Date(en, _, date) => {
-                let name = crate::lang::date_name(date);
-                let path = self.note_path(&name);
+                let path = self.daily_path(date);
                 let text = self.link_to(&date_label(en, date), &path);
                 if self.touches_pending(&(start - 1..c), &text) {
                     self.refuse_pending(cx);

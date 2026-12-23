@@ -427,9 +427,8 @@ impl Shell {
     /// click opens it (creating it, as the Today row of the sidebar does).
     fn daily_card(&self, today: markdown::Date, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
-        let name = date_name(today);
         let note = self
-            .wiki_path(&name)
+            .daily_note(today)
             .and_then(|path| self.notes.iter().find(|n| n.path == path));
         let (done, total) = note.map_or((0, 0), |n| task::task_counts(&n.body));
         let excerpt = note.map_or(String::new(), |n| recall::first_line(&n.body));

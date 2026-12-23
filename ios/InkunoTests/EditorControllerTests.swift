@@ -365,6 +365,145 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0))
     }
 
+    func testADailyNoteAsItStartsOpensReadyToWriteUnderItsHeading() {
+        controller.readsFirst = true
+        controller.update(text: "# 20261124\n\n")
+
+        XCTAssertFalse(controller.beginEditingIfBlank(), "a heading in a note that did not start with it is text")
+        XCTAssertTrue(controller.beginEditingIfBlank(draft: "# 20261124\n\n"))
+        XCTAssertEqual(view.selectedRange.location, 12)
+    }
+
+    // MARK: The page holds still
+
+    /// A long note with a table, a code block and formulas above and below the middle, scrolled to `line`.
+    private func longNote(scrolledTo line: Int) {
+        hosted()
+        window?.makeKeyAndVisible()
+        controller.readsFirst = true
+        var lines: [String] = []
+        for index in 0..<60 {
+            switch index % 12 {
+            case 3: lines.append("## Part \(index) with **bold** and *more*")
+            case 5: lines += ["", "```swift", "let x = \(index)", "```", ""]
+            case 7: lines += ["", "| a | b |", "| - | - |", "| \(index) | $x^2$ |", ""]
+            case 9: lines.append("- [ ] a task \(index)")
+            default: lines.append("Line \(index) has a formula $a_{\(index)}$ and enough words to take two rows on the screen of a phone.")
+            }
+        }
+        controller.update(text: lines.joined(separator: "\n"))
+        view.layoutIfNeeded()
+        turn(0.6)
+        controller.scrollLineToTop(line: line)
+        turn(1.4)
+        view.layoutIfNeeded()
+    }
+
+    /// Lets the main queue run: UIKit's and the controller's own later turns.
+    private func turn(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Where the row of the character at `location` stands on the screen.
+    private func screenY(_ location: Int) -> CGFloat {
+        view.layoutIfNeeded()
+        let position = view.position(from: view.beginningOfDocument, offset: location)!
+        return view.caretRect(for: position).minY - view.contentOffset.y
+    }
+
+    /// The start of a plain line about the middle of the screen.
+    private func middleLocation() -> Int {
+        let text = view.text as NSString
+        let middle = view.closestPosition(to: CGPoint(x: 40, y: view.contentOffset.y + 120))!
+        let at = view.offset(from: view.beginningOfDocument, to: middle)
+        let plain = text.range(of: "\nLine ", range: NSRange(location: at, length: text.length - at))
+        return plain.location + 6
+    }
+
+    func testStartingToEditTypingAndLeavingKeepThePageStill() {
+        longNote(scrolledTo: 40)
+        XCTAssertGreaterThan(view.contentOffset.y, 200, "the note is scrolled down")
+        let caret = middleLocation()
+        let before = screenY(caret)
+
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "the pressed row stays under the finger")
+
+        for letter in ["a", "b", " ", "c"] {
+            view.insertText(letter)
+            turn(0.05)
+        }
+        XCTAssertEqual(view.selectedRange.location, caret + 4, "the caret follows the typing")
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "typing does not move the page")
+
+        view.deleteBackward()
+        turn(0.05)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does deleting")
+
+        _ = view.resignFirstResponder()
+        turn(0.3)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does leaving the keyboard")
+    }
+
+    func testMovingTheCaretToAnotherLineKeepsThatLineStill() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        let text = view.text as NSString
+        // The heading above: its markers show as the caret enters, and hide as it leaves.
+        let heading = text.range(of: "## Part", options: .backwards, range: NSRange(location: 0, length: caret)).location + 9
+        let before = screenY(caret)
+        view.selectedRange = NSRange(location: heading, length: 0)
+        turn(0.05)
+        view.selectedRange = NSRange(location: caret, length: 0)
+        turn(0.05)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2)
+    }
+
+    func testAMergeFromAnotherDeviceKeepsThePageAndTheCaret() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        let before = screenY(caret)
+        let added = "A line from the Mac 😀.\n"
+
+        controller.merge(text: added + view.text)
+        turn(0.1)
+
+        XCTAssertTrue(view.text.hasPrefix(added))
+        XCTAssertEqual(view.selectedRange.location, caret + (added as NSString).length)
+        XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2)
+    }
+
+    func testAMergeNeverSplitsAnEmoji() {
+        controller.update(text: "a 😀 b")
+        controller.merge(text: "a 😁 b")
+        XCTAssertEqual(view.text, "a 😁 b")
+        controller.merge(text: "a 😁😀 b")
+        XCTAssertEqual(view.text, "a 😁😀 b")
+    }
+
+    /// A note opened at a line near its end keeps room under it. That room is page, not a content inset: UIKit
+    /// would take an inset as covered and scroll the caret to the top at every key.
+    func testTheRoomUnderARevealedLineIsPartOfThePage() {
+        longNote(scrolledTo: 70)
+        XCTAssertEqual(view.contentInset.bottom, 0)
+        XCTAssertGreaterThanOrEqual(view.textContainerInset.bottom, view.bounds.height)
+    }
+
+    func testTheCaretIsShownWithTheLeastScrolling() {
+        func offset(_ top: CGFloat, _ bottom: CGFloat, at offset: CGFloat) -> CGFloat {
+            MarkdownEditorController.offsetShowing(top: top, bottom: bottom, offset: offset, visibleTop: 0, visibleHeight: 300)
+        }
+        XCTAssertEqual(offset(500, 520, at: 400), 400, "on screen: nothing moves")
+        XCTAssertEqual(offset(690, 710, at: 400), 422, "under the edge: just clear of it")
+        XCTAssertEqual(offset(380, 400, at: 400), 368)
+        XCTAssertEqual(offset(5, 25, at: 40), 0, "never past the top")
+    }
+
     func testWhitespaceOnlyNoteStartsEditingAtItsEnd() {
         controller.readsFirst = true
         controller.update(text: " \n")

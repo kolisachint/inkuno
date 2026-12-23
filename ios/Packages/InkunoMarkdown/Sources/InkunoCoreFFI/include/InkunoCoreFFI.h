@@ -938,9 +938,24 @@ RustBuffer uniffi_inkuno_ffi_fn_func_core_version(RustCallStatus *_Nonnull out_s
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_NAME
-#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_NAME
-RustBuffer uniffi_inkuno_ffi_fn_func_daily_note_name(RustBuffer today, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_DAY
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_DAY
+RustBuffer uniffi_inkuno_ffi_fn_func_daily_note_day(RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_DRAFT
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_DRAFT
+RustBuffer uniffi_inkuno_ffi_fn_func_daily_note_draft(RustBuffer day, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_KEEPS_NAME
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_KEEPS_NAME
+int8_t uniffi_inkuno_ffi_fn_func_daily_note_keeps_name(RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_PATH
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAILY_NOTE_PATH
+RustBuffer uniffi_inkuno_ffi_fn_func_daily_note_path(RustBuffer day, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DATE_SUGGESTIONS
@@ -948,9 +963,24 @@ RustBuffer uniffi_inkuno_ffi_fn_func_daily_note_name(RustBuffer today, RustCallS
 RustBuffer uniffi_inkuno_ffi_fn_func_date_suggestions(RustBuffer query, RustBuffer today, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAY_LINKED
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_DAY_LINKED
+RustBuffer uniffi_inkuno_ffi_fn_func_day_linked(RustBuffer target, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIND_DAILY_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_FIND_DAILY_NOTE
+RustBuffer uniffi_inkuno_ffi_fn_func_find_daily_note(RustBuffer paths, RustBuffer day, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LONG_DATE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_LONG_DATE
 RustBuffer uniffi_inkuno_ffi_fn_func_long_date(RustBuffer date, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_NOTE_LEFTOVER
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_NOTE_LEFTOVER
+RustBuffer uniffi_inkuno_ffi_fn_func_note_leftover(RustBuffer text, RustBuffer draft, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_SCRATCH_IS_BLANK
@@ -2316,9 +2346,27 @@ uint16_t uniffi_inkuno_ffi_checksum_func_core_version(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_NAME
-#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_NAME
-uint16_t uniffi_inkuno_ffi_checksum_func_daily_note_name(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_DAY
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_DAY
+uint16_t uniffi_inkuno_ffi_checksum_func_daily_note_day(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_DRAFT
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_DRAFT
+uint16_t uniffi_inkuno_ffi_checksum_func_daily_note_draft(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_KEEPS_NAME
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_KEEPS_NAME
+uint16_t uniffi_inkuno_ffi_checksum_func_daily_note_keeps_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_PATH
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAILY_NOTE_PATH
+uint16_t uniffi_inkuno_ffi_checksum_func_daily_note_path(void
     
 );
 #endif
@@ -2328,9 +2376,27 @@ uint16_t uniffi_inkuno_ffi_checksum_func_date_suggestions(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAY_LINKED
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_DAY_LINKED
+uint16_t uniffi_inkuno_ffi_checksum_func_day_linked(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIND_DAILY_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_FIND_DAILY_NOTE
+uint16_t uniffi_inkuno_ffi_checksum_func_find_daily_note(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LONG_DATE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_LONG_DATE
 uint16_t uniffi_inkuno_ffi_checksum_func_long_date(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_NOTE_LEFTOVER
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_NOTE_LEFTOVER
+uint16_t uniffi_inkuno_ffi_checksum_func_note_leftover(void
     
 );
 #endif

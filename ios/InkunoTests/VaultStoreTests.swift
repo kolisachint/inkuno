@@ -185,26 +185,76 @@ final class VaultStoreTests: XCTestCase {
 
     // MARK: Daily and scratch notes
 
-    func testOpenTodayCreatesTheDailyNoteOnce() throws {
+    private static let utc: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
-        let date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 24, hour: 9))!
-
-        let first = try store.openToday(now: date, calendar: calendar)
-        try store.writeNote("hello", to: first)
-        let second = try store.openToday(now: date, calendar: calendar)
-
-        XCTAssertEqual(first.lastPathComponent, "2026-11-24.md")
-        XCTAssertEqual(first, second)
-        XCTAssertEqual(try store.readNote(at: second), "hello", "opening again must not truncate the note")
+        return calendar
+    }()
+    private var day: Date { Self.utc.date(from: DateComponents(year: 2026, month: 11, day: 24, hour: 9))! }
+    private func exists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
     }
 
-    func testDailyNoteFileNameUsesLocalCalendarDate() {
+    /// Opening Today writes nothing: the file and its folders are made by the first save of something typed.
+    func testOpenTodayMakesNoFileUntilSomethingIsTyped() throws {
+        let note = try store.openToday(now: day, calendar: Self.utc)
+
+        XCTAssertEqual(store.relativePath(of: note), "Journal/2026/20261124.md")
+        XCTAssertEqual(store.draft(at: note), "# 20261124\n\n")
+        XCTAssertFalse(exists("Journal"), "not even its folder")
+
+        _ = try store.saveNote("# 20261124\n\nhello", to: note, base: "# 20261124\n\n")
+        XCTAssertNil(store.draft(at: note), "it has its file now")
+        let again = try store.openToday(now: day, calendar: Self.utc)
+        XCTAssertEqual(again, note)
+        XCTAssertEqual(try store.readNote(at: again), "# 20261124\n\nhello", "opening again changes nothing")
+    }
+
+    func testOpenTodayOpensTheNoteStillUnderTheOlderName() throws {
+        let older = try touch("2026-11-24.md", "# 2026-11-24\nhello\n")
+        XCTAssertEqual(try store.openToday(now: day, calendar: Self.utc).lastPathComponent, "2026-11-24.md")
+
+        // The one in Journal comes first when both are there.
+        let own = try touch("Journal/2026/20261124.md", "# 20261124\nhi\n")
+        XCTAssertEqual(try store.openToday(now: day, calendar: Self.utc).path, own.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: older.path), "the older one is left alone")
+    }
+
+    func testOpenTodayUsesTheLocalCalendarDate() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Pacific/Auckland")!
         let date = calendar.date(from: DateComponents(year: 2027, month: 1, day: 5, hour: 1))!
 
-        XCTAssertEqual(VaultStore.dailyNoteFileName(for: date, calendar: calendar), "2027-01-05.md")
+        XCTAssertEqual(try store.openToday(now: date, calendar: calendar).lastPathComponent, "20270105.md")
+    }
+
+    /// Typed in, then taken back to the heading: the file goes, and the folders made for it.
+    func testADailyNoteTakenBackToItsHeadingLeavesNothing() throws {
+        let note = try store.openToday(now: day, calendar: Self.utc)
+        let draft = try XCTUnwrap(store.draft(at: note))
+        _ = try store.saveNote(draft + "x", to: note, base: draft)
+        _ = try store.saveNote(draft, to: note, base: draft + "x")
+        XCTAssertTrue(exists("Journal/2026/20261124.md"))
+
+        let dropped = store.dropLeftover(at: note, draft: draft) { _ in XCTFail("nothing typed goes to the Trash") }
+
+        XCTAssertEqual(dropped, .delete)
+        XCTAssertFalse(exists("Journal"), "no empty folder stays")
+        XCTAssertEqual(store.draft(at: note), draft, "a view of it still open shows it as it started")
+    }
+
+    /// Only the folders made for the note go, and only when nothing else is in them.
+    func testDroppingADailyNoteKeepsTheFoldersThatHoldSomethingElse() throws {
+        _ = try touch("Journal/2025/20251124.md", "# 20251124\nhi\n")
+        let note = try store.openToday(now: day, calendar: Self.utc)
+        let draft = try XCTUnwrap(store.draft(at: note))
+        _ = try store.saveNote(draft + "x", to: note, base: draft)
+        _ = try store.saveNote(draft, to: note, base: draft + "x")
+
+        store.dropLeftover(at: note, draft: draft) { _ in }
+
+        XCTAssertFalse(exists("Journal/2026"))
+        XCTAssertTrue(exists("Journal/2025/20251124.md"))
     }
 
     // MARK: Recall
@@ -212,14 +262,15 @@ final class VaultStoreTests: XCTestCase {
     func testRecallOffersTheDailyNoteOfAMonthAgo() throws {
         let now = Date()
         let month = Calendar.current.date(byAdding: .month, value: -1, to: now)!
-        let daily = try touch(VaultStore.dailyNoteFileName(for: month), "# Day\nfirst line\n")
+        let daily = try touch(dailyNotePath(day: CoreDates.ymd(month)), "# Day\nfirst line\n")
         _ = try touch("yesterday.md", "# Today\n")
         try setModified(daily, daysAgo: 30, from: now)
 
         let recalled = try store.recalledNotes(now: now)
 
-        XCTAssertTrue(recalled.contains { $0.path == daily.lastPathComponent }, "core recall: the daily note of a month ago")
-        XCTAssertEqual(recalled.first { $0.path == daily.lastPathComponent }?.line, "first line")
+        let path = store.relativePath(of: daily)
+        XCTAssertTrue(recalled.contains { $0.path == path }, "core recall: the daily note of a month ago")
+        XCTAssertEqual(recalled.first { $0.path == path }?.line, "first line")
     }
 
     // MARK: Index

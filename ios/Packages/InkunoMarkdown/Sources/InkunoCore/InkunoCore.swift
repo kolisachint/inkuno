@@ -7037,6 +7037,92 @@ public func FfiConverterTypeMigrationStep_lower(_ value: MigrationStep) -> RustB
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * What to do with a new note as it is left (see `inkuno_logic::leftover`).
+ */
+
+public enum NoteLeftover: Equatable, Hashable {
+    
+    /**
+     * Something was written: it stays.
+     */
+    case keep
+    /**
+     * Blank, or only what the app put in it: its file is deleted.
+     */
+    case delete
+    /**
+     * Only a heading the user typed: it goes to the Trash.
+     */
+    case trash
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NoteLeftover: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoteLeftover: FfiConverterRustBuffer {
+    typealias SwiftType = NoteLeftover
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoteLeftover {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .keep
+        
+        case 2: return .delete
+        
+        case 3: return .trash
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NoteLeftover, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .keep:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .delete:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .trash:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoteLeftover_lift(_ buf: RustBuffer) throws -> NoteLeftover {
+    return try FfiConverterTypeNoteLeftover.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoteLeftover_lower(_ value: NoteLeftover) -> RustBuffer {
+    return FfiConverterTypeNoteLeftover.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What a rename does to one note that may link to the renamed note (see `relink_note`).
  */
 
@@ -8324,6 +8410,30 @@ fileprivate struct FfiConverterOptionTypeTextEdit: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeTextEdit.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeYmd: FfiConverterRustBuffer {
+    typealias SwiftType = Ymd?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeYmd.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeYmd.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -10952,12 +11062,43 @@ public func coreVersion() -> String  {
 })
 }
 /**
- * The name of the daily note of `today`: `2026-11-24`.
+ * The day of the daily note at `path` (from the vault's root); `None` for any other note.
  */
-public func dailyNoteName(today: Ymd) -> String  {
+public func dailyNoteDay(path: String) -> Ymd?  {
+    return try!  FfiConverterOptionTypeYmd.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_daily_note_day(
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+/**
+ * What a new daily note of `day` starts with: its date as heading (`# 20261124`) and a line to write on.
+ */
+public func dailyNoteDraft(day: Ymd) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_inkuno_ffi_fn_func_daily_note_name(
-        FfiConverterTypeYmd_lower(today),$0
+    uniffi_inkuno_ffi_fn_func_daily_note_draft(
+        FfiConverterTypeYmd_lower(day),$0
+    )
+})
+}
+/**
+ * Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: a daily
+ * note at its place.
+ */
+public func dailyNoteKeepsName(path: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_daily_note_keeps_name(
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+/**
+ * The daily note of `day` from the vault's root: `Journal/2026/20261124.md`.
+ */
+public func dailyNotePath(day: Ymd) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_daily_note_path(
+        FfiConverterTypeYmd_lower(day),$0
     )
 })
 }
@@ -10974,12 +11115,46 @@ public func dateSuggestions(query: String, today: Ymd) -> [DateSuggestion]  {
 })
 }
 /**
+ * The day a link names when no note answers it: `2026-11-24`, `20261124`, or a daily note's path.
+ */
+public func dayLinked(target: String) -> Ymd?  {
+    return try!  FfiConverterOptionTypeYmd.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_day_linked(
+        FfiConverterString.lower(target),$0
+    )
+})
+}
+/**
+ * The daily note of `day` among `paths` (from the vault's root): the one at its place, else one of that
+ * day elsewhere in `Journal/`, else one still named `2026-11-24`. `None` when it is not written yet.
+ */
+public func findDailyNote(paths: [String], day: Ymd) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_find_daily_note(
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterTypeYmd_lower(day),$0
+    )
+})
+}
+/**
  * The date in words, without the year: `Friday, 10 October`.
  */
 public func longDate(date: Ymd) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_inkuno_ffi_fn_func_long_date(
         FfiConverterTypeYmd_lower(date),$0
+    )
+})
+}
+/**
+ * What becomes of a new note that holds `text` as it is left. `draft` is what the app started it with.
+ * Only for a note the app created: one that was there before always stays.
+ */
+public func noteLeftover(text: String, draft: String) -> NoteLeftover  {
+    return try!  FfiConverterTypeNoteLeftover_lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_note_leftover(
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(draft),$0
     )
 })
 }
@@ -12216,13 +12391,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_inkuno_ffi_checksum_func_core_version() != 55787) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_inkuno_ffi_checksum_func_daily_note_name() != 60462) {
+    if (uniffi_inkuno_ffi_checksum_func_daily_note_day() != 51171) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_daily_note_draft() != 63208) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_daily_note_keeps_name() != 41439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_daily_note_path() != 26174) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_date_suggestions() != 47466) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_inkuno_ffi_checksum_func_day_linked() != 51324) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_find_daily_note() != 26577) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_inkuno_ffi_checksum_func_long_date() != 19911) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_note_leftover() != 44449) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_scratch_is_blank() != 52396) {

@@ -1,7 +1,11 @@
 //! Dates, the daily note, scratch notes, and the version of the core.
 
+use std::path::Path;
+
 use inkuno_logic::{
+    daily,
     lang::{self, date_name},
+    leftover,
     markdown::{self as md, Date},
     recall, scratch,
 };
@@ -15,6 +19,10 @@ pub struct Ymd {
 }
 
 impl Ymd {
+    pub(crate) fn of((year, month, day): Date) -> Self {
+        Self { year, month, day }
+    }
+
     pub(crate) fn date(self) -> Date {
         (self.year, self.month, self.day)
     }
@@ -56,10 +64,65 @@ pub fn date_suggestions(query: String, today: Ymd) -> Vec<DateSuggestion> {
         .collect()
 }
 
-/// The name of the daily note of `today`: `2026-11-24`.
+/// The daily note of `day` from the vault's root: `Journal/2026/20261124.md`.
 #[uniffi::export]
-pub fn daily_note_name(today: Ymd) -> String {
-    date_name(today.date())
+pub fn daily_note_path(day: Ymd) -> String {
+    daily::path(day.date())
+}
+
+/// What a new daily note of `day` starts with: its date as heading (`# 20261124`) and a line to write on.
+#[uniffi::export]
+pub fn daily_note_draft(day: Ymd) -> String {
+    daily::draft(day.date())
+}
+
+/// The daily note of `day` among `paths` (from the vault's root): the one at its place, else one of that
+/// day elsewhere in `Journal/`, else one still named `2026-11-24`. `None` when it is not written yet.
+#[uniffi::export]
+pub fn find_daily_note(paths: Vec<String>, day: Ymd) -> Option<String> {
+    daily::find(paths.iter().map(Path::new), day.date())
+        .map(|found| found.to_string_lossy().into_owned())
+}
+
+/// The day of the daily note at `path` (from the vault's root); `None` for any other note.
+#[uniffi::export]
+pub fn daily_note_day(path: String) -> Option<Ymd> {
+    daily::day_at(Path::new(&path)).map(Ymd::of)
+}
+
+/// Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: a daily
+/// note at its place.
+#[uniffi::export]
+pub fn daily_note_keeps_name(path: String) -> bool {
+    daily::keeps_name(Path::new(&path))
+}
+
+/// The day a link names when no note answers it: `2026-11-24`, `20261124`, or a daily note's path.
+#[uniffi::export]
+pub fn day_linked(target: String) -> Option<Ymd> {
+    daily::day_linked(&target).map(Ymd::of)
+}
+
+/// What to do with a new note as it is left (see `inkuno_logic::leftover`).
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteLeftover {
+    /// Something was written: it stays.
+    Keep,
+    /// Blank, or only what the app put in it: its file is deleted.
+    Delete,
+    /// Only a heading the user typed: it goes to the Trash.
+    Trash,
+}
+
+/// What becomes of a new note that holds `text` as it is left. `draft` is what the app started it with.
+/// Only for a note the app created: one that was there before always stays.
+#[uniffi::export]
+pub fn note_leftover(text: String, draft: String) -> NoteLeftover {
+    match leftover::of(&text, &draft) {
+        leftover::Leftover::Keep => NoteLeftover::Keep,
+        leftover::Leftover::Delete => NoteLeftover::Delete,
+        leftover::Leftover::Trash => NoteLeftover::Trash,
+    }
 }
 
 /// The name of a scratch note created at `today` and `now`: `2026-11-24-103200`. Names sort by
@@ -141,16 +204,27 @@ mod tests {
     };
 
     #[test]
-    fn the_daily_note_is_named_by_its_day() {
-        assert_eq!(daily_note_name(TODAY), "2026-11-24");
+    fn the_daily_note_has_its_place_and_its_heading() {
+        assert_eq!(daily_note_path(TODAY), "Journal/2026/20261124.md");
+        assert_eq!(daily_note_draft(TODAY), "# 20261124\n\n");
+        assert!(daily_note_keeps_name(daily_note_path(TODAY)));
+        assert_eq!(daily_note_day(daily_note_path(TODAY)), Some(TODAY));
+        assert_eq!(daily_note_day("Scans/20261124.md".into()), None);
+        assert_eq!(day_linked("2026-11-24".into()), Some(TODAY));
+        let paths = vec!["Plan.md".to_string(), "2026-11-24.md".to_string()];
         assert_eq!(
-            daily_note_name(Ymd {
-                year: 2027,
-                month: 1,
-                day: 2
-            }),
-            "2027-01-02"
+            find_daily_note(paths, TODAY).as_deref(),
+            Some("2026-11-24.md")
         );
+        assert_eq!(find_daily_note(vec!["Plan.md".into()], TODAY), None);
+    }
+
+    #[test]
+    fn a_new_note_left_unwritten_does_not_stay() {
+        let of = |text: &str| note_leftover(text.into(), daily_note_draft(TODAY));
+        assert_eq!(of("# 20261124\n"), NoteLeftover::Delete);
+        assert_eq!(of("# Plan"), NoteLeftover::Trash);
+        assert_eq!(of("# 20261124\nx"), NoteLeftover::Keep);
     }
 
     #[test]

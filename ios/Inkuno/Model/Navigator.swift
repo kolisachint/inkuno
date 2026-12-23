@@ -172,17 +172,12 @@ enum NoteLocation: Equatable {
         }
         guard let root else { return .folder(nil) }
         let parent = note.deletingLastPathComponent()
-        if VaultStore.canonicalPath(parent) == VaultStore.canonicalPath(root) {
-            return isDailyName(note.deletingPathExtension().lastPathComponent) ? .daily : .folder(nil)
+        let (top, folder) = (VaultStore.canonicalPath(root), VaultStore.canonicalPath(parent))
+        if folder == top || folder.hasPrefix(top + "/") {
+            let path = String((folder + "/" + note.lastPathComponent).dropFirst(top.count + 1))
+            if dailyNoteDay(path: path) != nil { return .daily }
         }
-        return .folder(parent)
-    }
-
-    /// A daily note's name, as the core writes it: `2026-12-18`.
-    static func isDailyName(_ stem: String) -> Bool {
-        let parts = stem.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2 else { return false }
-        return parts.allSatisfy { $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
+        return .folder(folder == top ? nil : parent)
     }
 
     /// What the note bar shows.
@@ -381,6 +376,13 @@ final class Navigator {
         renamed = [:]
         swipedTo = nil
         showOpenNotes = false
+    }
+
+    /// Whether a stack still holds the note at `url`: another page covers it, and Back returns to it.
+    func holds(_ url: URL) -> Bool {
+        AppTab.allCases.contains { tab in
+            stacks[tab].contains { $0.following(renamed).fileURL?.standardizedFileURL == url.standardizedFileURL }
+        }
     }
 
     /// Runs `change` with no animation, so the navigation stack applies it at once.

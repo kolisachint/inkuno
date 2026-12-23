@@ -4,10 +4,14 @@
 //! name. A click on the rest of the address (or Ctrl+L) opens Search.
 
 use super::*;
-use crate::logic::daily::is_daily_name;
 use crate::ui::components::menu::{menu_row, menu_separator};
 use crate::ui::components::popover::popover;
 use gpui::{Action, Animation, AnimationExt, MouseDownEvent, SharedString, point};
+
+/// The day of the note at `path` in the vault at `root`, when it is a daily note.
+fn day_in(root: &Path, path: &Path) -> Option<markdown::Date> {
+    daily::day_at(path.strip_prefix(root).ok()?)
+}
 
 /// How many pages a pane remembers each way.
 const KEPT: usize = 60;
@@ -300,7 +304,7 @@ impl Shell {
         }
         let path = pane.file_path().or(pane.path.as_ref());
         let up = match (path, root) {
-            (Some(path), _) if is_daily_name(&vault::stem(path)) => {
+            (Some(path), Some(root)) if day_in(root, path).is_some() => {
                 Some((Up::Daily, tr("Daily", "Journal").to_string()))
             }
             (Some(path), Some(root)) if path.starts_with(root) => path.parent().map(|dir| {
@@ -336,13 +340,17 @@ impl Shell {
                 items.push(AddrItem::Head(
                     tr("Daily notes", "Notes du jour").to_string(),
                 ));
-                let mut days: Vec<&Note> = self
-                    .notes
+                let mut days: Vec<(markdown::Date, &Note)> = self
+                    .vault
                     .iter()
-                    .filter(|n| is_daily_name(&vault::stem(&n.path)))
+                    .flat_map(|root| {
+                        self.notes
+                            .iter()
+                            .filter_map(|n| Some((day_in(root, &n.path)?, n)))
+                    })
                     .collect();
-                days.sort_by_key(|n| std::cmp::Reverse(vault::stem(&n.path)));
-                for note in days.into_iter().take(7) {
+                days.sort_by_key(|(day, _)| std::cmp::Reverse(*day));
+                for (_, note) in days.into_iter().take(7) {
                     let on = shown.as_ref() == Some(&note.path);
                     items.push(AddrItem::Note(
                         note.path.clone(),

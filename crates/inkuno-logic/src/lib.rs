@@ -18,6 +18,7 @@ pub mod html;
 pub mod labels;
 pub mod lang;
 pub mod layout;
+pub mod leftover;
 pub mod lines;
 pub mod markdown;
 pub mod merge;

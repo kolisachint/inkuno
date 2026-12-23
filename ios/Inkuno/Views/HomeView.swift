@@ -476,8 +476,7 @@ struct HomeView: View {
     private func newNote() {
         perform {
             guard let root = vault.vaultURL else { throw VaultError.noVault }
-            let url = try vault.createNote(at: vault.newNoteURL(in: root))
-            path.append(.note(url))
+            path.append(.note(try FileOps.newNote(in: root, vault: vault)))
         }
     }
 
@@ -535,10 +534,10 @@ struct HomeView: View {
         guard let walk = try? await ViewCache.shared.walk(in: vault, force: force) else { return }
         let snapshots = await TaskBook.shared.snapshots(in: vault, walk: walk)
         let todayISO = DayISO.of(.now)
-        let dailyName = VaultStore.dailyNoteFileName(for: .now)
+        let day = CoreDates.ymd(.now)
         let query = TasksView.defaultQuery
         let lists = await Task.detached(priority: .userInitiated) {
-            Self.lists(snapshots: snapshots, dailyName: dailyName, today: todayISO, query: query)
+            Self.lists(snapshots: snapshots, day: day, today: todayISO, query: query)
         }.value
         let recall = (try? await vault.loadIndex().recall(
             today: CoreDates.ymd(.now), nowUnix: Int64(Date.now.timeIntervalSince1970)
@@ -577,9 +576,10 @@ struct HomeView: View {
     }
 
     nonisolated private static func lists(
-        snapshots: [NoteSnapshot], dailyName: String, today: String, query: String
+        snapshots: [NoteSnapshot], day: Ymd, today: String, query: String
     ) -> Lists {
-        let daily = snapshots.first(where: { $0.path == dailyName }).map { note in
+        let dailyPath = findDailyNote(paths: snapshots.map(\.path), day: day)
+        let daily = snapshots.first(where: { $0.path == dailyPath }).map { note in
             DailyNote(
                 url: note.url,
                 modified: note.modified,
@@ -590,7 +590,7 @@ struct HomeView: View {
         let filtered = TaskBook.filter(query, over: snapshots, today: today)
         let due = filtered.error == nil ? (filtered.groups.first?.tasks ?? []) : []
         let recent = snapshots
-            .filter { $0.path != dailyName }
+            .filter { $0.path != dailyPath }
             .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
             .prefix(5)
             .map { note in

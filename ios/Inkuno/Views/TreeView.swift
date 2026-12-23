@@ -715,12 +715,9 @@ struct TreeView: View {
     }
 
     /// A new note in `target` (the folder on screen by default; `Untitled.md`, or the next free name), opened at once.
-    /// The folder is listed again first, so the note is there when the screen is popped.
     private func newNote(in target: URL? = nil) {
         run {
-            let url = try FileOps.newNote(in: target ?? folder, vault: vault)
-            Task { await reload() }
-            path.append(.note(url))
+            path.append(.note(try FileOps.newNote(in: target ?? folder, vault: vault)))
         }
     }
 

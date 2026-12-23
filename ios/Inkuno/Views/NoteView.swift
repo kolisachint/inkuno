@@ -45,7 +45,6 @@ struct NoteView: View {
     @AppStorage(AppearanceKey.showMarkdownOnLiveLine) private var showMarkdownOnLiveLine = true
 
     let url: URL
-    var createIfMissing = false
     /// The palette's request to open a panel segment (see `RootView`). Taken here when it is for this note.
     @Binding var panelRequest: PanelRequest?
     /// The palette's formatting command for this note (see `RootView`). Taken here when it is for this note.
@@ -66,8 +65,13 @@ struct NoteView: View {
     /// The file the vault's links name the note by (desktop `Pane.origin`): its file when it opened. Leaving after
     /// its title renamed it, the links follow to its new name (`relinkFollowingTitle`), once, not at every save.
     @State private var linkOrigin: URL?
-    /// This session created the note (`VaultStore.takeCreated`): left blank, it is removed (desktop `drop_if_empty`).
+    /// The note was started here (`VaultStore.startNote`) and nobody else wrote in it: left without being written
+    /// in, nothing of it stays (`dropLeftover`; desktop `drop_if_empty`).
     @State private var createdHere = false
+    /// The text the app started the new note with: the heading of a daily note.
+    @State private var draft = ""
+    /// This view wrote the new note's file, so it may take it away again.
+    @State private var wroteFile = false
     @State private var text = ""
     /// The text last read from or written to disk. Saves only when the text differs from it.
     @State private var savedText = ""
@@ -129,10 +133,9 @@ struct NoteView: View {
     /// Up to six other notes where this note is (its folder, Daily or Scratch), for the folder button's menu.
     @State private var siblings: [Sibling] = []
 
-    init(url: URL, createIfMissing: Bool = false, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }, openPage: @escaping (URL) -> Void = { _ in }) {
+    init(url: URL, panelRequest: Binding<PanelRequest?> = .constant(nil), formatRequest: Binding<FormatRequest?> = .constant(nil), startLine: Int? = nil, notice: Binding<InkNotice?> = .constant(nil), openLinked: @escaping (URL, Int?) -> Void = { _, _ in }, openPage: @escaping (URL) -> Void = { _ in }) {
         self.url = url
         _file = State(initialValue: url)
-        self.createIfMissing = createIfMissing
         _panelRequest = panelRequest
         _formatRequest = formatRequest
         _pendingLine = State(initialValue: startLine)
@@ -273,9 +276,8 @@ struct NoteView: View {
             applyRequested(formatRequest)
             wireEditor()
             // The text on the first frame, when the note was read or written lately: `load()` reads the file again and
-            // corrects it. Not for a note being created, which `load()` makes first.
-            if !loaded, !createIfMissing, let cached = vault.cachedNoteText(at: file) {
-                if !isScratch, vault.takeCreated(file) { createdHere = true }
+            // corrects it. A new note has no file: it shows as it starts.
+            if !loaded, !showDraft(), let cached = vault.cachedNoteText(at: file) {
                 show(cached, reveal: false)
             }
             nav.noteOpened(file)
@@ -562,17 +564,22 @@ struct NoteView: View {
         case .daily, .folder:
             let folder: URL?
             if case .folder(let url) = location { folder = url ?? vaultURL } else { folder = vaultURL }
-            guard let folder, let walk = try? await vault.walkInBackground() else {
+            guard let folder, let vaultURL, let walk = try? await vault.walkInBackground() else {
                 guard !Task.isCancelled, here == file.standardizedFileURL else { return }
                 siblings = []
                 return
             }
             let daily = location == .daily
             let parent = VaultStore.canonicalPath(folder)
+            let scratch = ScratchStore.folder(forVault: vaultURL)
             let found = walk.notes
-                .filter { VaultStore.canonicalPath($0.url.deletingLastPathComponent()) == parent }
+                .filter {
+                    // The daily notes are together whatever folder they are in (`Journal/2026`, `Journal/2027`).
+                    daily
+                        ? NoteLocation.of($0.url, root: vaultURL, scratchFolder: scratch) == .daily
+                        : VaultStore.canonicalPath($0.url.deletingLastPathComponent()) == parent
+                }
                 .filter { $0.url.standardizedFileURL != here }
-                .filter { !daily || NoteLocation.isDailyName($0.url.deletingPathExtension().lastPathComponent) }
                 .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
                 .prefix(6)
                 .map { Sibling(url: $0.url, title: $0.title) }
@@ -601,11 +608,9 @@ struct NoteView: View {
     private func load() async {
         error = nil
         do {
-            if createIfMissing {
-                try vault.createIfMissing(at: file)
-            }
-            if !isScratch, vault.takeCreated(file) {
-                createdHere = true
+            if vault.draft(at: file) != nil {
+                if !loaded { showDraft() }
+                return
             }
             // A save during the read moves `savedText` on: a read begun before it may hold the file from before the
             // save, which must not replace what was typed and saved.
@@ -616,6 +621,7 @@ struct NoteView: View {
                 // a save merges both.
                 if !trashed, content != savedText, savedText == base {
                     if text == savedText {
+                        createdHere = false
                         adoptTitle(of: content)
                         savedText = content
                         text = content
@@ -637,6 +643,33 @@ struct NoteView: View {
         }
     }
 
+    /// Shows a new note that has no file yet as it starts (`VaultStore.startNote`). False for any other note.
+    @discardableResult
+    private func showDraft() -> Bool {
+        guard !isScratch, let start = vault.draft(at: file) else { return false }
+        createdHere = true
+        draft = start
+        show(start)
+        return true
+    }
+
+    /// Whether the new note holds nothing but what the app started it with, and has no file: nothing to write.
+    private var isUntouchedDraft: Bool {
+        createdHere && vault.draft(at: file) != nil && noteLeftover(text: text, draft: draft) == .delete
+    }
+
+    /// Writes a new note that has no file yet, for an action that needs one (a rename, a move, a version).
+    private func writeDraft() {
+        guard loaded, vault.draft(at: file) != nil else { return }
+        do {
+            _ = try vault.saveNote(text, to: file, base: savedText)
+            savedText = text
+            wroteFile = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     /// The text has landed: the title, the editor and the line a link opened at, then the editor takes input. Shown
     /// from the cache on appear, the line waits for `load()` (`reveal` false): the text view is not laid out yet.
     private func show(_ content: String, reveal: Bool = true) {
@@ -648,11 +681,11 @@ struct NoteView: View {
         let opensAtLine = pendingLine != nil
         if reveal { revealPendingLine() }
         loaded = true
-        // A blank note (new, scratch, today: all created empty) opens ready to write at its end, not as a
-        // read page a tap cannot enter — unless a link opened it at a line. Next turn, once laid out.
+        // A note with nothing written in it (new, scratch, today) opens ready to write at its end, not as a
+        // read page a tap cannot enter, unless a link opened it at a line. Next turn, once laid out.
         if !opensAtLine {
-            let editor = editor
-            DispatchQueue.main.async { editor.beginEditingIfBlank() }
+            let (editor, draft) = (self.editor, self.draft)
+            DispatchQueue.main.async { editor.beginEditingIfBlank(draft: draft) }
         }
     }
 
@@ -694,18 +727,21 @@ struct NoteView: View {
     /// text in the note and the other version next to it, as the desktop does.
     @discardableResult
     private func save() -> Bool {
-        guard loaded, !trashed, text != savedText else { return true }
+        guard loaded, !trashed, text != savedText, !isUntouchedDraft else { return true }
         followTitle()
         do {
             switch try vault.saveNote(text, to: file, base: savedText) {
             case .written:
                 savedText = text
+                if createdHere { wroteFile = true }
             case .merged(let merged):
+                createdHere = false
                 savedText = merged
                 text = merged
                 editor.merge(text: merged)
                 flash("Merged a change made on another device.")
             case .keptBoth(let copy):
+                createdHere = false
                 savedText = text
                 // The other device's version is settled at once: its lines wait on this note as changes to review.
                 if let settled = try? vault.settleConflictCopy(at: copy),
@@ -727,7 +763,8 @@ struct NoteView: View {
     /// is not lost. Nothing is rescued when the text is unchanged or blank. False when the rescue also failed: the
     /// caller keeps the note open with the error showing.
     private func rescueUnsavedText() -> Bool {
-        guard loaded, !trashed, text != savedText, !InkunoCore.scratchIsBlank(text: text) else { return true }
+        guard loaded, !trashed, text != savedText, noteLeftover(text: text, draft: draft) != .delete
+        else { return true }
         guard rescuedText != text else { return true }
         do {
             let rescued = try ScratchStore.create(in: ScratchStore.folder(forVault: vault.vaultURL))
@@ -756,10 +793,14 @@ struct NoteView: View {
     private func checkDisk() {
         guard loaded, !trashed else { return }
         let url = file
+        // As in `load`: a save during the read moves `savedText` on, and the text read may be from before it. Shown,
+        // it would take back what was just typed.
+        let base = savedText
         Task {
             guard let disk = try? await vault.readNoteInBackground(at: url) else { return }
-            guard loaded, !trashed, url == file, disk != savedText else { return }
+            guard loaded, !trashed, url == file, savedText == base, disk != savedText else { return }
             if text == savedText {
+                createdHere = false
                 adoptTitle(of: disk)
                 savedText = disk
                 text = disk
@@ -784,12 +825,23 @@ struct NoteView: View {
     /// is overwritten (the rename refuses), and the text is saved under the current name.
     private func followTitle() {
         guard !isScratch, vault.hasVault else { return }
+        // A daily note keeps the name of its day, whatever its heading becomes, so that Today finds it.
+        guard vault.relativePath(of: file).map({ dailyNoteKeepsName(path: $0) }) != true else { return }
         followsTitle = NoteName.follows(followsTitle, loadedH1: loadedH1, text: text)
         guard followsTitle else { return }
         let stem = NoteName.wantedStem(text: text)
         guard stem != file.deletingPathExtension().lastPathComponent else { return }
         let target = file.deletingLastPathComponent().appendingPathComponent(stem + ".md")
-        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        guard !VaultStore.isOnDisk(target) else { return }
+        // A new note without a file yet has nothing to rename: it is written under its title.
+        if vault.draft(at: file) != nil {
+            let old = file
+            vault.moveDraft(from: old, to: target)
+            linkOrigin = target
+            file = target
+            NotificationCenter.default.post(name: .inkunoNoteRenamed, object: old, userInfo: ["to": target])
+            return
+        }
         // As the desktop's save: no rename while a link to the note sits in a pending change of a linking note.
         // The text is saved under the current name.
         guard vault.relinkPlan(from: linkOrigin ?? file, current: file, to: target)?.plan.refused != true else {
@@ -803,7 +855,8 @@ struct NoteView: View {
     }
 
     /// Leaving the note: the text is saved, and a scratch note left blank is dropped (`clean_blank`), as is a
-    /// vault note this session created and left blank (`drop_if_empty`).
+    /// vault note started here and left without being written in (`dropLeftover`). One with only a heading goes to
+    /// the Trash, with an Undo, and only when it is closed: a page over it is not leaving it.
     private func leave() {
         guard !trashed else { return }
         let before = savedText
@@ -818,8 +871,14 @@ struct NoteView: View {
         var changed = savedText != before
         if isScratch {
             if ScratchStore.discardIfBlank(file) { changed = true }
-        } else if createdHere, InkunoCore.scratchIsBlank(text: text) {
-            vault.discardBlankNote(at: file)
+        } else if createdHere, wroteFile {
+            let leftover = noteLeftover(text: text, draft: draft)
+            if leftover == .delete || (leftover == .trash && !nav.holds(file)) {
+                let dropped = vault.dropLeftover(at: file, draft: draft) {
+                    try FileOps.trash($0, vault: vault, notice: $notice)
+                }
+                if dropped == .delete { wroteFile = false }
+            }
         }
         if changed { NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil) }
     }
@@ -839,6 +898,7 @@ struct NoteView: View {
     /// its title gave it (`relinkFollowingTitle`), so the rename rewrites the links that name its file now.
     private func startFileAction(_ make: (URL) -> FileAction) {
         flush()
+        writeDraft()
         relinkFollowingTitle()
         fileAction = make(file)
     }
@@ -879,7 +939,8 @@ struct NoteView: View {
             adoptTitle(of: content)
             savedText = content
             text = content
-            editor.update(text: content)
+            // In place: the page and the caret stay where they are.
+            editor.merge(text: content)
         } catch {
             self.error = error.localizedDescription
         }
@@ -981,6 +1042,7 @@ struct NoteView: View {
                 guard let found = try? await vault.loadIndex().resolve(name: target.note),
                       let noteURL = vault.noteURL(path: found.path)
                 else {
+                    if let day = dayLinked(target: target.note) { return openDaily(day) }
                     showPalette(query: link.target)
                     return
                 }
@@ -996,6 +1058,12 @@ struct NoteView: View {
                let noteURL = vault.noteURL(path: found),
                FileManager.default.fileExists(atPath: noteURL.path) {
                 showNote(noteURL, anchor: anchor)
+                return
+            }
+            // The day of an `@` date whose note is not written yet.
+            if let found = InkunoCore.resolveNoteLink(notePath: from, target: link.target),
+               !VaultStore.isOnDisk(vault.noteURL(path: found) ?? file), let day = dailyNoteDay(path: found) {
+                openDaily(day)
                 return
             }
             // No note there: the file as written (a PDF, a picture, a note or document beside the vault, such as
@@ -1014,19 +1082,20 @@ struct NoteView: View {
         }
     }
 
-    /// Opens the daily note of the day `word` names (`CoreMarkdownProvider.day(named:)`), created when it is not
-    /// written yet. A word that names no day opens the palette with it.
+    /// Opens the daily note of the day `word` names (`CoreMarkdownProvider.day(named:)`). A word that names no day
+    /// opens the palette with it.
     private func openDay(_ word: String) {
-        guard let day = CoreMarkdownProvider.day(named: word),
-              let date = Calendar.current.date(from: DateComponents(
-                  year: Int(day.date.year), month: Int(day.date.month), day: Int(day.date.day)
-              ))
-        else {
+        guard let day = CoreMarkdownProvider.day(named: word) else {
             showPalette(query: word)
             return
         }
+        openDaily(day.date)
+    }
+
+    /// Opens the daily note of `day`, a new one when it is not written yet (`VaultStore.openDaily`).
+    private func openDaily(_ day: Ymd) {
         do {
-            showNote(try vault.openToday(now: date), anchor: .whole)
+            showNote(try vault.openDaily(day), anchor: .whole)
         } catch {
             flash(error.localizedDescription)
         }
@@ -1036,6 +1105,10 @@ struct NoteView: View {
     /// block). Back returns here. The note is read off the main thread; when it cannot be read the link opens it at
     /// the top.
     private func showNote(_ noteURL: URL, anchor: InkunoCore.LinkAnchor) {
+        if vault.draft(at: noteURL) != nil {
+            openLinked(noteURL, nil)
+            return
+        }
         guard FileManager.default.fileExists(atPath: noteURL.path) else {
             flash("No note at “\(noteURL.lastPathComponent)”.")
             return
@@ -1091,6 +1164,7 @@ struct NoteView: View {
 
     private func saveVersion() {
         flush()
+        writeDraft()
         do {
             if try vault.saveVersion(of: file) == nil {
                 flash("Already saved: nothing changed.")
@@ -1105,6 +1179,11 @@ struct NoteView: View {
     /// Moves the note to the Trash and closes it. A vault note's notice offers Undo, which restores it to the
     /// folder it came from. The notice belongs to the stack, so it stays once this screen has closed.
     private func moveToTrash() {
+        // Nothing was written: there is nothing to keep in the Trash.
+        if isUntouchedDraft {
+            dismiss()
+            return
+        }
         flush()
         let title = file.deletingPathExtension().lastPathComponent
         do {
