@@ -1,4 +1,5 @@
 import Foundation
+import InkunoCore
 import Observation
 import SwiftUI
 
