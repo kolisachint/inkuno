@@ -11082,8 +11082,8 @@ public func dailyNoteDraft(day: Ymd) -> String  {
 })
 }
 /**
- * Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: a daily
- * note at its place.
+ * Whether the note at `path` (from the vault's root) keeps its file name whatever its heading says: every
+ * daily note.
  */
 public func dailyNoteKeepsName(path: String) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
@@ -12397,7 +12397,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_inkuno_ffi_checksum_func_daily_note_draft() != 63208) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_inkuno_ffi_checksum_func_daily_note_keeps_name() != 41439) {
+    if (uniffi_inkuno_ffi_checksum_func_daily_note_keeps_name() != 38305) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_daily_note_path() != 26174) {

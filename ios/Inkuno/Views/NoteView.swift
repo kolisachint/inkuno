@@ -65,13 +65,6 @@ struct NoteView: View {
     /// The file the vault's links name the note by (desktop `Pane.origin`): its file when it opened. Leaving after
     /// its title renamed it, the links follow to its new name (`relinkFollowingTitle`), once, not at every save.
     @State private var linkOrigin: URL?
-    /// The note was started here (`VaultStore.startNote`) and nobody else wrote in it: left without being written
-    /// in, nothing of it stays (`dropLeftover`; desktop `drop_if_empty`).
-    @State private var createdHere = false
-    /// The text the app started the new note with: the heading of a daily note.
-    @State private var draft = ""
-    /// This view wrote the new note's file, so it may take it away again.
-    @State private var wroteFile = false
     @State private var text = ""
     /// The text last read from or written to disk. Saves only when the text differs from it.
     @State private var savedText = ""
@@ -616,12 +609,12 @@ struct NoteView: View {
             // save, which must not replace what was typed and saved.
             let base = savedText
             let content = try await vault.readNoteInBackground(at: file)
+            if savedText == base { vault.noteRead(content, at: file) }
             if loaded {
                 // As `checkDisk`: a file that differs from the cached text is adopted when nothing is typed; with typing,
                 // a save merges both.
                 if !trashed, content != savedText, savedText == base {
                     if text == savedText {
-                        createdHere = false
                         adoptTitle(of: content)
                         savedText = content
                         text = content
@@ -647,15 +640,19 @@ struct NoteView: View {
     @discardableResult
     private func showDraft() -> Bool {
         guard !isScratch, let start = vault.draft(at: file) else { return false }
-        createdHere = true
-        draft = start
         show(start)
         return true
     }
 
+    /// The text the app started this note with, for one started here and not left since; blank for any other.
+    private var startText: String {
+        isScratch ? "" : vault.startedNote(at: file)?.draft ?? ""
+    }
+
     /// Whether the new note holds nothing but what the app started it with, and has no file: nothing to write.
     private var isUntouchedDraft: Bool {
-        createdHere && vault.draft(at: file) != nil && noteLeftover(text: text, draft: draft) == .delete
+        guard !isScratch, let draft = vault.draft(at: file) else { return false }
+        return noteLeftover(text: text, draft: draft) == .delete
     }
 
     /// Writes a new note that has no file yet, for an action that needs one (a rename, a move, a version).
@@ -664,7 +661,6 @@ struct NoteView: View {
         do {
             _ = try vault.saveNote(text, to: file, base: savedText)
             savedText = text
-            wroteFile = true
         } catch {
             self.error = error.localizedDescription
         }
@@ -684,7 +680,7 @@ struct NoteView: View {
         // A note with nothing written in it (new, scratch, today) opens ready to write at its end, not as a
         // read page a tap cannot enter, unless a link opened it at a line. Next turn, once laid out.
         if !opensAtLine {
-            let (editor, draft) = (self.editor, self.draft)
+            let (editor, draft) = (self.editor, startText)
             DispatchQueue.main.async { editor.beginEditingIfBlank(draft: draft) }
         }
     }
@@ -733,15 +729,12 @@ struct NoteView: View {
             switch try vault.saveNote(text, to: file, base: savedText) {
             case .written:
                 savedText = text
-                if createdHere { wroteFile = true }
             case .merged(let merged):
-                createdHere = false
                 savedText = merged
                 text = merged
                 editor.merge(text: merged)
                 flash("Merged a change made on another device.")
             case .keptBoth(let copy):
-                createdHere = false
                 savedText = text
                 // The other device's version is settled at once: its lines wait on this note as changes to review.
                 if let settled = try? vault.settleConflictCopy(at: copy),
@@ -763,7 +756,7 @@ struct NoteView: View {
     /// is not lost. Nothing is rescued when the text is unchanged or blank. False when the rescue also failed: the
     /// caller keeps the note open with the error showing.
     private func rescueUnsavedText() -> Bool {
-        guard loaded, !trashed, text != savedText, noteLeftover(text: text, draft: draft) != .delete
+        guard loaded, !trashed, text != savedText, noteLeftover(text: text, draft: startText) != .delete
         else { return true }
         guard rescuedText != text else { return true }
         do {
@@ -800,7 +793,7 @@ struct NoteView: View {
             guard let disk = try? await vault.readNoteInBackground(at: url) else { return }
             guard loaded, !trashed, url == file, savedText == base, disk != savedText else { return }
             if text == savedText {
-                createdHere = false
+                vault.noteRead(disk, at: file)
                 adoptTitle(of: disk)
                 savedText = disk
                 text = disk
@@ -816,7 +809,8 @@ struct NoteView: View {
     private func adoptTitle(of content: String) {
         loadedH1 = h1Of(content: content)
         followsTitle = !isScratch && NoteName.followsAtLoad(
-            stem: file.deletingPathExtension().lastPathComponent, text: content, created: createdHere
+            stem: file.deletingPathExtension().lastPathComponent, text: content,
+            created: vault.startedNote(at: file) != nil
         )
     }
 
@@ -836,7 +830,6 @@ struct NoteView: View {
         // A new note without a file yet has nothing to rename: it is written under its title.
         if vault.draft(at: file) != nil {
             let old = file
-            vault.moveDraft(from: old, to: target)
             linkOrigin = target
             file = target
             NotificationCenter.default.post(name: .inkunoNoteRenamed, object: old, userInfo: ["to": target])
@@ -862,7 +855,8 @@ struct NoteView: View {
         let before = savedText
         // The final save failed as the note goes (the edge swipe pops without `goBack`): rescue the text into
         // Scratch. When that fails too the screen is already going, so the error rides in the stack's notice.
-        if !flush(), !rescueUnsavedText() {
+        let saved = flush()
+        if !saved, !rescueUnsavedText() {
             flash(error ?? "Could not save this note.")
         }
         relinkFollowingTitle()
@@ -871,14 +865,15 @@ struct NoteView: View {
         var changed = savedText != before
         if isScratch {
             if ScratchStore.discardIfBlank(file) { changed = true }
-        } else if createdHere, wroteFile {
-            let leftover = noteLeftover(text: text, draft: draft)
-            if leftover == .delete || (leftover == .trash && !nav.holds(file)) {
-                let dropped = vault.dropLeftover(at: file, draft: draft) {
-                    try FileOps.trash($0, vault: vault, notice: $notice)
-                }
-                if dropped == .delete { wroteFile = false }
+        } else {
+            // The file says less than what was typed: it stays.
+            if !saved { vault.settleNote(at: file) }
+            let covered = nav.holds(file)
+            vault.dropLeftover(at: file, covered: covered) {
+                try FileOps.trash($0, vault: vault, notice: $notice)
             }
+            // A new note that left no file is no open note.
+            if !covered, !VaultStore.isOnDisk(file) { nav.closeOpenNote(file) }
         }
         if changed { NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil) }
     }
@@ -935,7 +930,7 @@ struct NoteView: View {
         do {
             let content = try vault.readNote(at: file)
             guard content != text else { return }
-            createdHere = false
+            vault.noteRead(content, at: file)
             adoptTitle(of: content)
             savedText = content
             text = content

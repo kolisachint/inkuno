@@ -478,6 +478,51 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2)
     }
 
+    /// A box ticked while reading: the page stays where it is, with no caret and no keyboard.
+    func testTickingATaskWhileReadingKeepsThePageStill() {
+        longNote(scrolledTo: 40)
+        let text = view.text as NSString
+        let box = text.range(of: "- [ ]", range: NSRange(location: middleLocation(), length: text.length - middleLocation()))
+        let row = middleLocation()
+        let before = screenY(row)
+
+        controller.toggleTask(line: box.location)
+        turn(0.3)
+
+        XCTAssertTrue((view.text as NSString).substring(from: box.location).hasPrefix("- [x]"))
+        XCTAssertFalse(view.isFirstResponder)
+        XCTAssertEqual(screenY(row), before, accuracy: 2)
+    }
+
+    /// The keyboard takes the lower half of the page: a caret there moves just above it, and one the user scrolled
+    /// away from does not pull the page back.
+    func testTheKeyboardMovesThePageOnlyForACaretItCovers() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        let height = view.bounds.height
+        // The caret near the bottom of the page.
+        let row = view.caretRect(for: view.selectedTextRange!.start)
+        func resize(_ height: CGFloat) {
+            view.frame.size.height = height
+            view.layoutIfNeeded()
+            turn(0.1)
+        }
+        view.contentOffset.y = row.maxY + 20 - height
+        turn(0.05)
+        resize(height / 2)
+        XCTAssertGreaterThanOrEqual(screenY(caret), 0)
+        XCTAssertLessThanOrEqual(screenY(caret) + row.height, height / 2 + 1)
+
+        resize(height)
+        view.contentOffset.y = max(0, view.contentOffset.y - 3 * height)
+        turn(0.05)
+        let away = view.contentOffset.y
+        resize(height / 2)
+        XCTAssertEqual(view.contentOffset.y, away, accuracy: 1)
+    }
+
     func testAMergeNeverSplitsAnEmoji() {
         controller.update(text: "a 😀 b")
         controller.merge(text: "a 😁 b")

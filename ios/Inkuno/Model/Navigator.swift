@@ -380,8 +380,9 @@ final class Navigator {
 
     /// Whether a stack still holds the note at `url`: another page covers it, and Back returns to it.
     func holds(_ url: URL) -> Bool {
-        AppTab.allCases.contains { tab in
-            stacks[tab].contains { $0.following(renamed).fileURL?.standardizedFileURL == url.standardizedFileURL }
+        let path = VaultStore.canonicalPath(url)
+        return AppTab.allCases.contains { tab in
+            stacks[tab].contains { $0.following(renamed).fileURL.map(VaultStore.canonicalPath) == path }
         }
     }
 

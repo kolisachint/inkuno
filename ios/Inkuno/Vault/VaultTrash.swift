@@ -207,6 +207,8 @@ extension VaultStore {
         let isFolder = Self.isFolder(url)
         let origin = relativePath(of: url).map { trashOriginOfRelPath(relPath: $0) } ?? ""
         try coordinateMove(from: url, to: free)
+        // Undo brings it back as any note: it does not go a second time when it is left.
+        settleNote(at: url)
         moveAsideHistoryAndPending(from: url, trashedName: free.lastPathComponent, root: root)
         // The folder it came from is kept beside the trash, with the item's file number, so Restore can put it
         // back. Failing to write it only means the item restores to the root.

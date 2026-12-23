@@ -665,11 +665,11 @@ final class MarkdownEditorController: NSObject {
         applyRevealPadding()
         let height = textView.bounds.height
         if height != laidOutHeight {
-            let shrank = height < laidOutHeight
+            let before = laidOutHeight
             laidOutHeight = height
             // The keyboard came up over the line the caret is on: it moves just above the keyboard, now, and not
-            // at the first key typed.
-            if shrank { keepCaretVisible() }
+            // at the first key typed. A caret scrolled away from stays where it is, off screen.
+            if height < before { keepCaretVisible(ifSeenAt: before) }
         }
         let width = textView.textContainer.size.width
         if width != styledColumnWidth, width > 0 {
@@ -913,18 +913,23 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// Scrolls just enough for the caret to show, a little clear of the edges, when it is off screen; nothing moves
-    /// when it shows. Only while editing, with no text selected, and never against the user's own scrolling.
-    private func keepCaretVisible() {
+    /// when it shows. Only while editing, with no text selected, and never against the user's own scrolling. With
+    /// `height`, only a caret that showed while the view was that high.
+    private func keepCaretVisible(ifSeenAt height: CGFloat? = nil) {
         guard textView.isFirstResponder, textView.selectedRange.length == 0,
               !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
               let position = textView.selectedTextRange?.start else { return }
         let caret = textView.caretRect(for: position)
         guard !caret.isNull, !caret.isInfinite, caret.height > 0 else { return }
         let inset = textView.adjustedContentInset
-        let offset = Self.offsetShowing(
-            top: caret.minY, bottom: caret.maxY, offset: textView.contentOffset.y,
-            visibleTop: inset.top, visibleHeight: textView.bounds.height - inset.top - inset.bottom
-        )
+        func showing(in height: CGFloat) -> CGFloat {
+            Self.offsetShowing(
+                top: caret.minY, bottom: caret.maxY, offset: textView.contentOffset.y,
+                visibleTop: inset.top, visibleHeight: height - inset.top - inset.bottom
+            )
+        }
+        if let height, abs(showing(in: height) - textView.contentOffset.y) > 0.5 { return }
+        let offset = showing(in: textView.bounds.height)
         if abs(offset - textView.contentOffset.y) > 0.5 {
             textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
         }
@@ -1832,10 +1837,15 @@ final class MarkdownEditorController: NSObject {
         guard let box = InkunoCore.taskBox(line: lineText(index)) else { return }
         let glyph = line.startUTF16 + Int(box.glyphUtf16)
         guard offset == glyph || offset == glyph + 1 else { return }
-        // A repeating task (`every Friday`) moves its due date to the next day and stays open; another flips its box.
+        toggleTask(line: line.startUTF16)
+    }
+
+    /// Ticks or clears the box of the task line that starts at `start`, with no caret and no keyboard. A repeating
+    /// task (`every Friday`) moves its due date to the next day and stays open; another flips its box.
+    func toggleTask(line start: Int) {
         if let edit = InkunoCore.completeTask(
             text: textView.textStorage.string,
-            lineStartUtf16: UInt64(line.startUTF16),
+            lineStartUtf16: UInt64(start),
             todayIso: DayISO.of(.now)
         ) {
             // A tap on a box edits even while reading: the text view is editable for this edit alone, so the

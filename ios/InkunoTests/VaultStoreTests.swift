@@ -236,11 +236,13 @@ final class VaultStoreTests: XCTestCase {
         _ = try store.saveNote(draft, to: note, base: draft + "x")
         XCTAssertTrue(exists("Journal/2026/20261124.md"))
 
-        let dropped = store.dropLeftover(at: note, draft: draft) { _ in XCTFail("nothing typed goes to the Trash") }
+        let dropped = store.dropLeftover(at: note, covered: true) { _ in XCTFail("nothing typed goes to the Trash") }
 
         XCTAssertEqual(dropped, .delete)
         XCTAssertFalse(exists("Journal"), "no empty folder stays")
-        XCTAssertEqual(store.draft(at: note), draft, "a view of it still open shows it as it started")
+        XCTAssertEqual(store.draft(at: note), draft, "a view of it under another page shows it as it started")
+        store.dropLeftover(at: note) { _ in }
+        XCTAssertNil(store.draft(at: note))
     }
 
     /// Only the folders made for the note go, and only when nothing else is in them.
@@ -251,10 +253,45 @@ final class VaultStoreTests: XCTestCase {
         _ = try store.saveNote(draft + "x", to: note, base: draft)
         _ = try store.saveNote(draft, to: note, base: draft + "x")
 
-        store.dropLeftover(at: note, draft: draft) { _ in }
+        store.dropLeftover(at: note) { _ in }
 
         XCTAssertFalse(exists("Journal/2026"))
         XCTAssertTrue(exists("Journal/2025/20251124.md"))
+    }
+
+    /// Another device dropped the day's note and its folder while it is open here: what is typed next makes both again.
+    /// Any other note whose folder went is not written.
+    func testADailyNoteWhoseFolderWentIsSavedAgain() throws {
+        let note = try store.openToday(now: day, calendar: Self.utc)
+        let draft = try XCTUnwrap(store.draft(at: note))
+        _ = try store.saveNote(draft + "x", to: note, base: draft)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Journal"))
+        _ = try store.saveNote(draft + "xy", to: note, base: draft + "x")
+        XCTAssertEqual(try store.readNote(at: note), draft + "xy")
+
+        let other = try touch("Gone/Plan.md", "a")
+        try FileManager.default.removeItem(at: other.deletingLastPathComponent())
+        XCTAssertThrowsError(try store.saveNote("ab", to: other, base: "a"))
+        XCTAssertFalse(exists("Gone"))
+    }
+
+    /// Found before the index is read, whatever the case of the folder, and as an iCloud placeholder.
+    func testTheDaysNoteIsFoundWhereverItIsInJournal() throws {
+        _ = try touch("journal/20261124.md", "# hi\n")
+        XCTAssertEqual(store.relativePath(of: try store.openToday(now: day, calendar: Self.utc)), "journal/20261124.md")
+
+        _ = try touch("journal/2026/.20261124.md.icloud")
+        XCTAssertEqual(
+            store.relativePath(of: try store.openToday(now: day, calendar: Self.utc)), "journal/2026/20261124.md"
+        )
+
+        // Deeper, the index knows it.
+        try FileManager.default.removeItem(at: root.appendingPathComponent("journal"))
+        _ = try touch("Journal/Work/Old/20261124.md", "# hi\n")
+        try store.rebuildIndex()
+        XCTAssertEqual(
+            store.relativePath(of: try store.openToday(now: day, calendar: Self.utc)), "Journal/Work/Old/20261124.md"
+        )
     }
 
     // MARK: Recall
