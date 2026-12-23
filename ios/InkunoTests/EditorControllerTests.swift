@@ -446,25 +446,37 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does leaving the keyboard")
     }
 
+    /// The line tapped stays under the finger while the one the caret leaves hides its markers, and shows them again.
     func testMovingTheCaretToAnotherLineKeepsThatLineStill() {
-        longNote(scrolledTo: 40)
-        let caret = middleLocation()
-        controller.beginEditing(at: caret)
-        turn(0.3)
+        longNote(scrolledTo: 43)
         let text = view.text as NSString
-        // The heading above: its markers show as the caret enters, and hide as it leaves.
-        let heading = text.range(of: "## Part", options: .backwards, range: NSRange(location: 0, length: caret)).location + 9
-        view.selectedRange = NSRange(location: heading, length: 0)
-        turn(0.05)
-        XCTAssertGreaterThanOrEqual(screenY(heading), 0, "the heading shows, scrolled to if it was not")
-        // The line tapped next stays under the finger, while the heading above it hides its markers.
-        let before = screenY(caret)
-        XCTAssertLessThan(before, view.bounds.height - 30, "the line tapped is on screen")
-        view.selectedRange = NSRange(location: caret, length: 0)
-        turn(0.05)
-        XCTAssertEqual(screenY(caret), before, accuracy: 2)
+        let heading = text.range(of: "## Part 27").location + 9
+        let below = text.range(of: "Line 28 ").location + 5
+        controller.beginEditing(at: heading)
+        turn(0.3)
+        for tapped in [below, heading, below] {
+            let before = screenY(tapped)
+            XCTAssertGreaterThanOrEqual(before, 0, "the line tapped is on screen")
+            XCTAssertLessThan(before, view.bounds.height - 40, "the line tapped is on screen")
+            view.selectedRange = NSRange(location: tapped, length: 0)
+            turn(0.05)
+            XCTAssertEqual(screenY(tapped), before, accuracy: 2)
+            turn(0.8)
+            XCTAssertEqual(screenY(tapped), before, accuracy: 2, "nor does it move a moment later")
+        }
+    }
+
+    /// The caret sent off screen (a hardware keyboard's arrows) is shown.
+    func testACaretSentOffScreenIsShown() {
+        longNote(scrolledTo: 43)
+        let text = view.text as NSString
+        controller.beginEditing(at: middleLocation())
+        turn(0.3)
+        let far = text.range(of: "Line 6 ").location
+        view.selectedRange = NSRange(location: far, length: 0)
         turn(0.8)
-        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does it move a moment later")
+        XCTAssertGreaterThanOrEqual(screenY(far), 0)
+        XCTAssertLessThan(screenY(far), view.bounds.height)
     }
 
     func testAMergeFromAnotherDeviceKeepsThePageAndTheCaret() {

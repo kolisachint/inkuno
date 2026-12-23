@@ -399,7 +399,8 @@ final class MarkdownEditorController: NSObject {
             merge(text: text)
             return
         }
-        let old = textView.textStorage.string as NSString
+        // A copy: the storage's own string follows the change made below.
+        let old = NSString(string: textView.textStorage.string)
         let new = text as NSString
         let change = TextChange(from: old, to: new)
         guard change.isChanged else { return }
