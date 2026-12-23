@@ -1348,11 +1348,11 @@ fn comment_wraps_one_passage_and_daily_writes_its_day() {
     );
     assert_eq!(
         (daily.code, daily.out.as_str()),
-        (0, "2026-03-14.md\n"),
+        (0, "Journal/2026/20260314.md\n"),
         "{}",
         daily.err
     );
-    let note = fs::read_to_string(vault.join("2026-03-14.md")).unwrap();
+    let note = fs::read_to_string(vault.join("Journal/2026/20260314.md")).unwrap();
     assert!(note.contains("Shipped."), "{note}");
     let bad = inkuno(&home, &vault, &["daily", "--date", "2026-02-30"]);
     assert_eq!(bad.code, 2);

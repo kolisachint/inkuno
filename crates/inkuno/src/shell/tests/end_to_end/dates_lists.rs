@@ -7,18 +7,18 @@ pub(super) fn run(j: &Journey, cx: &mut gpui::VisualTestContext) {
     let text = |cx: &mut gpui::VisualTestContext| j.text(cx);
     // `@` offers days: the chosen one becomes a link to its daily note.
     // An e-mail address does not open the list.
-    let tomorrow = date_name(markdown::day_of(markdown::day_number(today()) + 1));
+    let tomorrow = daily::path(markdown::day_of(markdown::day_number(today()) + 1));
     j.load(cx, "", 0);
     cx.simulate_input("voir @dem");
     cx.simulate_keystrokes("enter");
-    // The day is a Markdown link to its daily note, at the vault root from a note there.
+    // The day is a Markdown link to where its daily note will be, from a note at the vault root.
     let (_, month, day) = markdown::day_of(markdown::day_number(today()) + 1);
     let label = format!("Tomorrow, {day} {}", markdown::MONTHS[month as usize - 1].0);
-    assert_eq!(text(cx), format!("voir [{label}]({tomorrow}.md)"));
+    assert_eq!(text(cx), format!("voir [{label}]({tomorrow})"));
     j.load(cx, "", 0);
     cx.simulate_input("@2026-11-02");
     cx.simulate_keystrokes("enter");
-    assert_eq!(text(cx), "[2026-11-02](2026-11-02.md)");
+    assert_eq!(text(cx), "[2026-11-02](Journal/2026/20261102.md)");
     j.load(cx, "", 0);
     cx.simulate_input("a@dem");
     cx.simulate_keystrokes("enter");

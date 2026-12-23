@@ -200,8 +200,14 @@ final class VaultStore {
     let defaults: UserDefaults
     /// The folder whose security-scoped access this store started and must stop.
     private var scopedURL: URL?
-    /// The notes this store created and no note view has opened since (`takeCreated`).
-    private var createdNotes: Set<URL> = []
+    /// The new notes started here and not left yet (`startNote`, `dropLeftover`). What the next launch needs of it is
+    /// kept as it changes.
+    @ObservationIgnored private var started = StartedNotes() {
+        didSet {
+            let (before, now) = (oldValue.kept, started.kept)
+            if before != now, let vaultURL { now.save(vaultRoot: vaultURL) }
+        }
+    }
     /// Folders outside the vault that links point into (Dropbox keeps `Cloud Documents` beside
     /// `Cloud Notes`), which the user let the app read. Each keeps its security scope open, like the vault.
     private(set) var linkedFolders: [URL] = []
@@ -214,11 +220,14 @@ final class VaultStore {
         #if DEBUG
         // Debug builds only: `-InkunoVaultPath <absolute path>` opens that folder, with no picker or bookmark.
         if let path = defaults.string(forKey: Self.debugVaultPathKey) {
-            vaultURL = URL(fileURLWithPath: path, isDirectory: true)
+            let root = URL(fileURLWithPath: path, isDirectory: true)
+            vaultURL = root
+            started = StartedNotes.load(vaultRoot: root)
             return
         }
         #endif
         restoreBookmark()
+        if let vaultURL { started = StartedNotes.load(vaultRoot: vaultURL) }
         restoreLinkedFolders()
     }
 
@@ -233,6 +242,7 @@ final class VaultStore {
         observeChanges()
         self.vaultURL = vaultURL
         self.restoredAtLaunch = restoredAtLaunch
+        started = StartedNotes.load(vaultRoot: vaultURL)
     }
 
     var hasVault: Bool { vaultURL != nil }
@@ -261,6 +271,16 @@ final class VaultStore {
             }
             changeObservers.append(observer)
         }
+        // A new note keeps being one under the name its title, or the name sheet, gives it. Posted on the main thread
+        // by those who rename.
+        let renames = NotificationCenter.default.addObserver(forName: .inkunoNoteRenamed, object: nil, queue: nil) { [weak self] note in
+            guard Thread.isMainThread, let old = note.object as? URL, let new = note.userInfo?["to"] as? URL else { return }
+            MainActor.assumeIsolated {
+                guard let self, let from = self.relativePath(of: old), let to = self.relativePath(of: new) else { return }
+                self.started.moved(from: from, to: to)
+            }
+        }
+        changeObservers.append(renames)
     }
 
     /// The vault-relative path of a file inside the vault (`ideas/plan.md`); nil outside it.
@@ -275,7 +295,15 @@ final class VaultStore {
     /// The path with symlinks resolved, so a vault named through a link (`/tmp` is `/private/tmp`) and the
     /// same vault named by its real path compare equal. Both sides go through here.
     nonisolated static func canonicalPath(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+        // A file not written yet has no links to resolve: the folder it will be in does.
+        var base = url.standardizedFileURL
+        var rest: [String] = []
+        while base.pathComponents.count > 1, !FileManager.default.fileExists(atPath: base.path) {
+            rest.append(base.lastPathComponent)
+            base = base.deletingLastPathComponent()
+        }
+        let path = base.resolvingSymlinksInPath().standardizedFileURL.path
+        return rest.isEmpty ? path : ([path == "/" ? "" : path] + rest.reversed()).joined(separator: "/")
     }
 
     var displayName: String {
@@ -302,6 +330,7 @@ final class VaultStore {
         index = nil
         indexBodies = nil
         lastError = nil
+        started = StartedNotes.load(vaultRoot: url)
         markChanged()
         // The cache files of the vault left behind go (they can hold every note's body), and the cache folders
         // are capped at the new vault and one previous one.
@@ -816,6 +845,7 @@ final class VaultStore {
     func writeNote(_ text: String, to url: URL) throws {
         let data = Data(text.utf8)
         try coordinateWrite(url, options: .forReplacing) { try data.write(to: $0, options: .atomic) }
+        noteWritten(text, at: url)
         indexNote(at: url, text: text)
     }
 
@@ -861,29 +891,35 @@ final class VaultStore {
         // The conflict copy's free name, from the folder listing, before coordination: the accessor cannot
         // be asked for a name it does not yet know it needs, and on a non-clash nothing is written there.
         let folder = url.deletingLastPathComponent()
+        // A daily note's folders are made with its first note, and made again when another device dropped the note
+        // open here and them with it. Any other missing folder was moved or deleted by someone: the save fails.
+        if relativePath(of: url).map({ dailyNoteKeepsName(path: $0) }) == true { try makeFolders(for: url) }
         let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let day = Calendar.current.dateComponents([.year, .month, .day], from: now)
         let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
         let name = conflictCopyName(name: url.lastPathComponent, date: date)
         let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
-        let written = try coordinateWrite(url, options: .forReplacing, copy, options: []) { coordinated, coordinatedCopy -> (result: Reconciled, conflictCopy: URL?) in
+        let written = try coordinateWrite(url, options: .forReplacing, copy, options: []) { coordinated, coordinatedCopy -> (result: Reconciled, conflictCopy: URL?, wasThere: Bool) in
             let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
             let result = Self.reconcile(ours: text, base: base, disk: disk)
             switch result {
             case .ours:
                 try Data(text.utf8).write(to: coordinated, options: .atomic)
-                return (result, nil)
+                return (result, nil, disk != nil)
             case .merged(let merged):
                 try Data(merged.utf8).write(to: coordinated, options: .atomic)
-                return (result, nil)
+                return (result, nil, true)
             case .clash(let theirs):
                 // Theirs first, coordinated beside the note; a failure here throws out of the coordinated
                 // write before ours is written, so nothing is overwritten.
                 try Data(theirs.utf8).write(to: coordinatedCopy, options: .withoutOverwriting)
                 try Data(text.utf8).write(to: coordinated, options: .atomic)
-                return (result, copy)
+                return (result, copy, true)
             }
         }
+        // What another device wrote in the note, or a file it made for a new one, is not this app's to take away.
+        let othersFile = written.wasThere && startedNote(at: url).map { $0.written == nil } == true
+        if written.result == .ours, !othersFile { noteWritten(text, at: url) } else { settleNote(at: url) }
         switch written.result {
         case .ours:
             indexNote(at: url, text: text)
@@ -966,61 +1002,207 @@ final class VaultStore {
         let data = Data(text.utf8)
         try coordinateWrite(url) { try data.write(to: $0, options: .withoutOverwriting) }
         indexNote(at: url, text: text)
-        createdNotes.insert(url)
         return url
     }
 
-    /// Whether this store created the note at `url` and no note view has opened it since. The first call answers
-    /// true and clears the mark: a note created here and left blank is removed (`discardBlankNote`).
-    func takeCreated(_ url: URL) -> Bool {
-        createdNotes.remove(url) != nil
+    /// Whether a file is at `url`, or its iCloud placeholder.
+    static func isOnDisk(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
+            || FileManager.default.fileExists(atPath: placeholderURL(for: url).path)
     }
 
-    /// Removes the note at `url` when its text is blank: only a blank file goes, anything written stays. True when
-    /// it was removed (desktop `drop_if_empty`). Posts `inkunoVaultChanged` when a file goes, so open
-    /// lists recount after the leave that dropped it (the pop's navigation update can run before the drop).
+    /// Starts a new note that will be at `url`, opening with `text`. Nothing is written: the file is made by the
+    /// first save of something typed (`saveNote`), so a note left as it started leaves nothing behind, even when
+    /// the app is closed on it. Refuses when the name is taken.
     @discardableResult
-    func discardBlankNote(at url: URL) -> Bool {
-        guard let text = try? readNote(at: url), scratchIsBlank(text: text) else { return false }
-        do {
-            try coordinateWrite(url) { try FileManager.default.removeItem(at: $0) }
-        } catch {
-            return false
+    func startNote(at url: URL, text: String = "") throws -> URL {
+        guard !Self.isOnDisk(url) else { throw VaultError.nameTaken(url) }
+        guard let path = relativePath(of: url) else { throw VaultError.outsideVault }
+        started.notes[path] = StartedNotes.Note(draft: text)
+        return url
+    }
+
+    /// The new note at `url`, from its start until it is left (`startNote`); nil for any other note.
+    func startedNote(at url: URL) -> StartedNotes.Note? {
+        guard !started.notes.isEmpty, let path = relativePath(of: url) else { return nil }
+        return started.notes[path]
+    }
+
+    /// The text the new note at `url` starts with, while it has no file; nil for any other note.
+    func draft(at url: URL) -> String? {
+        guard let note = startedNote(at: url), note.written == nil, !Self.isOnDisk(url) else { return nil }
+        return note.draft
+    }
+
+    /// This app wrote `text` in the note at `url`: for a new one, that is what its file must still say to be dropped.
+    private func noteWritten(_ text: String, at url: URL) {
+        guard startedNote(at: url) != nil, let path = relativePath(of: url) else { return }
+        started.notes[path]?.written = text
+    }
+
+    /// An editor read `text` in the file of the note at `url`. A new note that says something else than this app wrote
+    /// was written by someone else too: it stays, whatever becomes of its text.
+    func noteRead(_ text: String, at url: URL) {
+        if let note = startedNote(at: url), note.written != text { settleNote(at: url) }
+    }
+
+    /// The note at `url` is no new note any more: leaving it takes nothing away (`dropLeftover`). A folder settles
+    /// what is in it.
+    func settleNote(at url: URL) {
+        guard !started.notes.isEmpty, let path = relativePath(of: url) else { return }
+        started.settle(path)
+    }
+
+    /// Makes the missing folders the file at `url` goes in, inside the vault, and remembers them (`removeMadeFolders`).
+    private func makeFolders(for url: URL) throws {
+        guard let root = vaultURL, FileManager.default.fileExists(atPath: root.path) else { return }
+        var missing: [URL] = []
+        var folder = url.deletingLastPathComponent()
+        while relativePath(of: folder) != nil, !FileManager.default.fileExists(atPath: folder.path) {
+            missing.append(folder)
+            folder = folder.deletingLastPathComponent()
         }
-        indexRemoved(at: url, isFolder: false)
+        for folder in missing.reversed() {
+            try coordinateWrite(folder) {
+                try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true)
+            }
+            if let path = relativePath(of: folder) { started.folders.insert(path) }
+        }
+    }
+
+    /// Removes the folders made for the note at `url` that hold nothing now, the inner one first. Only an empty
+    /// folder goes (`rmdir` refuses any other).
+    private func removeMadeFolders(of url: URL) {
+        var folder = url.deletingLastPathComponent()
+        while let path = relativePath(of: folder), started.folders.contains(path) {
+            let gone = (try? coordinateWrite(folder, options: .forDeleting) { rmdir($0.path) == 0 }) ?? false
+            guard gone else { return }
+            started.folders.remove(path)
+            folder = folder.deletingLastPathComponent()
+        }
+    }
+
+    /// The note at `url` is left: a new one (`startNote`) without anything written in it is dropped (core
+    /// `noteLeftover`; desktop `drop_if_empty`). Answers what was done. One left blank, or as the app started it, is
+    /// deleted; one with only a heading the user typed goes to the Trash, through `trash`. A file that says something
+    /// else than this app last wrote stays: it is another device's too. Any other note is left alone, and so is this
+    /// one from now on once it is left with something in it. `covered`: another page is over the note, which is not
+    /// left yet, so nothing is trashed, and it is new still. Posts `inkunoVaultChanged`, so open lists recount.
+    @discardableResult
+    func dropLeftover(at url: URL, covered: Bool = false, trash: (URL) throws -> Void) -> NoteLeftover {
+        guard let note = startedNote(at: url), let path = relativePath(of: url) else { return .keep }
+        guard let written = note.written, Self.isOnDisk(url) else {
+            if !covered { settleNote(at: url) }
+            return .keep
+        }
+        let leftover = noteLeftover(text: written, draft: note.draft)
+        if leftover == .keep || (leftover == .trash && covered) {
+            if !covered { settleNote(at: url) }
+            return .keep
+        }
+        // Not readable now (still in iCloud): asked again later (`sweepLeftovers`).
+        guard let disk = try? readNote(at: url) else { return .keep }
+        // Nor does a note with changes to review: someone proposed text for it.
+        guard disk == written, pendingCount(for: url) == 0 else {
+            settleNote(at: url)
+            return .keep
+        }
+        do {
+            if leftover == .delete {
+                try coordinateWrite(url, options: .forDeleting) {
+                    // Asked again with the file held: a sync may have written it since.
+                    guard try Data(contentsOf: $0) == Data(written.utf8) else { throw VaultError.coordination("changed") }
+                    try FileManager.default.removeItem(at: $0)
+                }
+                indexRemoved(at: url, isFolder: false)
+                // The view under the other page shows it as it started.
+                started.notes[path] = covered ? StartedNotes.Note(draft: note.draft) : nil
+            } else {
+                try trash(url)
+                settleNote(at: url)
+            }
+        } catch {
+            return .keep
+        }
+        removeMadeFolders(of: url)
         NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
-        return true
+        return leftover
+    }
+
+    /// Drops what is left of the new notes no page shows any more (`isOpen`): those the app was closed on, and those
+    /// whose page went while another one covered it.
+    func sweepLeftovers(isOpen: (URL) -> Bool, trash: (URL) throws -> Void) {
+        for path in started.notes.keys.sorted() {
+            guard let url = noteURL(path: path), !isOpen(url) else { continue }
+            dropLeftover(at: url, trash: trash)
+        }
     }
 
     /// `Untitled.md`, `Untitled 2.md`, … in `folder`: the first name not taken (core `untitledNoteName`; an
-    /// iCloud placeholder takes its file's name).
+    /// iCloud placeholder takes its file's name). A new note without a file yet has its name too, and so has one its
+    /// title renamed since, which its page still goes by.
     func newNoteURL(in folder: URL) -> URL {
         let taken = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return folder.appendingPathComponent(untitledNoteName(taken: taken))
+        let inside = (relativePath(of: folder).map { $0 + "/" }) ?? ""
+        let named = (Array(started.notes.keys) + started.formerPaths)
+            .filter { $0.hasPrefix(inside) }
+            .map { String($0.dropFirst(inside.count)) }
+        return folder.appendingPathComponent(untitledNoteName(taken: taken + named))
     }
 
-    /// Opens today's daily note in the vault root, creating it empty if needed.
+    /// The daily note of `day`, when it is written (core `findDailyNote`): at its place in `Journal/`, elsewhere in
+    /// that folder, or still under the name daily notes had before (`2026-11-24.md`).
+    func dailyNote(of day: Ymd) -> URL? {
+        guard let root = vaultURL else { return nil }
+        // Where a daily note usually is, asked of the disk: the index may not be read yet, or not hold what a sync
+        // just brought.
+        var paths = listed(toward: dailyNotePath(day: day))
+        // Anywhere else in `Journal/`, the index knows.
+        if let indexed = findDailyNote(paths: Array(indexedDates.keys), day: day),
+           Self.isOnDisk(root.appendingPathComponent(indexed)) {
+            paths.append(indexed)
+        }
+        return findDailyNote(paths: paths, day: day).map { root.appendingPathComponent($0) }
+    }
+
+    /// What the folders on the way to the vault-relative `path` hold, from the top of the vault down, as
+    /// vault-relative paths. A folder is found whatever its case (`journal`); an iCloud placeholder reads as its file.
+    private func listed(toward path: String) -> [String] {
+        guard let root = vaultURL else { return [] }
+        var steps = path.split(separator: "/").dropLast().map(String.init)[...]
+        var (found, folders): ([String], [String]) = ([], [""])
+        while !folders.isEmpty {
+            let step = steps.popFirst()
+            var next: [String] = []
+            for folder in folders {
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(folder).path)) ?? []
+                for name in names {
+                    let item = folder + (icloudPlaceholderTarget(name: name) ?? name)
+                    found.append(item)
+                    if let step, name.caseInsensitiveCompare(step) == .orderedSame { next.append(item + "/") }
+                }
+            }
+            folders = next
+        }
+        return found
+    }
+
+    /// Opens the daily note of the day `now` is in: the one already written, else a new one with its date as
+    /// heading, which gets its file in `Journal/` once something is typed (`startNote`).
     func openToday(now: Date = .now, calendar: Calendar = .current) throws -> URL {
-        guard let root = vaultURL else { throw VaultError.noVault }
-        let url = root.appendingPathComponent(Self.dailyNoteFileName(for: now, calendar: calendar))
-        return try createIfMissing(at: url)
+        try openDaily(CoreDates.ymd(now, calendar: calendar))
     }
 
-    /// The daily note's file name: `2026-11-24.md`, named by the core (`daily_note_name`).
-    static func dailyNoteFileName(for date: Date, calendar: Calendar = .current) -> String {
-        dailyNoteName(today: CoreDates.ymd(date, calendar: calendar)) + ".md"
+    /// Opens the daily note of `day`, as `openToday` does today's.
+    func openDaily(_ day: Ymd) throws -> URL {
+        guard let root = vaultURL else { throw VaultError.noVault }
+        if let written = dailyNote(of: day) { return written }
+        return try startNote(at: root.appendingPathComponent(dailyNotePath(day: day)), text: dailyNoteDraft(day: day))
     }
 
     /// The iCloud placeholder that stands in for `url` while it is not downloaded: `folder/.Name.md.icloud`.
     static func placeholderURL(for url: URL) -> URL {
         url.deletingLastPathComponent().appendingPathComponent(icloudPlaceholderName(name: url.lastPathComponent))
-    }
-
-    /// Creates an empty note at `url` unless a file is already there. Returns `url` either way.
-    @discardableResult
-    func createIfMissing(at url: URL) throws -> URL {
-        if FileManager.default.fileExists(atPath: url.path) { return url }
-        return try createNote(at: url)
     }
 
     /// Asks iCloud to download a placeholder's file. The caller retries reading afterwards.

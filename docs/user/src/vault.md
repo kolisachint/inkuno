@@ -12,7 +12,7 @@ A vault is an ordinary folder of plain files. Inkuno adds nothing to your notes 
 ## Names and renaming
 
 - A new note is named after its first line: `# Groceries` becomes `Groceries.md`. The file is renamed when you change that line.
-- A new note left empty leaves no file behind.
+- A new note you did not write in leaves no file behind. One with only a heading you typed goes to the Trash, and the message offers **Undo**. This is only for a note you have just made: Inkuno never removes a note that was already there.
 - A note whose file name did not already match its first line (typical of an existing vault) keeps its name. It takes the name of its first line only once you add or change a `# ` title there.
 - Renaming a note from the tree also rewrites its first line, when that line is its name.
 - When a note is renamed, from the tree or by changing its first line, the `[[links]]` to its old name are rewritten in every note. They keep their `|alias` and `#heading`. After a change of title, this happens when you leave the note, not at each keystroke.

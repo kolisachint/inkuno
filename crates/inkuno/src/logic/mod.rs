@@ -9,6 +9,7 @@ pub use inkuno_logic::assistant;
 pub use inkuno_logic::commands;
 pub use inkuno_logic::daily;
 pub use inkuno_logic::layout;
+pub use inkuno_logic::leftover;
 pub use inkuno_logic::lines;
 pub use inkuno_logic::markdown;
 pub use inkuno_logic::merge;

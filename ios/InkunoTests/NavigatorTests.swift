@@ -143,15 +143,10 @@ final class NoteLocationTests: XCTestCase {
         XCTAssertEqual(location("Ideas/Garden.md").label, "Ideas")
         XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md"), .scratch)
         XCTAssertEqual(location(".inkuno/scratch/2026-12-18 0930.md").label, "Scratch")
-        // A day's name inside a folder is that folder's note, not the daily note.
-        XCTAssertEqual(location("Journal/2026-12-18.md").label, "Journal")
-    }
-
-    func testADailyNameIsADateAndNothingElse() {
-        XCTAssertTrue(NoteLocation.isDailyName("2026-12-18"))
-        XCTAssertFalse(NoteLocation.isDailyName("2026-1-18"))
-        XCTAssertFalse(NoteLocation.isDailyName("2026-12-18 2"))
-        XCTAssertFalse(NoteLocation.isDailyName("Plan-12-18"))
+        XCTAssertEqual(location("Journal/2026/20261218.md"), .daily)
+        XCTAssertEqual(location("Journal/2026/Plan.md").label, "2026")
+        // Eight digits outside Journal are that folder's note, not a daily note.
+        XCTAssertEqual(location("Scans/20261218.md").label, "Scans")
     }
 }
 
@@ -197,6 +192,24 @@ final class NavigatorTests: XCTestCase {
         nav.select(.home)
         nav.select(.notes)
         XCTAssertEqual(nav.path, [.tree(file("A"))])
+    }
+
+    /// A new note takes the name another one had before its rename: the name is the new note's.
+    func testANoteAtAFormerNameIsHeldByItsOwnName() {
+        let nav = Navigator()
+        nav.push(.note(file("Untitled.md")))
+        nav.noteOpened(file("Untitled.md"))
+        nav.noteRenamed(from: file("Untitled.md"), to: file("Meeting.md"))
+        nav.noteRenamed(from: file("Meeting.md"), to: file("Meeting notes.md"))
+        XCTAssertTrue(nav.holds(file("Meeting notes.md")))
+        nav.push(.note(file("Untitled 2.md")))
+        nav.noteOpened(file("Untitled 2.md"))
+        nav.noteRenamed(from: file("Untitled 2.md"), to: file("Meeting.md"))
+        XCTAssertTrue(nav.holds(file("Meeting.md")))
+        XCTAssertEqual(nav.currentNote, file("Meeting.md"))
+        nav.path.removeLast()
+        XCTAssertFalse(nav.holds(file("Meeting.md")))
+        XCTAssertTrue(nav.holds(file("Meeting notes.md")))
     }
 
     func testTheTabOnScreenGoesBackToItsFirstPageThenToItsTop() {

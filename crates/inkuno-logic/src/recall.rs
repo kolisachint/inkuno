@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::markdown::{self, Date};
 use crate::note::Note;
-use crate::{lang::date_name, lang::tr};
+use crate::{daily, lang::tr};
 
 /// A note untouched for this long to be offered for rereading.
 const OLD: i64 = 30;
@@ -58,7 +58,7 @@ pub fn first_line(body: &str) -> String {
 }
 
 /// The notes to reread `today` (at most three): the daily notes from a week, a month and a year
-/// ago, when they exist, then a note untouched for a long time. That one is drawn at
+/// ago, when they exist (`daily::find`: the paths are from the vault's root), then a note untouched for a long time. That one is drawn at
 /// random from the date: the same all day, another the next day.
 pub fn recall(notes: &[Note], today: Date, now: SystemTime) -> Vec<Recalled> {
     let day = markdown::day_number(today);
@@ -70,11 +70,11 @@ pub fn recall(notes: &[Note], today: Date, now: SystemTime) -> Vec<Recalled> {
     let mut found: Vec<Recalled> = past
         .iter()
         .filter_map(|&date| {
-            let name = date_name(date);
-            let note = notes.iter().find(|n| n.name == name)?;
+            let path = daily::find(notes.iter().map(|n| n.path.as_path()), date)?;
+            let note = notes.iter().find(|n| n.path == path)?;
             Some(Recalled {
                 path: note.path.clone(),
-                name,
+                name: note.name.clone(),
                 line: first_line(&note.body),
                 days: day - markdown::day_number(date),
             })

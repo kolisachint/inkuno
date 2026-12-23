@@ -343,7 +343,7 @@ struct PaletteSheet: View {
                 onOpen(.note(try vault.openToday()))
             case .newNote:
                 guard let root = vault.vaultURL else { throw VaultError.noVault }
-                onOpen(.note(try vault.createNote(at: vault.newNoteURL(in: root))))
+                onOpen(.note(try FileOps.newNote(in: root, vault: vault)))
             case .settings:
                 onOpen(.settings)
             case .trash:
@@ -406,7 +406,7 @@ struct PaletteSheet: View {
                 error = "“\(needle)” cannot be a note name."
                 return
             }
-            let url = try vault.createNote(at: root.appendingPathComponent(name).appendingPathExtension("md"))
+            let url = try vault.startNote(at: root.appendingPathComponent(name).appendingPathExtension("md"))
             onOpen(.note(url))
         } catch {
             self.error = error.localizedDescription

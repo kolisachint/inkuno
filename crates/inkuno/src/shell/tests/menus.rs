@@ -10,7 +10,7 @@ fn bounds_of(cx: &mut gpui::VisualTestContext, name: &'static str) -> Bounds<Pix
 }
 
 /// A note in a folder: `[[` writes a link to a note by its path from that folder, and `@` a day
-/// as `[title](path)` too, its file at the vault's root as the daily note is.
+/// as `[title](path)` too, to where its daily note is or will be.
 #[gpui::test]
 fn the_pickers_write_relative_links(cx: &mut TestAppContext) {
     let (root, shell, cx, _config) = start(cx, "menus-links");
@@ -42,7 +42,7 @@ fn the_pickers_write_relative_links(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     assert_eq!(
         text(cx),
-        "# Note\n\n[Plan](../Plan.md) [2026-11-02](../2026-11-02.md)"
+        "# Note\n\n[Plan](../Plan.md) [2026-11-02](../Journal/2026/20261102.md)"
     );
 }
 

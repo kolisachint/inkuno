@@ -1,4 +1,5 @@
 import Foundation
+import InkunoCore
 import Observation
 import SwiftUI
 
@@ -172,17 +173,12 @@ enum NoteLocation: Equatable {
         }
         guard let root else { return .folder(nil) }
         let parent = note.deletingLastPathComponent()
-        if VaultStore.canonicalPath(parent) == VaultStore.canonicalPath(root) {
-            return isDailyName(note.deletingPathExtension().lastPathComponent) ? .daily : .folder(nil)
+        let (top, folder) = (VaultStore.canonicalPath(root), VaultStore.canonicalPath(parent))
+        if folder == top || folder.hasPrefix(top + "/") {
+            let path = String((folder + "/" + note.lastPathComponent).dropFirst(top.count + 1))
+            if dailyNoteDay(path: path) != nil { return .daily }
         }
-        return .folder(parent)
-    }
-
-    /// A daily note's name, as the core writes it: `2026-12-18`.
-    static func isDailyName(_ stem: String) -> Bool {
-        let parts = stem.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2 else { return false }
-        return parts.allSatisfy { $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
+        return .folder(folder == top ? nil : parent)
     }
 
     /// What the note bar shows.
@@ -304,6 +300,7 @@ final class Navigator {
     /// A note view opened the note at `url`: it moves to the front of the open notes, unless a swipe along the note
     /// bar brought it.
     func noteOpened(_ url: URL) {
+        forgetFormerNote(at: url, pages: 1)
         if swipedTo == url.standardizedFileURL {
             swipedTo = nil
             return
@@ -326,6 +323,7 @@ final class Navigator {
     /// The item at `old` is now at `new` (a note renamed or moved, a folder renamed or moved): the open notes and
     /// the palette follow it, every child rebased onto `new`.
     func noteRenamed(from old: URL, to new: URL) {
+        forgetFormerNote(at: new, pages: 0)
         // Every URL a route may hold for the item now leads to its new place, so a chain of renames ends at the
         // newest name, and a note inside a renamed folder follows the folder.
         for (key, value) in renamed where PathRebase.isAtOrUnder(value, old) {
@@ -381,6 +379,25 @@ final class Navigator {
         renamed = [:]
         swipedTo = nil
         showOpenNotes = false
+    }
+
+    /// A note is at `url` now where another one was before its rename: `url` means the new one, and no longer leads to
+    /// the other's new name. Unless pages other than its own (`pages`) still go by that URL.
+    private func forgetFormerNote(at url: URL, pages: Int) {
+        guard renamed[url] != nil else { return }
+        let going = AppTab.allCases.reduce(0) { $0 + stacks[$1].filter { $0.fileURL == url }.count }
+        if going <= pages { renamed[url] = nil }
+    }
+
+    /// Whether a stack still holds the note at `url`, by the URL its route has or the one it was renamed to: another
+    /// page covers it, and Back returns to it.
+    func holds(_ url: URL) -> Bool {
+        let path = VaultStore.canonicalPath(url)
+        return AppTab.allCases.contains { tab in
+            stacks[tab].contains { route in
+                [route, route.following(renamed)].contains { $0.fileURL.map(VaultStore.canonicalPath) == path }
+            }
+        }
     }
 
     /// Runs `change` with no animation, so the navigation stack applies it at once.

@@ -75,8 +75,16 @@ pub(super) struct Pane {
     pub(super) preview: bool,
     /// Folder to save the new note in; the vault by default.
     pub(super) new_dir: Option<PathBuf>,
-    /// The note was created in this pane: left empty, its file does not stay in the vault.
+    /// The note was created in this pane: left empty or with only a heading, its file does not stay in
+    /// the vault (`Shell::drop_if_empty`).
     pub(super) fresh: bool,
+    /// What the app started the new note with (the heading of a daily note, of a `[[link]]`): it is not
+    /// written until something is typed, and does not count as text when the note is left.
+    pub(super) draft: String,
+    /// The day of a new daily note: its first save files it at that day's place (`logic::daily::path`).
+    pub(super) day: Option<markdown::Date>,
+    /// The folders the first save of a new daily note made: they go with it when it is dropped.
+    pub(super) made: Vec<PathBuf>,
     pub(super) dirty: bool,
     /// A debounced save of the note running off the UI thread (`Shell::start_quiet_save`), if any.
     pub(super) saving: Option<super::autosave::Saving>,
@@ -258,6 +266,9 @@ impl Shell {
             preview: false,
             new_dir: None,
             fresh: false,
+            draft: String::new(),
+            day: None,
+            made: Vec::new(),
             dirty: false,
             saving: None,
             orphans: 0,
@@ -701,7 +712,14 @@ impl Shell {
             || (pane.path.is_none() || pane.fresh)
                 && pane.file.is_none()
                 && pane.listing.is_none()
-                && pane.editor.read(cx).text().is_empty()
+                && self.untouched(cx)
+    }
+
+    /// Whether the active tab's note is blank, or holds only what the app started it with.
+    pub(super) fn untouched(&self, cx: &App) -> bool {
+        let pane = self.pane();
+        logic::leftover::of(pane.editor.read(cx).text(), &pane.draft)
+            == logic::leftover::Leftover::Delete
     }
 
     /// A tab for what is about to open: the active one if it is spare, otherwise a new one.

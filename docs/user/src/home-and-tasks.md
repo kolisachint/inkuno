@@ -15,7 +15,7 @@ It shows:
 
 - the day of the week and the date;
 - **New note** (`Ctrl + Shift + N`) and **Scratch note** (`Ctrl + N`); the address of the tab, *Search or go to…*, opens the palette;
-- **Daily note**: a ring with the tasks done out of the tasks of today's note, and the start of its text. A click opens the note, and creates it if it is not there yet;
+- **Daily note**: a ring with the tasks done out of the tasks of today's note, and the start of its text. A click opens the note, or starts it if it is not there yet;
 - **Today and overdue**: the open tasks due today or before today, the overdue ones first. A click on a box ticks the task. A click on its text opens the note at the task's line;
 - **Recent**: the five notes you opened last, with their age, their folder and the start of their text. A right-click on one opens the same menu as in the sidebar: rename, move, duplicate, move to the trash…
 

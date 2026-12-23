@@ -365,6 +365,293 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(view.selectedRange, NSRange(location: 0, length: 0))
     }
 
+    func testADailyNoteAsItStartsOpensReadyToWriteUnderItsHeading() {
+        controller.readsFirst = true
+        controller.update(text: "# 20261124\n\n")
+
+        XCTAssertFalse(controller.beginEditingIfBlank(), "a heading in a note that did not start with it is text")
+        XCTAssertTrue(controller.beginEditingIfBlank(draft: "# 20261124\n\n"))
+        XCTAssertEqual(view.selectedRange.location, 12)
+    }
+
+    // MARK: The page holds still
+
+    /// A long note with a table, a code block and formulas above and below the middle, scrolled to `line`.
+    private func longNote(scrolledTo line: Int) {
+        hosted()
+        window?.makeKeyAndVisible()
+        controller.readsFirst = true
+        var lines: [String] = []
+        for index in 0..<60 {
+            switch index % 12 {
+            case 3: lines.append("## Part \(index) with **bold** and *more*")
+            case 5: lines += ["", "```swift", "let x = \(index)", "```", ""]
+            case 7: lines += ["", "| a | b |", "| - | - |", "| \(index) | $x^2$ |", ""]
+            case 9: lines.append("- [ ] a task \(index)")
+            default: lines.append("Line \(index) has a formula $a_{\(index)}$ and enough words to take two rows on the screen of a phone.")
+            }
+        }
+        controller.update(text: lines.joined(separator: "\n"))
+        view.layoutIfNeeded()
+        turn(0.6)
+        controller.scrollLineToTop(line: line)
+        turn(1.4)
+        view.layoutIfNeeded()
+    }
+
+    /// Lets the main queue run: UIKit's and the controller's own later turns.
+    private func turn(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Where the row of the character at `location` stands on the screen.
+    private func screenY(_ location: Int) -> CGFloat {
+        view.layoutIfNeeded()
+        let position = view.position(from: view.beginningOfDocument, offset: location)!
+        return view.caretRect(for: position).minY - view.contentOffset.y
+    }
+
+    /// The page's places since `followPage`, for a failure's message.
+    private var trail: [String] = []
+
+    private func followPage() {
+        let start = Date()
+        trail = []
+        controller.onScroll = { [weak self] y in
+            guard let self else { return }
+            let own = view.isDragging ? " drag" : view.isDecelerating ? " glide" : ""
+            trail.append("\(Int(Date().timeIntervalSince(start) * 1000)) ms: \(Int(y))\(own)")
+        }
+    }
+
+    /// The page and the caret, for a failure's message.
+    private var page: String {
+        let caret = view.selectedTextRange.map { view.caretRect(for: $0.start) } ?? .null
+        return "offset \(view.contentOffset.y), caret \(caret.minY)-\(caret.maxY) at \(view.selectedRange.location) "
+            + "of \(view.textStorage.length), content \(view.contentSize.height), inset \(view.textContainerInset.bottom), "
+            + "went \(trail.suffix(25).joined(separator: ", "))"
+    }
+
+    /// The start of a plain line about the middle of the screen.
+    private func middleLocation() -> Int {
+        let text = view.text as NSString
+        let middle = view.closestPosition(to: CGPoint(x: 40, y: view.contentOffset.y + 120))!
+        let at = view.offset(from: view.beginningOfDocument, to: middle)
+        let plain = text.range(of: "\nLine ", range: NSRange(location: at, length: text.length - at))
+        return plain.location + 6
+    }
+
+    func testStartingToEditTypingAndLeavingKeepThePageStill() {
+        longNote(scrolledTo: 40)
+        XCTAssertGreaterThan(view.contentOffset.y, 200, "the note is scrolled down")
+        let caret = middleLocation()
+        let before = screenY(caret)
+
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "the pressed row stays under the finger")
+
+        for letter in ["a", "b", " ", "c"] {
+            view.insertText(letter)
+            turn(0.05)
+        }
+        XCTAssertEqual(view.selectedRange.location, caret + 4, "the caret follows the typing")
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "typing does not move the page")
+
+        view.deleteBackward()
+        turn(0.05)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does deleting")
+
+        _ = view.resignFirstResponder()
+        turn(0.3)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does leaving the keyboard")
+    }
+
+    /// Fast typing over several rows: a word that wraps moves the caret down, never the page.
+    func testTypingOverSeveralRowsKeepsThePageStill() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        // The row above the caret's line is not touched by the typing.
+        let above = (view.text as NSString).lineRange(for: NSRange(location: caret, length: 0)).location - 2
+        controller.beginEditing(at: caret)
+        turn(0.8)
+        let before = screenY(above)
+        for index in 0..<16 {
+            for letter in ["w", "o", "r", " "] { view.insertText(letter) }
+            turn(0.03)
+            XCTAssertEqual(screenY(above), before, accuracy: 2, "after \(index + 1) words")
+        }
+        for _ in 0..<40 { view.deleteBackward() }
+        turn(0.05)
+        XCTAssertEqual(screenY(above), before, accuracy: 2, "nor does deleting them")
+    }
+
+    /// Return and letters at the end of a note: the page scrolls only to keep the caret in view.
+    func testReturnAtTheEndOfANoteMovesThePageByNoMoreThanTheCaretNeeds() {
+        longNote(scrolledTo: 90)
+        controller.beginEditing(at: (view.text as NSString).length)
+        turn(0.8)
+        for _ in 0..<3 {
+            followPage()
+            view.insertText("\n")
+            turn(0.05)
+            let offset = view.contentOffset.y
+            let before = page
+            for letter in ["a", "b", "c"] {
+                view.insertText(letter)
+                turn(0.05)
+                XCTAssertEqual(view.contentOffset.y, offset, accuracy: 8,
+                               "a letter does not move the page by a row; before \(before), now \(page)")
+            }
+            let row = view.caretRect(for: view.selectedTextRange!.start)
+            XCTAssertGreaterThanOrEqual(row.minY - view.contentOffset.y, 0)
+            XCTAssertLessThanOrEqual(row.maxY - view.contentOffset.y, view.bounds.height)
+        }
+    }
+
+    /// The line tapped stays under the finger while the one the caret leaves hides its markers, and shows them again.
+    func testMovingTheCaretToAnotherLineKeepsThatLineStill() {
+        longNote(scrolledTo: 43)
+        let text = view.text as NSString
+        let heading = text.range(of: "## Part 27").location + 9
+        let below = text.range(of: "Line 28 ").location + 5
+        controller.beginEditing(at: heading)
+        turn(0.3)
+        for tapped in [below, heading, below] {
+            let before = screenY(tapped)
+            XCTAssertGreaterThanOrEqual(before, 0, "the line tapped is on screen")
+            XCTAssertLessThan(before, view.bounds.height - 40, "the line tapped is on screen")
+            view.selectedRange = NSRange(location: tapped, length: 0)
+            turn(0.05)
+            XCTAssertEqual(screenY(tapped), before, accuracy: 2)
+            turn(0.8)
+            XCTAssertEqual(screenY(tapped), before, accuracy: 2, "nor does it move a moment later")
+        }
+    }
+
+    /// The caret sent off screen (a hardware keyboard's arrows) is shown.
+    func testACaretSentOffScreenIsShown() {
+        longNote(scrolledTo: 43)
+        let text = view.text as NSString
+        controller.beginEditing(at: middleLocation())
+        turn(0.3)
+        let far = text.range(of: "Line 6 ").location
+        followPage()
+        view.selectedRange = NSRange(location: far, length: 0)
+        turn(0.8)
+        XCTAssertGreaterThanOrEqual(screenY(far), 0, page)
+        XCTAssertLessThan(screenY(far), view.bounds.height, page)
+    }
+
+    func testAMergeFromAnotherDeviceKeepsThePageAndTheCaret() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        controller.beginEditing(at: caret)
+        turn(0.3)
+        let before = screenY(caret)
+        let added = "A line from the Mac 😀.\n"
+
+        controller.merge(text: added + view.text)
+        turn(0.1)
+
+        XCTAssertTrue(view.text.hasPrefix(added))
+        XCTAssertEqual(view.selectedRange.location, caret + (added as NSString).length)
+        XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2)
+        turn(0.8)
+        XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2, "nor does it move a moment later")
+    }
+
+    /// A box ticked while reading: the page stays where it is, with no caret and no keyboard.
+    func testTickingATaskWhileReadingKeepsThePageStill() {
+        longNote(scrolledTo: 40)
+        let text = view.text as NSString
+        let box = text.range(of: "- [ ]", range: NSRange(location: middleLocation(), length: text.length - middleLocation()))
+        let row = middleLocation()
+        let before = screenY(row)
+
+        controller.toggleTask(line: box.location)
+        turn(0.3)
+
+        XCTAssertTrue((view.text as NSString).substring(from: box.location).hasPrefix("- [x]"))
+        XCTAssertFalse(view.isFirstResponder)
+        XCTAssertEqual(screenY(row), before, accuracy: 2)
+    }
+
+    /// The keyboard takes the lower half of the page: a caret there moves just above it, and one the user scrolled
+    /// away from does not pull the page back.
+    func testTheKeyboardMovesThePageOnlyForACaretItCovers() {
+        longNote(scrolledTo: 40)
+        let caret = middleLocation()
+        controller.beginEditing(at: caret)
+        // Longer than the page is held after a change: the scrolling below is the user's.
+        turn(0.8)
+        let height = view.bounds.height
+        // The caret near the bottom of the page.
+        let row = view.caretRect(for: view.selectedTextRange!.start)
+        func resize(_ height: CGFloat) {
+            view.frame.size.height = height
+            view.layoutIfNeeded()
+            turn(0.1)
+        }
+        view.contentOffset.y = row.maxY + 20 - height
+        turn(0.05)
+        resize(height / 2)
+        XCTAssertGreaterThanOrEqual(screenY(caret), 0)
+        XCTAssertLessThanOrEqual(screenY(caret) + row.height, height / 2 + 1)
+
+        turn(0.8)
+        resize(height)
+        view.contentOffset.y = max(0, view.contentOffset.y - 3 * height)
+        turn(0.05)
+        let away = view.contentOffset.y
+        resize(height / 2)
+        XCTAssertEqual(view.contentOffset.y, away, accuracy: 1)
+    }
+
+    /// A merge that lands while the keyboard composes a word: the word is committed, and the host hears the merge.
+    func testAMergeWhileComposingLosesNothing() {
+        hosted()
+        window?.makeKeyAndVisible()
+        controller.update(text: "one\n")
+        controller.beginEditing(at: 4)
+        view.setMarkedText("ka", selectedRange: NSRange(location: 2, length: 0))
+        XCTAssertTrue(controller.isComposing)
+        var heard = ""
+        controller.onTextChange = { heard = $0 }
+
+        controller.merge(text: "one\nMac\nka")
+
+        XCTAssertFalse(controller.isComposing)
+        XCTAssertEqual(view.text, "one\nMac\nka")
+        XCTAssertEqual(heard, "one\nMac\nka")
+    }
+
+    func testAMergeNeverSplitsAnEmoji() {
+        controller.update(text: "a 😀 b")
+        controller.merge(text: "a 😁 b")
+        XCTAssertEqual(view.text, "a 😁 b")
+        controller.merge(text: "a 😁😀 b")
+        XCTAssertEqual(view.text, "a 😁😀 b")
+    }
+
+    /// A note opened at a line near its end keeps room under it. That room is page, not a content inset: UIKit
+    /// would take an inset as covered and scroll the caret to the top at every key.
+    func testTheRoomUnderARevealedLineIsPartOfThePage() {
+        longNote(scrolledTo: 70)
+        XCTAssertEqual(view.contentInset.bottom, 0)
+        XCTAssertGreaterThanOrEqual(view.textContainerInset.bottom, view.bounds.height)
+    }
+
+    func testTheCaretIsShownWithTheLeastScrolling() {
+        func offset(_ top: CGFloat, _ bottom: CGFloat, at offset: CGFloat) -> CGFloat {
+            MarkdownEditorController.offsetShowing(top: top, bottom: bottom, offset: offset, visibleTop: 0, visibleHeight: 300)
+        }
+        XCTAssertEqual(offset(500, 520, at: 400), 400, "on screen: nothing moves")
+        XCTAssertEqual(offset(690, 710, at: 400), 422, "under the edge: just clear of it")
+        XCTAssertEqual(offset(380, 400, at: 400), 368)
+        XCTAssertEqual(offset(5, 25, at: 40), 0, "never past the top")
+    }
+
     func testWhitespaceOnlyNoteStartsEditingAtItsEnd() {
         controller.readsFirst = true
         controller.update(text: " \n")

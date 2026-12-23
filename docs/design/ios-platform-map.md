@@ -71,7 +71,7 @@ Caveats: function names are cited, line numbers only where the line was read. Co
   1. `ViewCache.walk(in:force:)`: shared walk, fresh for 60 s and valid only while `changeCount` is unchanged.
   2. `TaskBook.snapshots(in:walk:)`: text of every non-placeholder note, cached by mtime, read through `VaultStore.readNotes`.
   3. `Lists` (`HomeView.lists`, off-main):
-     - Daily note: the snapshot at `VaultStore.dailyNoteFileName(for: now)` (`yyyy-mm-dd.md` at root). Its tasks come from core `tasksInNote` and its excerpt from `NoteExcerpt` (core `noteExcerpt`).
+     - Daily note: the snapshot the core's `findDailyNote` picks (`Journal/YYYY/YYYYMMDD.md`, else a note still named `yyyy-mm-dd.md`). Its tasks come from core `tasksInNote` and its excerpt from `NoteExcerpt` (core `noteExcerpt`).
      - Today and overdue: `TaskBook.filter("today | overdue", …)` → core `filterTasks(query, notes, todayIso)`, first group.
      - Recent: 5 newest notes by mtime, excluding the daily note.
   4. `recall`: `vault.loadIndex().recall(today: CoreDates.ymd(now), nowUnix:)`. At most 3 cards.

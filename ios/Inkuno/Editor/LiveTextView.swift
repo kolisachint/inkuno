@@ -43,6 +43,27 @@ final class EditorTextView: UITextView {
         super.paste(itemProviders: itemProviders)
     }
 
+    /// Called as VoiceOver scrolls the note with three fingers: the scroll is the user's.
+    var onAccessibilityScroll: (() -> Void)?
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        onAccessibilityScroll?()
+        return super.accessibilityScroll(direction)
+    }
+
+    /// The controller holds the page where it is for a moment after a change: UIKit starts no scroll of its own then.
+    var isPageHeld: (() -> Bool)?
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        if animated, isPageHeld?() == true { return }
+        super.setContentOffset(contentOffset, animated: animated)
+    }
+
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        if animated, isPageHeld?() == true { return }
+        super.scrollRectToVisible(rect, animated: animated)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         onLayout?()

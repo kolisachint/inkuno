@@ -1033,7 +1033,8 @@ example:
 
 const DAILY_HELP: &str = "\
 inkuno daily [--date YYYY-MM-DD] [--append TEXT]
-    the daily note of the date, today by default. It is created from the Daily, Journal,
+    the daily note of the date, today by default, at Journal/YYYY/YYYYMMDD.md; a note still named
+    YYYY-MM-DD is used when there is one. A new one is created from the Daily, Journal,
     Today, Note du jour or Aujourd'hui template when there is one. --append adds a paragraph.
     prints the note's path; --json: the note as read --json gives it
 

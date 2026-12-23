@@ -282,7 +282,13 @@ Signatures are exact Rust. Purpose is 5 words.
 
 ### Dates, daily note, scratch (`notes.rs`)
 - `date_suggestions(query: String, today: Ymd) -> Vec<DateSuggestion>` — days after `@`
-- `daily_note_name(today: Ymd) -> String` — `2026-11-24`
+- `daily_note_path(day: Ymd) -> String` — `Journal/2026/20261124.md`
+- `daily_note_draft(day: Ymd) -> String` — what a new daily note starts with
+- `find_daily_note(paths: Vec<String>, day: Ymd) -> Option<String>` — the written note of a day, older names included
+- `daily_note_day(path: String) -> Option<Ymd>` — the day of a daily note
+- `daily_note_keeps_name(path: String) -> bool` — a daily note is not renamed after its heading
+- `day_linked(target: String) -> Option<Ymd>` — the day a link with no note names
+- `note_leftover(text: String, draft: String) -> NoteLeftover` — whether a new note left now stays, is deleted or goes to the Trash
 - `scratch_name(today: Ymd, now: Hms) -> String` — scratch note stem
 - `scratch_title(text: String) -> String` — scratch note title
 - `scratch_label(stem: String) -> Option<String>` — stem as moment label

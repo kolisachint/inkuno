@@ -164,6 +164,12 @@ struct RootView: View {
                 guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                 MarkdownEditorController.warmUp()
             }
+            // New notes left without being written in go as their page goes (`NoteView.leave`). What that missed (the app
+            // was closed on one, or its page went while another covered it) goes a moment after the pages settled.
+            .task(id: nav.stacks) {
+                guard (try? await Task.sleep(for: .milliseconds(1500))) != nil else { return }
+                vault.sweepLeftovers(isOpen: { nav.holds($0) }) { try FileOps.trash($0, vault: vault, notice: $notice) }
+            }
             .inkNotice($notice)
             // Another device (the Mac, through Dropbox or iCloud) may have changed the vault while the app was away:
             // the lists and the open note read it again on return; on leaving, the open note saves at once.

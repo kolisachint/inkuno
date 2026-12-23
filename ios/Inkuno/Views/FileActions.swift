@@ -111,11 +111,10 @@ enum FileOps {
         vault.relativePath(of: folder) == nil ? "Notes" : folder.lastPathComponent
     }
 
-    /// A new note in `folder` (`Untitled.md`, or the next free name). The caller opens it.
+    /// A new note in `folder` (`Untitled.md`, or the next free name). It has no file until something is typed in it
+    /// (`VaultStore.startNote`). The caller opens it.
     static func newNote(in folder: URL, vault: VaultStore) throws -> URL {
-        let url = try vault.createNote(at: vault.newNoteURL(in: folder))
-        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
-        return url
+        try vault.startNote(at: vault.newNoteURL(in: folder))
     }
 
     /// Moves the note or folder to the vault's Trash. The notice offers Undo, which restores it to the folder it

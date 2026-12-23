@@ -325,10 +325,8 @@ fn empty_page(cx: &mut TestAppContext) {
     let at = cx.debug_bounds("empty-today").unwrap().center();
     cx.simulate_click(at, gpui::Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(
-        open(cx),
-        Some(root.join(format!("{}.md", date_name(today()))))
-    );
+    assert_eq!(open(cx), None, "no file until something is typed");
+    assert_eq!(text_of(cx), daily::draft(today()));
 
     // A new note is an empty note: its placeholder, no Home over it. The first keystroke is its text.
     cx.simulate_keystrokes("secondary-n");
