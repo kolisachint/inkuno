@@ -454,12 +454,17 @@ final class EditorControllerTests: XCTestCase {
         let text = view.text as NSString
         // The heading above: its markers show as the caret enters, and hide as it leaves.
         let heading = text.range(of: "## Part", options: .backwards, range: NSRange(location: 0, length: caret)).location + 9
-        let before = screenY(caret)
         view.selectedRange = NSRange(location: heading, length: 0)
         turn(0.05)
+        XCTAssertGreaterThanOrEqual(screenY(heading), 0, "the heading shows, scrolled to if it was not")
+        // The line tapped next stays under the finger, while the heading above it hides its markers.
+        let before = screenY(caret)
+        XCTAssertLessThan(before, view.bounds.height - 30, "the line tapped is on screen")
         view.selectedRange = NSRange(location: caret, length: 0)
         turn(0.05)
         XCTAssertEqual(screenY(caret), before, accuracy: 2)
+        turn(0.8)
+        XCTAssertEqual(screenY(caret), before, accuracy: 2, "nor does it move a moment later")
     }
 
     func testAMergeFromAnotherDeviceKeepsThePageAndTheCaret() {
@@ -476,6 +481,8 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertTrue(view.text.hasPrefix(added))
         XCTAssertEqual(view.selectedRange.location, caret + (added as NSString).length)
         XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2)
+        turn(0.8)
+        XCTAssertEqual(screenY(view.selectedRange.location), before, accuracy: 2, "nor does it move a moment later")
     }
 
     /// A box ticked while reading: the page stays where it is, with no caret and no keyboard.
@@ -500,7 +507,8 @@ final class EditorControllerTests: XCTestCase {
         longNote(scrolledTo: 40)
         let caret = middleLocation()
         controller.beginEditing(at: caret)
-        turn(0.3)
+        // Longer than the page is held after a change: the scrolling below is the user's.
+        turn(0.8)
         let height = view.bounds.height
         // The caret near the bottom of the page.
         let row = view.caretRect(for: view.selectedTextRange!.start)
@@ -515,6 +523,7 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(screenY(caret), 0)
         XCTAssertLessThanOrEqual(screenY(caret) + row.height, height / 2 + 1)
 
+        turn(0.8)
         resize(height)
         view.contentOffset.y = max(0, view.contentOffset.y - 3 * height)
         turn(0.05)

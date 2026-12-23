@@ -234,6 +234,10 @@ final class MarkdownEditorController: NSObject {
     private static let pageBottom: CGFloat = 24
     /// The view's height at its last layout: a smaller one means the keyboard came up (`textViewDidLayout`).
     private var laidOutHeight: CGFloat = 0
+    /// The row the page is held by after a change, until `heldUntil` (`holdPage`).
+    private var heldAnchor: ScrollAnchor?
+    private var heldUntil = Date.distantPast
+    private var placingPage = false
 
     // MARK: Setup
 
@@ -350,6 +354,7 @@ final class MarkdownEditorController: NSObject {
         replacingText = false
         // A new text has no pending reveal: the line it named belongs to the note that was showing.
         pendingRevealLine = nil
+        heldAnchor = nil
         tableOffsets = [:]
         restyleAll()
     }
@@ -501,6 +506,7 @@ final class MarkdownEditorController: NSObject {
         let caret = textView.selectedRange.location
         let before = layouts.lineIndex(containing: styledCaret)
         let after = layouts.lineIndex(containing: caret)
+        let moved = caret != styledCaret
         styledCaret = caret
         var changed: Set<Int> = before != after ? [before, after] : []
         // The fences of a code block show while the caret is in it: entering or leaving a block restyles its fences,
@@ -515,10 +521,20 @@ final class MarkdownEditorController: NSObject {
             changed.formUnion(revealedLines)
             revealedLines = []
         }
-        guard !changed.isEmpty else { return }
+        guard !changed.isEmpty else {
+            // Moved in its line, which can be taller than the screen: UIKit scrolls to it, unhindered.
+            if moved { heldAnchor = nil }
+            return
+        }
         let anchor = captureScrollAnchor(at: caret)
         style(changed.sorted())
         restoreScrollAnchor(anchor)
+        if textView.selectedRange.length == 0 {
+            keepCaretVisible()
+        } else {
+            // A selection being stretched scrolls the page itself.
+            heldAnchor = nil
+        }
     }
 
     /// Jumps to `line` (0-based, as the outline and the comments give it). While editing (the text view is
@@ -535,6 +551,7 @@ final class MarkdownEditorController: NSObject {
         let location = layouts[index].startUTF16
         textView.selectedRange = NSRange(location: location, length: 0)
         selectionChanged()
+        heldAnchor = nil
         textView.scrollRangeToVisible(NSRange(location: location, length: 0))
     }
 
@@ -549,6 +566,7 @@ final class MarkdownEditorController: NSObject {
         guard (textView.text as NSString).length > 0 else { return }
         // The line is held at the top for a short window (`pinPendingReveal`): renders landing and restyles
         // after the jump would otherwise push it down out of the screen with the heights above it.
+        heldAnchor = nil
         pendingRevealLine = index
         pendingRevealUntil = Date().addingTimeInterval(5)
         if !revealPadding {
@@ -675,8 +693,10 @@ final class MarkdownEditorController: NSObject {
             laidOutHeight = height
             // The keyboard came up over the line the caret is on: it moves just above the keyboard, now, and not
             // at the first key typed. A caret scrolled away from stays where it is, off screen.
+            placeHeldPage(settling: false)
             if height < before { keepCaretVisible(ifSeenAt: before) }
         }
+        placeHeldPage(settling: false)
         let width = textView.textContainer.size.width
         if width != styledColumnWidth, width > 0 {
             DispatchQueue.main.async { [weak self] in
@@ -866,6 +886,13 @@ final class MarkdownEditorController: NSObject {
     /// whole paragraph: a paragraph can be taller than the screen. Nil while the user scrolls (never fight that), and
     /// while nothing is laid out. A finger down without a drag does not count: that is a tap placing the caret.
     private func captureScrollAnchor(at location: Int) -> ScrollAnchor? {
+        // A change right after another one starts from where the page is held, not from where a layout just put it.
+        placeHeldPage(settling: false)
+        return scrollAnchor(at: location)
+    }
+
+    /// `captureScrollAnchor`, from where the page is now.
+    private func scrollAnchor(at location: Int) -> ScrollAnchor? {
         let view = textView
         guard !view.isDragging, !view.isDecelerating,
               view.bounds.height > 0, view.textContainer.size.width > 0, !layouts.isEmpty else { return nil }
@@ -882,15 +909,49 @@ final class MarkdownEditorController: NSObject {
     }
 
     /// Puts the page back where `captureScrollAnchor` found it: the anchor's row keeps its height on the screen, within
-    /// the scrollable range.
+    /// the scrollable range. It is held there for a moment (`holdPage`).
     private func restoreScrollAnchor(_ anchor: ScrollAnchor?) {
         // A pending reveal's line, not the captured anchor, is where the note is meant to stand: re-pin it
         // and leave the anchor (measured against the frames before this restyle) alone.
         if pendingRevealIsActive {
+            heldAnchor = nil
             pinPendingReveal()
             return
         }
-        guard let anchor, textView.bounds.height > 0, !layouts.isEmpty else { return }
+        holdPage(by: anchor)
+        placeHeldPage(settling: true)
+    }
+
+    /// Holds the page by `anchor` for the next layouts. After a change TextKit gives the lines off screen an estimated
+    /// height and corrects it as it lays them out, a layout or two later, and UIKit scrolls to the caret on its own as
+    /// the keyboard comes up: each moved the page once more after it was put back. The user's scrolling, another
+    /// change and a jump to a line end the hold.
+    private func holdPage(by anchor: ScrollAnchor?) {
+        heldAnchor = anchor
+        heldUntil = Date().addingTimeInterval(0.6)
+    }
+
+    /// Puts the held page back where it is held, if a layout moved it. `settling` lays the view out and looks again,
+    /// until it stays; not from inside a layout.
+    private func placeHeldPage(settling: Bool) {
+        guard let anchor = heldAnchor, !placingPage else { return }
+        guard Date() <= heldUntil, !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
+              !layouts.isEmpty else {
+            heldAnchor = nil
+            return
+        }
+        placingPage = true
+        defer { placingPage = false }
+        for _ in 0..<(settling ? 4 : 1) {
+            let offset = textView.contentOffset.y
+            placePage(by: anchor)
+            guard settling else { return }
+            textView.layoutIfNeeded()
+            if abs(textView.contentOffset.y - offset) <= 0.5 { return }
+        }
+    }
+
+    private func placePage(by anchor: ScrollAnchor) {
         // The rows from the first restyled line to the anchor's are laid out first: TextKit only estimates the height
         // of a line it has not laid out again, and the anchor's place is the sum of those above it.
         let line = layouts.lineIndex(containing: anchor.location)
@@ -938,6 +999,7 @@ final class MarkdownEditorController: NSObject {
         let offset = showing(in: textView.bounds.height)
         if abs(offset - textView.contentOffset.y) > 0.5 {
             textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
+            holdPage(by: scrollAnchor(at: textView.selectedRange.location))
         }
     }
 
@@ -2017,9 +2079,14 @@ extension MarkdownEditorController: UITextViewDelegate {
         onEditingChanged?(false)
     }
 
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        (pendingRevealLine, heldAnchor) = (nil, nil)
+        return true
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // The user is scrolling: the reveal lets go, so no later restyle pulls the note back to its line.
-        if textView.isDragging || textView.isDecelerating { pendingRevealLine = nil }
+        if textView.isDragging || textView.isDecelerating { (pendingRevealLine, heldAnchor) = (nil, nil) }
         onScroll?(scrollView.contentOffset.y)
     }
 
