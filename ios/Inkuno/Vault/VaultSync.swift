@@ -42,6 +42,8 @@ extension VaultStore {
         let ours = try readNote(at: note)
         let theirs = try readNote(at: copy)
         let lists = !pendingEntries(for: note).isEmpty || !pendingEntries(for: copy).isEmpty
+        // Another device wrote in the note too: it is not this one's to take away when it is left (`dropLeftover`).
+        settleNote(at: note)
         let outcome: SettleOutcome
         switch InkunoCore.settleConflictCopy(
             note: ours, copy: theirs, lists: lists, author: Self.syncConflictAuthor,

@@ -299,6 +299,7 @@ final class Navigator {
     /// A note view opened the note at `url`: it moves to the front of the open notes, unless a swipe along the note
     /// bar brought it.
     func noteOpened(_ url: URL) {
+        forgetFormerNote(at: url, pages: 1)
         if swipedTo == url.standardizedFileURL {
             swipedTo = nil
             return
@@ -321,6 +322,7 @@ final class Navigator {
     /// The item at `old` is now at `new` (a note renamed or moved, a folder renamed or moved): the open notes and
     /// the palette follow it, every child rebased onto `new`.
     func noteRenamed(from old: URL, to new: URL) {
+        forgetFormerNote(at: new, pages: 0)
         // Every URL a route may hold for the item now leads to its new place, so a chain of renames ends at the
         // newest name, and a note inside a renamed folder follows the folder.
         for (key, value) in renamed where PathRebase.isAtOrUnder(value, old) {
@@ -378,11 +380,22 @@ final class Navigator {
         showOpenNotes = false
     }
 
-    /// Whether a stack still holds the note at `url`: another page covers it, and Back returns to it.
+    /// A note is at `url` now where another one was before its rename: `url` means the new one, and no longer leads to
+    /// the other's new name. Unless pages other than its own (`pages`) still go by that URL.
+    private func forgetFormerNote(at url: URL, pages: Int) {
+        guard renamed[url] != nil else { return }
+        let going = AppTab.allCases.reduce(0) { $0 + stacks[$1].filter { $0.fileURL == url }.count }
+        if going <= pages { renamed[url] = nil }
+    }
+
+    /// Whether a stack still holds the note at `url`, by the URL its route has or the one it was renamed to: another
+    /// page covers it, and Back returns to it.
     func holds(_ url: URL) -> Bool {
         let path = VaultStore.canonicalPath(url)
         return AppTab.allCases.contains { tab in
-            stacks[tab].contains { $0.following(renamed).fileURL.map(VaultStore.canonicalPath) == path }
+            stacks[tab].contains { route in
+                [route, route.following(renamed)].contains { $0.fileURL.map(VaultStore.canonicalPath) == path }
+            }
         }
     }
 

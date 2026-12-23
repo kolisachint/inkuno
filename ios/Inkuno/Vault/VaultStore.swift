@@ -899,26 +899,27 @@ final class VaultStore {
         let date = String(format: "%04d-%02d-%02d", day.year ?? 1970, day.month ?? 1, day.day ?? 1)
         let name = conflictCopyName(name: url.lastPathComponent, date: date)
         let copy = folder.appendingPathComponent(freeFileName(name: name, isDir: false, taken: taken))
-        let written = try coordinateWrite(url, options: .forReplacing, copy, options: []) { coordinated, coordinatedCopy -> (result: Reconciled, conflictCopy: URL?) in
+        let written = try coordinateWrite(url, options: .forReplacing, copy, options: []) { coordinated, coordinatedCopy -> (result: Reconciled, conflictCopy: URL?, wasThere: Bool) in
             let disk = (try? Data(contentsOf: coordinated)).map { String(decoding: $0, as: UTF8.self) }
             let result = Self.reconcile(ours: text, base: base, disk: disk)
             switch result {
             case .ours:
                 try Data(text.utf8).write(to: coordinated, options: .atomic)
-                return (result, nil)
+                return (result, nil, disk != nil)
             case .merged(let merged):
                 try Data(merged.utf8).write(to: coordinated, options: .atomic)
-                return (result, nil)
+                return (result, nil, true)
             case .clash(let theirs):
                 // Theirs first, coordinated beside the note; a failure here throws out of the coordinated
                 // write before ours is written, so nothing is overwritten.
                 try Data(theirs.utf8).write(to: coordinatedCopy, options: .withoutOverwriting)
                 try Data(text.utf8).write(to: coordinated, options: .atomic)
-                return (result, copy)
+                return (result, copy, true)
             }
         }
-        // What another device wrote in the note is not this app's to take away.
-        if written.result == .ours { noteWritten(text, at: url) } else { settleNote(at: url) }
+        // What another device wrote in the note, or a file it made for a new one, is not this app's to take away.
+        let othersFile = written.wasThere && startedNote(at: url).map { $0.written == nil } == true
+        if written.result == .ours, !othersFile { noteWritten(text, at: url) } else { settleNote(at: url) }
         switch written.result {
         case .ours:
             indexNote(at: url, text: text)
@@ -1101,13 +1102,18 @@ final class VaultStore {
         }
         // Not readable now (still in iCloud): asked again later (`sweepLeftovers`).
         guard let disk = try? readNote(at: url) else { return .keep }
-        guard disk == written else {
+        // Nor does a note with changes to review: someone proposed text for it.
+        guard disk == written, pendingCount(for: url) == 0 else {
             settleNote(at: url)
             return .keep
         }
         do {
             if leftover == .delete {
-                try coordinateWrite(url, options: .forDeleting) { try FileManager.default.removeItem(at: $0) }
+                try coordinateWrite(url, options: .forDeleting) {
+                    // Asked again with the file held: a sync may have written it since.
+                    guard try Data(contentsOf: $0) == Data(written.utf8) else { throw VaultError.coordination("changed") }
+                    try FileManager.default.removeItem(at: $0)
+                }
                 indexRemoved(at: url, isFolder: false)
                 // The view under the other page shows it as it started.
                 started.notes[path] = covered ? StartedNotes.Note(draft: note.draft) : nil

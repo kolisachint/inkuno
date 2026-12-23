@@ -523,6 +523,24 @@ final class EditorControllerTests: XCTestCase {
         XCTAssertEqual(view.contentOffset.y, away, accuracy: 1)
     }
 
+    /// A merge that lands while the keyboard composes a word: the word is committed, and the host hears the merge.
+    func testAMergeWhileComposingLosesNothing() {
+        hosted()
+        window?.makeKeyAndVisible()
+        controller.update(text: "one\n")
+        controller.beginEditing(at: 4)
+        view.setMarkedText("ka", selectedRange: NSRange(location: 2, length: 0))
+        XCTAssertTrue(controller.isComposing)
+        var heard = ""
+        controller.onTextChange = { heard = $0 }
+
+        controller.merge(text: "one\nMac\nka")
+
+        XCTAssertFalse(controller.isComposing)
+        XCTAssertEqual(view.text, "one\nMac\nka")
+        XCTAssertEqual(heard, "one\nMac\nka")
+    }
+
     func testAMergeNeverSplitsAnEmoji() {
         controller.update(text: "a 😀 b")
         controller.merge(text: "a 😁 b")

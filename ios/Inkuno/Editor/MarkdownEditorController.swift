@@ -387,7 +387,13 @@ final class MarkdownEditorController: NSObject {
     /// text they were on. Only the changed part is replaced: a whole new text would lay the note out again from the
     /// top, and the page would jump there.
     func merge(text: String) {
-        guard textView.markedTextRange == nil else { return }
+        // What the keyboard composes is in the merge already: it is committed, and the host hears the merged text last.
+        if textView.markedTextRange != nil {
+            textView.unmarkText()
+            defer { onTextChange?(textView.text) }
+            merge(text: text)
+            return
+        }
         let old = textView.textStorage.string as NSString
         let new = text as NSString
         let change = TextChange(from: old, to: new)
@@ -1362,7 +1368,8 @@ final class MarkdownEditorController: NSObject {
     // MARK: Edits
 
     /// Replaces `range` through UIKit, so the change is one undo step. Then restyles and reports the text.
-    private func replace(_ range: NSRange, with string: String, selection: NSRange? = nil) {
+    /// The caret shows afterwards, unless the edit is not made at it (`atCaret`).
+    private func replace(_ range: NSRange, with string: String, selection: NSRange? = nil, atCaret: Bool = true) {
         guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
               let end = textView.position(from: start, offset: range.length),
               let target = textView.textRange(from: start, to: end)
@@ -1377,7 +1384,7 @@ final class MarkdownEditorController: NSObject {
         }
         restyleAfterEdit()
         restoreScrollAnchor(anchor)
-        keepCaretVisible()
+        if atCaret { keepCaretVisible() }
         onTextChange?(textView.text)
         // A box ticked while reading: UIKit's own scroll can come a turn later.
         guard !textView.isFirstResponder else { return }
@@ -1507,7 +1514,7 @@ final class MarkdownEditorController: NSObject {
             textView.selectedRange = selection
             return
         }
-        replace(range, with: edit.replacement, selection: selection)
+        replace(range, with: edit.replacement, selection: selection, atCaret: !keepSelection)
     }
 
     // MARK: Block menu

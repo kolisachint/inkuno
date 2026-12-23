@@ -131,6 +131,35 @@ final class NoteNameTests: XCTestCase {
         XCTAssertTrue(isThere("List.md"))
     }
 
+    /// A file made by another device just as this one started the note is not this one's, even with the same text.
+    func testAFileMadeByAnotherDeviceForAStartedNoteStays() throws {
+        let note = try store.startNote(at: root.appendingPathComponent("20261224.md"), text: "# 20261224\n\n")
+        try Data("# 20261224\n\n".utf8).write(to: note)
+        _ = try store.saveNote("# 20261224\n\nx", to: note, base: "# 20261224\n\n")
+        _ = try store.saveNote("# 20261224\n\n", to: note, base: "# 20261224\n\nx")
+        XCTAssertEqual(leave(note), .keep)
+        XCTAssertTrue(isThere("20261224.md"))
+    }
+
+    /// A sync conflict settled on a new note leaves another device's text in it, or waiting on it.
+    func testANewNoteWithASettledConflictStays() throws {
+        let note = try written("Plan.md", "# Plan A")
+        let copy = root.appendingPathComponent("Plan (Mac's conflicted copy).md")
+        try Data("# Plan B\n\ncall Ann".utf8).write(to: copy)
+        XCTAssertNotNil(try store.settleConflictCopy(at: copy))
+        XCTAssertEqual(leave(note), .keep)
+        XCTAssertTrue(isThere("Plan.md"))
+    }
+
+    func testANewNoteWithChangesToReviewStays() throws {
+        let note = try written("Plan.md", "# Plan")
+        let entry = PendingEntry(id: 1, author: "assistant", at: 0, old: "", new: "milk\n", before: "# Plan", after: "",
+                                 orphanSince: nil)
+        try store.writePendingEntries([entry], for: note)
+        XCTAssertEqual(leave(note), .keep)
+        XCTAssertTrue(isThere("Plan.md"))
+    }
+
     /// The Trash's Undo brings the note back for good.
     func testANoteTakenBackFromTheTrashStays() throws {
         let note = try written("Plan.md", "# Plan")

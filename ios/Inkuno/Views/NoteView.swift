@@ -614,7 +614,9 @@ struct NoteView: View {
                 // As `checkDisk`: a file that differs from the cached text is adopted when nothing is typed; with typing,
                 // a save merges both.
                 if !trashed, content != savedText, savedText == base {
-                    if text == savedText {
+                    if editor.isComposing {
+                        checkDiskLater()
+                    } else if text == savedText {
                         adoptTitle(of: content)
                         savedText = content
                         text = content
@@ -792,7 +794,9 @@ struct NoteView: View {
         Task {
             guard let disk = try? await vault.readNoteInBackground(at: url) else { return }
             guard loaded, !trashed, url == file, savedText == base, disk != savedText else { return }
-            if text == savedText {
+            if editor.isComposing {
+                checkDiskLater()
+            } else if text == savedText {
                 vault.noteRead(disk, at: file)
                 adoptTitle(of: disk)
                 savedText = disk
@@ -801,6 +805,14 @@ struct NoteView: View {
             } else {
                 flush()
             }
+        }
+    }
+
+    /// The keyboard composes: another device's change waits a second, as a save does, so it does not break the word.
+    private func checkDiskLater() {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            checkDisk()
         }
     }
 

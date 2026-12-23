@@ -194,6 +194,24 @@ final class NavigatorTests: XCTestCase {
         XCTAssertEqual(nav.path, [.tree(file("A"))])
     }
 
+    /// A new note takes the name another one had before its rename: the name is the new note's.
+    func testANoteAtAFormerNameIsHeldByItsOwnName() {
+        let nav = Navigator()
+        nav.push(.note(file("Untitled.md")))
+        nav.noteOpened(file("Untitled.md"))
+        nav.noteRenamed(from: file("Untitled.md"), to: file("Meeting.md"))
+        nav.noteRenamed(from: file("Meeting.md"), to: file("Meeting notes.md"))
+        XCTAssertTrue(nav.holds(file("Meeting notes.md")))
+        nav.push(.note(file("Untitled 2.md")))
+        nav.noteOpened(file("Untitled 2.md"))
+        nav.noteRenamed(from: file("Untitled 2.md"), to: file("Meeting.md"))
+        XCTAssertTrue(nav.holds(file("Meeting.md")))
+        XCTAssertEqual(nav.currentNote, file("Meeting.md"))
+        nav.path.removeLast()
+        XCTAssertFalse(nav.holds(file("Meeting.md")))
+        XCTAssertTrue(nav.holds(file("Meeting notes.md")))
+    }
+
     func testTheTabOnScreenGoesBackToItsFirstPageThenToItsTop() {
         let nav = Navigator()
         nav.push(.note(file("one.md")))

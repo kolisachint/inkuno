@@ -206,6 +206,18 @@ fn a_heading_from_another_device_stays(cx: &mut TestAppContext) {
     close(&shell, cx);
     assert_eq!(fs::read_to_string(&note).unwrap(), "# Plan for Goa");
     assert!(!trashed());
+
+    // Merged with what is typed here, and that text taken back: the heading is the other one's.
+    new("# Trip\n\na", cx);
+    let note = root.join("Trip.md");
+    fs::write(&note, "# Trip to Goa\n\na").unwrap();
+    cx.simulate_input("b");
+    save(&shell, cx);
+    assert_eq!(text(&shell, cx), "# Trip to Goa\n\nab");
+    cx.simulate_keystrokes("backspace backspace");
+    save(&shell, cx);
+    close(&shell, cx);
+    assert!(!trashed());
     let _ = fs::remove_dir_all(&root);
 }
 

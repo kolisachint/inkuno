@@ -932,6 +932,8 @@ impl Shell {
         if disk == self.pane().base {
             return true;
         }
+        // Someone else writes in the note too: left empty, it is not this pane's to take away.
+        self.pane_mut().fresh = false;
         let ours = self.pane().editor.read(cx).text().to_string();
         if disk != ours {
             match logic::merge::onto(&self.pane().base, &ours, &disk) {
