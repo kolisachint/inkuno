@@ -411,11 +411,23 @@ final class EditorControllerTests: XCTestCase {
         return view.caretRect(for: position).minY - view.contentOffset.y
     }
 
+    /// The page's places since `followPage`, for a failure's message.
+    private var trail: [String] = []
+
+    private func followPage() {
+        let start = Date()
+        trail = []
+        controller.onScroll = { [weak self] y in
+            self?.trail.append("\(Int(Date().timeIntervalSince(start) * 1000)) ms: \(Int(y))")
+        }
+    }
+
     /// The page and the caret, for a failure's message.
     private var page: String {
         let caret = view.selectedTextRange.map { view.caretRect(for: $0.start) } ?? .null
         return "offset \(view.contentOffset.y), caret \(caret.minY)-\(caret.maxY) at \(view.selectedRange.location) "
-            + "of \(view.textStorage.length), content \(view.contentSize.height), inset \(view.textContainerInset.bottom)"
+            + "of \(view.textStorage.length), content \(view.contentSize.height), inset \(view.textContainerInset.bottom), "
+            + "went \(trail.suffix(25).joined(separator: ", "))"
     }
 
     /// The start of a plain line about the middle of the screen.
@@ -478,6 +490,7 @@ final class EditorControllerTests: XCTestCase {
         controller.beginEditing(at: (view.text as NSString).length)
         turn(0.8)
         for _ in 0..<3 {
+            followPage()
             view.insertText("\n")
             turn(0.05)
             let offset = view.contentOffset.y
@@ -521,6 +534,7 @@ final class EditorControllerTests: XCTestCase {
         controller.beginEditing(at: middleLocation())
         turn(0.3)
         let far = text.range(of: "Line 6 ").location
+        followPage()
         view.selectedRange = NSRange(location: far, length: 0)
         turn(0.8)
         XCTAssertGreaterThanOrEqual(screenY(far), 0, page)

@@ -908,9 +908,16 @@ final class MarkdownEditorController: NSObject {
               view.bounds.height > 0, view.textContainer.size.width > 0, !layouts.isEmpty else { return nil }
         let top = view.contentOffset.y + view.adjustedContentInset.top
         let bottom = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom
-        if let row = rowFrame(at: location), row.maxY > top, row.minY < bottom {
-            // At the end of the text the row is that of the last character, so the page is held by that one.
-            return ScrollAnchor(location: min(location, view.textStorage.length - 1), screenY: row.minY - view.contentOffset.y)
+        // At the end of the text there is no character: the page is held by the last one that is not a line break. TextKit
+        // gives the row of a break before an empty last line in one place, then in another once that line is laid out.
+        var held = location
+        if location >= view.textStorage.length {
+            let text = view.textStorage.mutableString
+            held = max(0, view.textStorage.length - 1)
+            while held > 0, text.character(at: held) == 10 { held -= 1 }
+        }
+        if let row = rowFrame(at: held), row.maxY > top, row.minY < bottom {
+            return ScrollAnchor(location: held, screenY: row.minY - view.contentOffset.y)
         }
         let point = CGPoint(x: view.textContainerInset.left, y: top + 1)
         guard let position = view.closestPosition(to: point) else { return nil }
@@ -1011,10 +1018,12 @@ final class MarkdownEditorController: NSObject {
         let start = textView.contentOffset.y
         let line = layouts.lineIndex(containing: textView.selectedRange.location)
         // TextKit estimates where a line it has not laid out is. So the page is laid out where the caret seems to be,
-        // and the caret looked for again, until it is where it seemed; each time from where the page was at first.
+        // and the caret looked for again, until it is where it seemed; each time from where the page was at first. A
+        // caret off screen needs every line above it laid out, as a jump to a line does (`pinPendingReveal`).
+        var first = min(firstStyledLine, line)
         for _ in 0..<(height == nil ? 5 : 1) {
             if height == nil {
-                ensureLayout(lines: min(firstStyledLine, line)...line)
+                ensureLayout(lines: first...line)
                 textView.layoutIfNeeded()
             }
             guard let position = textView.selectedTextRange?.start else { break }
@@ -1030,6 +1039,10 @@ final class MarkdownEditorController: NSObject {
             if let height, abs(showing(in: height) - start) > 0.5 { return }
             let offset = showing(in: textView.bounds.height)
             if abs(offset - textView.contentOffset.y) <= 0.5 { break }
+            if height == nil, first > 0 {
+                first = 0
+                continue
+            }
             textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
         }
         if abs(textView.contentOffset.y - start) > 0.5 {
