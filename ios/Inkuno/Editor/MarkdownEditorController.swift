@@ -240,6 +240,8 @@ final class MarkdownEditorController: NSObject {
     private var placingPage = false
     /// A finger started the last scroll, and it has not come to rest (`isUserScrolling`).
     private var fingerScrolled = false
+    /// The end of a scroll the user asked for without a drag (`letPageScroll`).
+    private var scrollsUntil = Date.distantPast
 
     // MARK: Setup
 
@@ -299,11 +301,9 @@ final class MarkdownEditorController: NSObject {
         }
         view.isPageHeld = { [weak self] in
             guard let self else { return false }
-            return heldAnchor != nil && Date() <= heldUntil && !isUserScrolling
+            return heldAnchor != nil && Date() <= heldUntil && !isUserScrolling && textView.markedTextRange == nil
         }
-        view.onAccessibilityScroll = { [weak self] in
-            self?.heldAnchor = nil
-        }
+        view.onAccessibilityScroll = { [weak self] in self?.letPageScroll() }
         view.onLayout = { [weak self] in
             self?.textViewDidLayout()
         }
@@ -539,7 +539,8 @@ final class MarkdownEditorController: NSObject {
         }
         guard !changed.isEmpty else {
             // Moved in its line, which can be taller than the screen: UIKit scrolls to it, unhindered.
-            if moved { heldAnchor = nil }
+            // So does the end of a selection stretched down.
+            if moved || textView.selectedRange.length > 0 { heldAnchor = nil }
             return
         }
         let anchor = captureScrollAnchor(at: caret)
@@ -960,7 +961,13 @@ final class MarkdownEditorController: NSObject {
     /// The user's finger scrolls the page, or the page still glides from it. `isDragging` and `isDecelerating` alone can
     /// hold for a scroll UIKit animates on its own.
     private var isUserScrolling: Bool {
-        fingerScrolled && (textView.isDragging || textView.isDecelerating)
+        Date() < scrollsUntil || (fingerScrolled && (textView.isDragging || textView.isDecelerating))
+    }
+
+    /// The user asked for a scroll UIKit animates (a tap on the status bar, VoiceOver's three fingers): the page goes.
+    private func letPageScroll() {
+        (pendingRevealLine, heldAnchor) = (nil, nil)
+        scrollsUntil = Date().addingTimeInterval(0.6)
     }
 
     /// A finger drags the caret or a selection handle (a gesture of UIKit's on the text, not a scroll nor a tap).
@@ -1030,11 +1037,13 @@ final class MarkdownEditorController: NSObject {
               !layouts.isEmpty, !placingPage else { return }
         placingPage = true
         defer { placingPage = false }
-        let start = textView.contentOffset.y
+        let before = textView.contentOffset.y
+        var start = before
         let line = layouts.lineIndex(containing: textView.selectedRange.location)
         // TextKit estimates where a line it has not laid out is. So the page is laid out where the caret seems to be,
         // and the caret looked for again, until it is where it seemed; each time from where the page was at first. A
-        // caret off screen needs every line above it laid out, as a jump to a line does (`pinPendingReveal`).
+        // caret more than a screen away needs every line above it laid out, as a jump to a line does
+        // (`pinPendingReveal`); the rows on screen can move with that, and the page's first place with them.
         var first = min(firstStyledLine, line)
         for _ in 0..<(height == nil ? 5 : 1) {
             if height == nil {
@@ -1054,13 +1063,18 @@ final class MarkdownEditorController: NSObject {
             if let height, abs(showing(in: height) - start) > 0.5 { return }
             let offset = showing(in: textView.bounds.height)
             if abs(offset - textView.contentOffset.y) <= 0.5 { break }
-            if height == nil, first > 0 {
+            if height == nil, first > 0, abs(offset - start) > textView.bounds.height {
                 first = 0
+                let shown = scrollAnchor(at: textView.selectedRange.location)
+                ensureLayout(lines: 0...max(line, shown.map { layouts.lineIndex(containing: $0.location) } ?? line))
+                if let shown, let row = rowFrame(at: shown.location) {
+                    start += row.minY - shown.screenY - textView.contentOffset.y
+                }
                 continue
             }
             textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: offset), animated: false)
         }
-        if abs(textView.contentOffset.y - start) > 0.5 {
+        if abs(textView.contentOffset.y - before) > 0.5 {
             holdPage(by: scrollAnchor(at: textView.selectedRange.location))
         }
     }
@@ -1403,6 +1417,7 @@ final class MarkdownEditorController: NSObject {
     /// figure tap, a slash block, the backlink picker). The keyboard comes up.
     func beginEditing(at location: Int) {
         pendingRevealLine = nil
+        scrollsUntil = .distantPast
         let wasReading = reading
         let caret = max(0, min(location, textView.textStorage.length))
         // The row under the finger stays under it: the markers and figures of its line show their source now, and
@@ -2114,6 +2129,7 @@ extension MarkdownEditorController: UITextDropDelegate {
 
 extension MarkdownEditorController: UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
+        scrollsUntil = .distantPast
         restyleAfterEdit()
         onTextChange?(textView.text)
     }
@@ -2147,7 +2163,7 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        (pendingRevealLine, heldAnchor) = (nil, nil)
+        letPageScroll()
         return true
     }
 
@@ -2160,7 +2176,8 @@ extension MarkdownEditorController: UITextViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        fingerScrolled = false
+        // A second flick can start before the first glide's end is told.
+        if !scrollView.isDragging { fingerScrolled = false }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
