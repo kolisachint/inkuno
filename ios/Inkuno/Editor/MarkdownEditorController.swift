@@ -698,7 +698,7 @@ final class MarkdownEditorController: NSObject {
     private func textViewDidLayout() {
         applyRevealPadding()
         let height = textView.bounds.height
-        if height != laidOutHeight {
+        if height != laidOutHeight, !placingPage {
             let before = laidOutHeight
             laidOutHeight = height
             // The keyboard came up over the line the caret is on: it moves just above the keyboard, now, and not
@@ -1001,24 +1001,38 @@ final class MarkdownEditorController: NSObject {
 
     /// Scrolls just enough for the caret to show, a little clear of the edges, when it is off screen; nothing moves
     /// when it shows. Only while editing, with no text selected, and never against the user's own scrolling. With
-    /// `height`, only a caret that showed while the view was that high.
+    /// `height` (from inside a layout), only a caret that showed while the view was that high.
     private func keepCaretVisible(ifSeenAt height: CGFloat? = nil) {
         guard textView.isFirstResponder, textView.selectedRange.length == 0,
               !textView.isDragging, !textView.isDecelerating, textView.bounds.height > 0,
-              let position = textView.selectedTextRange?.start else { return }
-        let caret = textView.caretRect(for: position)
-        guard !caret.isNull, !caret.isInfinite, caret.height > 0 else { return }
-        let inset = textView.adjustedContentInset
-        func showing(in height: CGFloat) -> CGFloat {
-            Self.offsetShowing(
-                top: caret.minY, bottom: caret.maxY, offset: textView.contentOffset.y,
-                visibleTop: inset.top, visibleHeight: height - inset.top - inset.bottom
-            )
-        }
-        if let height, abs(showing(in: height) - textView.contentOffset.y) > 0.5 { return }
-        let offset = showing(in: textView.bounds.height)
-        if abs(offset - textView.contentOffset.y) > 0.5 {
+              !layouts.isEmpty, !placingPage else { return }
+        placingPage = true
+        defer { placingPage = false }
+        let start = textView.contentOffset.y
+        let line = layouts.lineIndex(containing: textView.selectedRange.location)
+        // TextKit estimates where a line it has not laid out is. So the page is laid out where the caret seems to be,
+        // and the caret looked for again, until it is where it seemed; each time from where the page was at first.
+        for _ in 0..<(height == nil ? 5 : 1) {
+            if height == nil {
+                ensureLayout(lines: min(firstStyledLine, line)...line)
+                textView.layoutIfNeeded()
+            }
+            guard let position = textView.selectedTextRange?.start else { break }
+            let caret = textView.caretRect(for: position)
+            guard !caret.isNull, !caret.isInfinite, caret.height > 0 else { break }
+            let inset = textView.adjustedContentInset
+            func showing(in height: CGFloat) -> CGFloat {
+                Self.offsetShowing(
+                    top: caret.minY, bottom: caret.maxY, offset: start,
+                    visibleTop: inset.top, visibleHeight: height - inset.top - inset.bottom
+                )
+            }
+            if let height, abs(showing(in: height) - start) > 0.5 { return }
+            let offset = showing(in: textView.bounds.height)
+            if abs(offset - textView.contentOffset.y) <= 0.5 { break }
             textView.contentOffset = CGPoint(x: textView.contentOffset.x, y: offset)
+        }
+        if abs(textView.contentOffset.y - start) > 0.5 {
             holdPage(by: scrollAnchor(at: textView.selectedRange.location))
         }
     }
@@ -1261,8 +1275,12 @@ final class MarkdownEditorController: NSObject {
         let first = layouts[lines.lowerBound]
         let last = layouts[lines.upperBound]
         guard let start = content.location(content.documentRange.location, offsetBy: first.startUTF16),
-              let end = content.location(content.documentRange.location, offsetBy: last.startUTF16 + max(1, last.lenUTF16)),
-              let range = NSTextRange(location: start, end: end) else { return }
+              // The empty last line has no character: the layout goes to the end of the text.
+              let range = NSTextRange(
+                  location: start,
+                  end: content.location(content.documentRange.location, offsetBy: last.startUTF16 + max(1, last.lenUTF16))
+                      ?? content.documentRange.endLocation
+              ) else { return }
         manager.ensureLayout(for: range)
     }
 

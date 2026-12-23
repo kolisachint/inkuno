@@ -411,6 +411,13 @@ final class EditorControllerTests: XCTestCase {
         return view.caretRect(for: position).minY - view.contentOffset.y
     }
 
+    /// The page and the caret, for a failure's message.
+    private var page: String {
+        let caret = view.selectedTextRange.map { view.caretRect(for: $0.start) } ?? .null
+        return "offset \(view.contentOffset.y), caret \(caret.minY)-\(caret.maxY) at \(view.selectedRange.location) "
+            + "of \(view.textStorage.length), content \(view.contentSize.height), inset \(view.textContainerInset.bottom)"
+    }
+
     /// The start of a plain line about the middle of the screen.
     private func middleLocation() -> Int {
         let text = view.text as NSString
@@ -473,11 +480,13 @@ final class EditorControllerTests: XCTestCase {
         for _ in 0..<3 {
             view.insertText("\n")
             turn(0.05)
-            let page = view.contentOffset.y
+            let offset = view.contentOffset.y
+            let before = page
             for letter in ["a", "b", "c"] {
                 view.insertText(letter)
                 turn(0.05)
-                XCTAssertEqual(view.contentOffset.y, page, accuracy: 8, "a letter does not move the page by a row")
+                XCTAssertEqual(view.contentOffset.y, offset, accuracy: 8,
+                               "a letter does not move the page by a row; before \(before), now \(page)")
             }
             let row = view.caretRect(for: view.selectedTextRange!.start)
             XCTAssertGreaterThanOrEqual(row.minY - view.contentOffset.y, 0)
@@ -514,8 +523,8 @@ final class EditorControllerTests: XCTestCase {
         let far = text.range(of: "Line 6 ").location
         view.selectedRange = NSRange(location: far, length: 0)
         turn(0.8)
-        XCTAssertGreaterThanOrEqual(screenY(far), 0)
-        XCTAssertLessThan(screenY(far), view.bounds.height)
+        XCTAssertGreaterThanOrEqual(screenY(far), 0, page)
+        XCTAssertLessThan(screenY(far), view.bounds.height, page)
     }
 
     func testAMergeFromAnotherDeviceKeepsThePageAndTheCaret() {
