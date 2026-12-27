@@ -1153,6 +1153,11 @@ RustBuffer uniffi_inkuno_ffi_fn_func_settle_conflict_copy(RustBuffer note, RustB
 RustBuffer uniffi_inkuno_ffi_fn_func_table_grid(RustBuffer rows, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_ADD_TASK_TO_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_ADD_TASK_TO_NOTE
+RustBuffer uniffi_inkuno_ffi_fn_func_add_task_to_note(RustBuffer text, RustBuffer entry, RustBuffer today_iso, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_COMPLETE_TASK_LINE
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_FN_FUNC_COMPLETE_TASK_LINE
 RustBuffer uniffi_inkuno_ffi_fn_func_complete_task_line(RustBuffer text, uint32_t line, RustBuffer today_iso, RustCallStatus *_Nonnull out_status
@@ -2601,6 +2606,12 @@ uint16_t uniffi_inkuno_ffi_checksum_func_settle_conflict_copy(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_TABLE_GRID
 #define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_TABLE_GRID
 uint16_t uniffi_inkuno_ffi_checksum_func_table_grid(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_ADD_TASK_TO_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_INKUNO_FFI_CHECKSUM_FUNC_ADD_TASK_TO_NOTE
+uint16_t uniffi_inkuno_ffi_checksum_func_add_task_to_note(void
     
 );
 #endif

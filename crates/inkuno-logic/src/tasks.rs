@@ -1280,7 +1280,10 @@ mod tests {
         assert_eq!(line("Call due 2027-01-02"), "- [ ] Call due 2027-01-02");
         assert_eq!(line("Walk every Friday"), "- [ ] Walk every Friday");
         assert_eq!(line("Ask @ana"), "- [ ] Ask @ana due:2026-12-10");
-        assert_eq!(line("- [ ] Pasted\nline"), "- [ ] Pasted line due:2026-12-10");
+        assert_eq!(
+            line("- [ ] Pasted\nline"),
+            "- [ ] Pasted line due:2026-12-10"
+        );
         assert_eq!(line("é"), "- [ ] é due:2026-12-10");
     }
 
