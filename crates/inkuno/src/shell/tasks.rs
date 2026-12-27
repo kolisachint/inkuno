@@ -227,7 +227,7 @@ impl Shell {
     }
 
     /// The note at `path` in the index of the notes now reads `body`, as a save leaves it.
-    fn set_note_text(&mut self, path: &Path, body: String) {
+    pub(super) fn set_note_text(&mut self, path: &Path, body: String) {
         let Some(note) = self.notes.iter_mut().find(|n| n.path == path) else {
             return;
         };

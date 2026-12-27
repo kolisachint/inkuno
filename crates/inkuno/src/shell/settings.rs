@@ -16,6 +16,9 @@ impl Shell {
         self.assistant
             .field
             .update(cx, |f, cx| f.set_theme(theme, cx));
+        if let Some(quick) = &self.quick_task {
+            quick.field.update(cx, |f, cx| f.set_theme(theme, cx));
+        }
         if let Some(palette) = &self.palette {
             palette.update(cx, |p, cx| p.set_theme(theme, cx));
         }

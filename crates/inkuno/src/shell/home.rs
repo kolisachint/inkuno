@@ -181,7 +181,7 @@ fn shortcut(hints: bool, cx: &Context<Shell>, action: &dyn gpui::Action) -> Stri
 }
 
 /// A button of the actions row: an icon, its name, and its shortcut. A click runs `action`.
-fn action_button(
+pub(super) fn action_button(
     id: &'static str,
     icon: &'static str,
     label: &str,
@@ -523,11 +523,24 @@ impl Shell {
             .cursor_pointer()
             .child(tr("Open Tasks", "Ouvrir les tâches"))
             .on_click(cx.listener(|this, _, window, cx| this.open_tasks(None, window, cx)));
+        let add = div()
+            .id("home-add-task")
+            .debug_selector(|| "home-add-task".into())
+            .flex_none()
+            .cursor_pointer()
+            .child(svg().path("plus.svg").size(t.px(15.)).text_color(t.accent))
+            .on_click(cx.listener(|this, _, window, cx| this.open_quick_task(window, cx)));
+        let head_right = div()
+            .flex()
+            .items_center()
+            .gap(t.px(10.))
+            .child(add)
+            .child(all_tasks);
         let mut body = card(t).child(card_head(
             t,
             tr("Today and overdue", "Aujourd'hui et en retard"),
             Some(total),
-            Some(all_tasks.into_any_element()),
+            Some(head_right.into_any_element()),
         ));
         if rows.is_empty() {
             body = body.child(card_note(

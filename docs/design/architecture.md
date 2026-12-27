@@ -73,6 +73,7 @@ each, all `impl Shell`:
 | `comments.rs` | a comment being written from the editor: its draft (Enter writes it, Escape takes it out) and the note's corner badge |
 | `assistant.rs` | the Assistant panel in the right dock: its conversation, the review, the prompt box, the state of the agent process it drives (`crates/inkuno-platform/src/assistant.rs`), and the writing of a review's comments into the note |
 | `settings.rs`, `toasts.rs` | settings, status messages |
+| `quick_task.rs` | the "Add a task" popup, and the write of its task into today's daily note |
 | `versions.rs` | the Versions panel (the saved versions of the active note) and the compare tab (`app-ui.md` §19) |
 | `render.rs` | drawing the window |
 
