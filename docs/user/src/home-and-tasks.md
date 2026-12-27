@@ -44,6 +44,15 @@ The row of chips under the field holds:
 
 Click a chip to use its filter. **Save filter** keeps the text of the field as a new chip. Saved filters are kept in the settings file.
 
+### Adding a task
+
+To write a task without opening a note:
+
+- press `Ctrl + Shift + A` (`Cmd + Shift + A` on macOS), click **Add task** on Tasks, or the **+** on Home's **Today and overdue**;
+- type the task and press `Enter`. `Esc` or **Cancel** closes without writing.
+
+The task is added as a `- [ ]` line at the end of today's daily note, `Journal/2026/20261009.md`. The note is made if it is not there yet. It is due today unless you write another day, such as `due:tomorrow` or `@friday`, or a repeat. `p1` and `#tag` work as in a note.
+
 ### Writing tasks
 
 In a note, write the due date, the priority and the tags as plain text on a task line:
@@ -98,6 +107,7 @@ Tasks in fenced code blocks are not read.
 
 ## On the iPhone
 
+- The **+** on Tasks and on Home opens the same quick entry.
 - **Settings** is the gear at the top right of Home.
 - Tapping a task opens its note with the task's line at the top of the screen. The keyboard stays down.
 - A note opens for reading: taps scroll, follow links and tick boxes. **Long-press** the text to put the caret there and edit. **Done** on the bar above the keyboard goes back to reading.

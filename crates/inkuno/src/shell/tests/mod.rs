@@ -29,6 +29,7 @@ mod outline;
 mod panel_rows;
 mod panes;
 mod pending;
+mod quick_task;
 mod relative_links;
 mod review;
 mod revisions;

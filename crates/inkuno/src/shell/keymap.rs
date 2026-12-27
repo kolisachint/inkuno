@@ -71,6 +71,7 @@ pub(super) fn help_sections(bound: &[keys::Bind], changes: &keys::Changes) -> ke
                 k(&OpenSettings, tr("Settings: appearance, editor, files, shortcuts, about", "Réglages : apparence, éditeur, fichiers, raccourcis, à propos")),
                 k(&ShowHome, tr("Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also at launch, and when every tab is closed)", "Accueil : la date, la note du jour et son avancement, les tâches du jour ou en retard, les notes ouvertes en dernier (aussi au lancement, et quand chaque onglet est fermé)")),
                 k(&ShowTasks, tr("Tasks: every open task of the vault, picked by a filter such as today | overdue, p1 or #Work; saved filters", "Tâches : chaque tâche ouverte du coffre, choisie par un filtre comme today | overdue, p1 ou #Travail ; filtres enregistrés")),
+                k(&AddTask, tr("Add a task: a small popup; Enter writes it as a task in today's daily note, due today unless you name another day", "Ajouter une tâche : une petite fenêtre ; Entrée l'écrit comme tâche dans la note du jour, pour aujourd'hui sauf si vous nommez un autre jour")),
                 k(&ToggleHelp, tr("This shortcuts page (also F1): every shortcut, changed here", "Cette page des raccourcis (aussi F1) : chaque raccourci, modifiable ici")),
                 k(&Quit, tr("Save and quit; stay open if saving fails", "Enregistrer et quitter ; rester ouvert si l’enregistrement échoue")),
             ],
@@ -327,6 +328,8 @@ pub(crate) fn defaults() -> Vec<keys::Bind> {
         b("secondary-shift-n", &NewWindow, None),
         b("secondary-shift-w", &CloseWindow, None),
         b("secondary-shift-c", &CopyAll, None),
+        // Ctrl+Shift+A: the popup that adds a task to today's note.
+        b("secondary-shift-a", &AddTask, None),
         b("f1", &ToggleHelp, None),
         b("secondary-/", &ToggleHelp, None),
         b("secondary-,", &OpenSettings, None),

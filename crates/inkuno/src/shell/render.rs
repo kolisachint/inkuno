@@ -52,6 +52,14 @@ impl Render for Shell {
             // takes it.
             self.focus_pane(self.active, window, cx);
         }
+        // Input taken elsewhere by a shortcut (the palette, a new note): the task popup goes.
+        if self
+            .quick_task
+            .as_ref()
+            .is_some_and(|quick| !quick.field.focus_handle(cx).is_focused(window))
+        {
+            self.quick_task = None;
+        }
         self.show_active(cx);
         #[cfg(test)]
         let dragging = cx.has_active_drag();
@@ -486,6 +494,9 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &ShowTasks, window, cx| this.open_tasks(None, window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &AddTask, window, cx| this.open_quick_task(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_settings(Section::Appearance, window, cx)
             }))
@@ -565,7 +576,8 @@ impl Render for Shell {
             })
             .children(self.render_menu(window, cx))
             .children(self.render_addr_menu(cx))
-            .children(self.render_icons(window, cx));
+            .children(self.render_icons(window, cx))
+            .children(self.render_quick_task(cx));
 
         // The transparent margin carries the shadow and serves as resize handle.
         div()
@@ -918,6 +930,7 @@ impl Shell {
                 let covered = self.palette.is_some()
                     || self.menu.is_some()
                     || self.icon_pick.is_some()
+                    || self.quick_task.is_some()
                     || cx.has_active_drag()
                     || self.band_peek;
                 match covered {

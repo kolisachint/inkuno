@@ -395,12 +395,29 @@ impl Shell {
             .child(
                 div()
                     .mb(t.px(16.))
-                    .font_family(crate::ui::assets::serif())
-                    .text_size(t.px(36.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_height(t.px(40.))
-                    .text_color(t.text)
-                    .child(tr("Tasks", "Tâches")),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(t.px(12.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_family(crate::ui::assets::serif())
+                            .text_size(t.px(36.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .line_height(t.px(40.))
+                            .text_color(t.text)
+                            .child(tr("Tasks", "Tâches")),
+                    )
+                    .child(super::home::action_button(
+                        "tasks-add",
+                        "plus.svg",
+                        tr("Add task", "Ajouter une tâche"),
+                        String::new(),
+                        || Box::new(AddTask),
+                        t,
+                        cx,
+                    )),
             )
             .child(field)
             .child(hint)

@@ -20,6 +20,7 @@ mod notes;
 mod page_keys;
 mod palette_open;
 mod pane;
+mod quick_task;
 mod render;
 mod review;
 mod revisions;
@@ -164,6 +165,8 @@ struct Shell {
     recent: Vec<PathBuf>,
     /// The vault's tasks, for Home, the Tasks tab and the sidebar's count (`tasks.rs`).
     tasks: tasks::TaskIndex,
+    /// The "Add a task" popup, while it is open (`quick_task.rs`).
+    quick_task: Option<quick_task::QuickTask>,
     save_gen: usize,
     /// Icons of the vault's notes, files and folders (see `vault::load_icons`).
     icons: std::collections::HashMap<PathBuf, String>,
@@ -317,6 +320,7 @@ impl Shell {
             menu: None,
             recent: Vec::new(),
             tasks: Default::default(),
+            quick_task: None,
             save_gen: 0,
             icons: Default::default(),
             icon_pick: None,
