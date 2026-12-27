@@ -84,6 +84,10 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
     private let glyphLayout = MarkdownLayoutDelegate()
     private var figureObserver: UUID?
     private var imageObserver: UUID?
+    /// A styling pass for landed figures and pictures is on its way.
+    private var mediaPassPending = false
+    /// How long landings wait for each other before their shared styling pass.
+    private static let mediaPassDelay: TimeInterval = 0.1
 
     public init(provider: MarkdownLayoutProvider = CoreMarkdownProvider()) {
         self.provider = provider
@@ -110,8 +114,8 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
             self?.restyleAll()
         }
         view.onLayout = { [weak self] in self?.textViewDidLayout() }
-        figureObserver = figureCache.observeChanges { [weak self] in self?.restyleMedia() }
-        imageObserver = imageCache.observeChanges { [weak self] in self?.restyleMedia() }
+        figureObserver = figureCache.observeChanges { [weak self] in self?.mediaDidLand() }
+        imageObserver = imageCache.observeChanges { [weak self] in self?.mediaDidLand() }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = self
@@ -190,6 +194,18 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
         syncImageViews()
     }
 
+    /// A figure or picture landed. The pass restyles every figure and picture line, so landings close together share
+    /// one: a pass for each kept the main thread busy for as long as a note with many figures rendered.
+    private func mediaDidLand() {
+        guard !mediaPassPending else { return }
+        mediaPassPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.mediaPassDelay) { [weak self] in
+            guard let self else { return }
+            self.mediaPassPending = false
+            self.restyleMedia()
+        }
+    }
+
     private func restyleMedia() {
         guard textView.window != nil else { return }
         style(Array(Set(figures.flatMap(\.lines)).union(images.map(\.line))))
@@ -219,6 +235,8 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
 
     private func refreshFigureLayout() {
         figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
+        // A block figure takes two renders: its probe and its final size.
+        figureCache.needed = figures.count * 2
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
@@ -314,6 +332,7 @@ public final class MarkdownReaderController: NSObject, UIGestureRecognizerDelega
             layouts: layouts, text: textView.textStorage.string, figures: figures,
             lineImages: { [weak self] line in self?.provider.lineImages(line: line) ?? [] }
         )
+        imageCache.needed = images.count
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
         let column = textView.textContainer.size.width > 0 ? textView.textContainer.size.width : UIScreen.main.bounds.width

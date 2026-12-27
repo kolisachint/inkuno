@@ -81,6 +81,9 @@ public final class FigureCache {
 
     /// The most renders kept: one image per figure, theme and width.
     public static let capacity = 64
+    /// How many renders the note on screen needs. The cache keeps at least this many, over `capacity` when the note
+    /// has more: dropping one it still shows would render it again, drop another, and never come to rest.
+    public var needed = 0
     /// FNV-1a 64: the stable hash of a source, the same on every launch.
     public static func hash(_ source: String) -> UInt64 {
         var hash: UInt64 = 14_695_981_037_393_186_711
@@ -202,7 +205,7 @@ public final class FigureCache {
             entries[key] = .ready(image: image, pixels: pixels)
             order.removeAll { $0 == key }
             order.append(key)
-            while order.count > Self.capacity {
+            while order.count > max(Self.capacity, needed) {
                 entries.removeValue(forKey: order.removeFirst())
             }
             if key.widthPx == 0 || key.kind != .mermaid {

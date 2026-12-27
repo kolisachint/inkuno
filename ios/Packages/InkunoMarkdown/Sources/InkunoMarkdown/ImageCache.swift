@@ -55,6 +55,8 @@ public final class ImageCache {
 
     /// The most pictures kept.
     public static let capacity = 64
+    /// How many pictures the note on screen needs: kept over `capacity`, as `FigureCache.needed`.
+    public var needed = 0
 
     /// Decodes the picture a request names. A test replaces this to avoid the disk. Runs off the main thread.
     public var load: (Request) -> Loaded? = { ImageCache.decode($0) }
@@ -118,7 +120,7 @@ public final class ImageCache {
             entries[request] = .ready(image: loaded.image, pixels: loaded.pixels)
             order.removeAll { $0 == request }
             order.append(request)
-            while order.count > Self.capacity {
+            while order.count > max(Self.capacity, needed) {
                 entries.removeValue(forKey: order.removeFirst())
             }
         } else {
