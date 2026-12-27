@@ -78,4 +78,72 @@ final class TaskBookTests: XCTestCase {
             XCTAssertEqual(try read("Inbox.md"), "- [ ] Buy milk\n")
         }
     }
+
+    // MARK: Add to today's note
+
+    /// Noon on 27 December 2026, in the local calendar.
+    private var now: Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+    }
+    private let daily = "Journal/2026/20261227.md"
+
+    func testAddTodayStartsTheDailyNote() async throws {
+        let added = try await TaskBook().addToday("Buy milk", now: now, in: store)
+        XCTAssertTrue(added)
+        XCTAssertEqual(try read(daily), "# 20261227\n\n- [ ] Buy milk due:2026-12-27\n")
+    }
+
+    func testAddTodayFillsADailyNoteOpenedButNotTypedIn() async throws {
+        let url = try store.openToday(now: now)
+        XCTAssertNotNil(store.draft(at: url))
+        _ = try await TaskBook().addToday("Buy milk", now: now, in: store)
+        XCTAssertNil(store.startedNote(at: url))
+        XCTAssertEqual(store.dropLeftover(at: url) { _ in XCTFail("the task must stay") }, .keep)
+        XCTAssertEqual(try read(daily), "# 20261227\n\n- [ ] Buy milk due:2026-12-27\n")
+    }
+
+    func testAddTodayKeepsTheTextOfTheNote() async throws {
+        try write(daily, "# 20261227\n\nplain\n")
+        let book = TaskBook()
+        _ = try await book.addToday("Buy milk", now: now, in: store)
+        _ = try await book.addToday("Walk", now: now, in: store)
+        XCTAssertEqual(
+            try read(daily),
+            "# 20261227\n\nplain\n\n- [ ] Buy milk due:2026-12-27\n- [ ] Walk due:2026-12-27\n"
+        )
+    }
+
+    func testAddTodayKeepsAnExternalEdit() async throws {
+        try write(daily, "one\ntwo\nthree\nfour\n")
+        _ = try await TaskBook().addToday("Buy milk", now: now, in: store, afterRead: {
+            try? self.write(self.daily, "ONE\ntwo\nthree\nfour\n")
+        })
+        XCTAssertEqual(try read(daily), "ONE\ntwo\nthree\nfour\n\n- [ ] Buy milk due:2026-12-27\n")
+    }
+
+    /// Another device makes today's note while this one starts it: its text is in the note or in a conflict copy.
+    func testAddTodayLosesNothingOfANoteMadeMeanwhile() async throws {
+        _ = try await TaskBook().addToday("Buy milk", now: now, in: store, afterRead: {
+            try? self.write(self.daily, "# 20261227\n\nfrom the Mac\n")
+        })
+        XCTAssertTrue(try read(daily).contains("- [ ] Buy milk due:2026-12-27"))
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Journal/2026").path)
+        let all = try names.map { try read("Journal/2026/" + $0) }.joined()
+        XCTAssertTrue(all.contains("from the Mac"))
+    }
+
+    func testAddTodayWritesNothingForABlankEntry() async throws {
+        let added = try await TaskBook().addToday("   ", now: now, in: store)
+        XCTAssertFalse(added)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Journal").path))
+    }
+
+    func testAddedTaskIsInTheDefaultFilter() async throws {
+        let book = TaskBook()
+        _ = try await book.addToday("Buy milk", now: now, in: store)
+        let snapshots = await book.snapshots(in: store)
+        let result = TaskBook.filter(TasksView.defaultQuery, over: snapshots, today: "2026-12-27")
+        XCTAssertNil(result.error)
+        XCTAssertEqual(result.groups.flatMap(\.tasks).map(\.path), [daily])
+    }
 }

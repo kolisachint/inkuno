@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var recentNotes: [RecentNote] = []
     @State private var recall: [RecalledNote] = []
     @State private var notice: InkNotice?
+    @State private var showAddTask = false
     @State private var error: String?
     /// The name sheet or move sheet a Recent row's long-press menu opened (`fileActions`).
     @State private var fileAction: FileAction?
@@ -84,6 +85,10 @@ struct HomeView: View {
         .inkTabBar()
         .inkNotice($notice)
         .fileActions($fileAction, notice: $notice)
+        // The add posts `inkunoVaultChanged`, so the lists are read again.
+        .sheet(isPresented: $showAddTask) {
+            AddTaskSheet { notice = InkNotice("Added to today's note") }
+        }
         // The kept lists are shown at once; the vault is read again only when it changed or the lists are older than a minute.
         .onAppear { showCached() }
         .task { await refreshIfNeeded() }
@@ -329,6 +334,21 @@ struct HomeView: View {
                 .foregroundStyle(InkColor.accent)
                 .frame(minHeight: 36)
                 .accessibilityIdentifier("home.allTasks")
+                Button {
+                    showAddTask = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(InkType.scaled(17))
+                        .foregroundStyle(InkColor.accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // The 44 pt target overlaps the heading's margins, so the heading keeps its size.
+                .padding(.vertical, -4)
+                .padding(.trailing, -12)
+                .accessibilityLabel("Add task")
+                .accessibilityIdentifier("home.addTask")
             }
             TaskList(
                 tasks: dueTasks,
