@@ -129,6 +129,14 @@ pub fn task_chips_on(line: String, today_iso: String) -> Vec<TaskChip> {
     chips
 }
 
+/// The note `text` with the task `entry`, as typed in the quick entry, added at its end. A day named as
+/// `due:tomorrow` or `@friday` becomes its date; an entry with no day and no repeat is due `today_iso`.
+/// `None` for an entry that names no task, or a day it cannot read.
+#[uniffi::export]
+pub fn add_task_to_note(text: String, entry: String, today_iso: String) -> Option<String> {
+    logic::add_task(&text, &entry, logic::parse_iso(&today_iso)?)
+}
+
 /// The note with the box of its task on `line` flipped, or `None` when that line is not a task.
 #[uniffi::export]
 pub fn toggle_task_line(text: String, line: u32) -> Option<String> {
@@ -326,6 +334,18 @@ mod tests {
         );
         // Checked, the task keeps its text: the same toggle flips it back.
         assert_eq!(toggle_task_line_expecting(toggled, 3, expected), Some(text));
+    }
+
+    #[test]
+    fn a_quick_entry_becomes_a_task_of_the_note() {
+        let add = |entry: &str| {
+            add_task_to_note("# 20261210\n\n".into(), entry.into(), "2026-12-10".into())
+        };
+        assert_eq!(
+            add("Buy milk").as_deref(),
+            Some("# 20261210\n\n- [ ] Buy milk due:2026-12-10\n")
+        );
+        assert_eq!(add(" "), None);
     }
 
     #[test]
