@@ -836,6 +836,8 @@ final class MarkdownEditorController: NSObject {
     /// lands rebuilds the layout through `figuresDidRender`.
     private func refreshFigureLayout() {
         figures = FigureBlock.detect(layouts: layouts, text: textView.textStorage.string)
+        // A block figure takes two renders: its probe and its final size.
+        figureCache.needed = figures.count * 2
         let caret = liveCaretLine
         let traits = textView.traitCollection
         let scale = traits.displayScale > 0 ? traits.displayScale : UIScreen.main.scale
@@ -1171,6 +1173,7 @@ final class MarkdownEditorController: NSObject {
                 self?.provider.lineImages(line: line) ?? []
             }
         )
+        imageCache.needed = images.count
         let folder = noteDirectory ?? URL(fileURLWithPath: "/")
         // A picture decodes as a thumbnail no larger than the column in pixels, not at its full size. The limit is the
         // next power of two up from the column, so it holds while the column settles on its first layout (a changed key
