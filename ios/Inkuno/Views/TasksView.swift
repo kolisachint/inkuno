@@ -17,6 +17,7 @@ struct TasksView: View {
     @State private var readID: UUID?
     @State private var saved: [String] = SavedTaskFilters.load()
     @State private var showHelp = false
+    @State private var showAddTask = false
     @State private var notice: InkNotice?
 
     private var today: String { DayISO.of(.now) }
@@ -50,6 +51,15 @@ struct TasksView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    showAddTask = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Add task")
+                .accessibilityIdentifier("tasks.add")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     showHelp = true
                 } label: {
                     Image(systemName: "info.circle")
@@ -74,6 +84,10 @@ struct TasksView: View {
         .inkNotice($notice)
         .sheet(isPresented: $showHelp) {
             FilterHelpSheet()
+        }
+        // The add posts `inkunoVaultChanged`, so the tasks are read again.
+        .sheet(isPresented: $showAddTask) {
+            AddTaskSheet { notice = InkNotice("Added to today's note") }
         }
         .inkTabBar()
     }
@@ -104,7 +118,7 @@ struct TasksView: View {
     // MARK: Parts
 
     /// The page's title, as the prototype's `.large`: the serif at 34 pt, -0.02 em, 20 pt in. At the tab root the
-    /// info button sits at the right of the row (the system bar is hidden there); pushed, it stays in the bar.
+    /// add and info buttons sit at the right of the row (the system bar is hidden there); pushed, they stay in the bar.
     private var title: some View {
         HStack(spacing: 8) {
             Text("Tasks")
@@ -115,6 +129,16 @@ struct TasksView: View {
                 .accessibilityIdentifier("tasks.title")
             if path.isEmpty {
                 Spacer(minLength: 0)
+                Button {
+                    showAddTask = true
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add task")
+                .accessibilityIdentifier("tasks.add")
                 Button {
                     showHelp = true
                 } label: {
