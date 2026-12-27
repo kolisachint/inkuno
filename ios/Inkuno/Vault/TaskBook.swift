@@ -20,7 +20,8 @@ enum TaskBookError: LocalizedError {
 }
 
 /// Reads the notes of the vault for the task lists and Home, keeping each note's text until its modification date
-/// changes, and flips the box of a task in its note. The file reads run off the main thread (`readNoteInBackground`).
+/// changes, flips the box of a task in its note, and adds a task to today's note. The file reads run off the main
+/// thread (`readNoteInBackground`).
 @MainActor
 final class TaskBook {
     static let shared = TaskBook()
@@ -141,6 +142,40 @@ final class TaskBook {
         } else {
             cache[path] = Cached(modified: Self.modified(of: url), text: restored)
         }
+    }
+
+    /// Adds the task `entry` names at the end of today's daily note (core `addTaskToNote`), starting the note when
+    /// it is not written yet. False when the entry names no task: nothing is written. A note still in iCloud throws
+    /// `VaultError.notDownloaded` from the read, so it is never written over. The write goes through the
+    /// conflict-aware `saveNote`, as `flip` does, with the text read (or the new note's draft) as base: a file
+    /// another device changed or made meanwhile merges, or is kept in a conflict copy. An editor holding the note
+    /// sees the write through its file presenter and its own `saveNote`. Posts `inkunoVaultChanged`, so Home and
+    /// the task lists read again. `afterRead` is `flip`'s seam. Production passes nothing.
+    func addToday(_ entry: String, now: Date = .now, in vault: VaultStore,
+                  afterRead: (() -> Void)? = nil) async throws -> Bool {
+        let day = CoreDates.ymd(now)
+        let existing = vault.dailyNote(of: day)
+        guard let url = existing ?? vault.noteURL(path: dailyNotePath(day: day)) else { throw VaultError.noVault }
+        let text: String
+        if existing == nil {
+            text = dailyNoteDraft(day: day)
+        } else {
+            text = try await vault.readNoteInBackground(at: url)
+        }
+        guard let added = addTaskToNote(text: text, entry: entry, todayIso: DayISO.of(now)) else { return false }
+        afterRead?()
+        let outcome = try vault.saveNote(added, to: url, base: text, now: now)
+        // A daily note opened and not typed in yet is a new note no more: leaving its page takes nothing away.
+        vault.settleNote(at: url)
+        let written: String
+        if case .merged(let merged) = outcome { written = merged } else { written = added }
+        if let path = vault.relativePath(of: url) {
+            cache[path] = Cached(modified: Self.modified(of: url), text: written)
+        }
+        // `saveNote` posts it itself when it made a conflict copy.
+        if case .keptBoth = outcome { return true }
+        NotificationCenter.default.post(name: .inkunoVaultChanged, object: nil)
+        return true
     }
 
     private static func line(_ n: Int, of text: String) -> String? {

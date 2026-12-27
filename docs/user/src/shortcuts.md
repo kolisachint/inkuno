@@ -41,6 +41,7 @@ Every line of the Shortcuts page of Settings (`F1`), with the default keys of Li
 | `Ctrl+,` | Settings: appearance, editor, files, shortcuts, about |
 |  | Home: today's date, the daily note and its progress, the tasks due today or overdue, the notes opened last (also at launch, and when every tab is closed) |
 |  | Tasks: every open task of the vault, picked by a filter such as today \| overdue, p1 or \#Work; saved filters |
+| `Ctrl+Shift+A` | Add a task: a small popup; Enter writes it as a task in today's daily note, due today unless you name another day |
 | `F1` / `Ctrl+/` | This shortcuts page (also F1): every shortcut, changed here |
 | `Ctrl+Q` | Save and quit; stay open if saving fails |
 

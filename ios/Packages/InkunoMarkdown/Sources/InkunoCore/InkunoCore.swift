@@ -11562,6 +11562,20 @@ public func tableGrid(rows: [String]) -> TableGrid  {
 })
 }
 /**
+ * The note `text` with the task `entry`, as typed in the quick entry, added at its end. A day named as
+ * `due:tomorrow` or `@friday` becomes its date; an entry with no day and no repeat is due `today_iso`.
+ * `None` for an entry that names no task, or a day it cannot read.
+ */
+public func addTaskToNote(text: String, entry: String, todayIso: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_inkuno_ffi_fn_func_add_task_to_note(
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(entry),
+        FfiConverterString.lower(todayIso),$0
+    )
+})
+}
+/**
  * The note after a tick on the task on `line` on `today_iso` (`2026-11-23`): an open repeating task
  * moves its due date to the next day and stays open; any other flips its box. `None` when that line
  * is not a task. With a day it cannot read, the box flips.
@@ -12518,6 +12532,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_table_grid() != 14850) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_inkuno_ffi_checksum_func_add_task_to_note() != 59588) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_inkuno_ffi_checksum_func_complete_task_line() != 8037) {

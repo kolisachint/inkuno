@@ -404,6 +404,12 @@ pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, Group)> {
             Note,
         ),
         (
+            "app::AddTask",
+            tr("Add a task", "Ajouter une tâche"),
+            "list-task.svg",
+            Create,
+        ),
+        (
             "app::NewScratch",
             tr("New scratch note", "Nouveau brouillon"),
             "pencil.svg",

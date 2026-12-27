@@ -228,6 +228,64 @@ pub fn complete_task_expecting(
     }
 }
 
+/// The edit that adds the task `entry`, as typed in the quick entry, at the end of the note: where it
+/// goes (the blank end of the note is replaced) and what is written there. A day named as `due:tomorrow`
+/// or `@friday` becomes its date; an entry with no day and no repeat is due `today`, so that it shows
+/// in the lists at once. `None` for an entry that names no task.
+pub fn add_edit(note_text: &str, entry: &str, today: Date) -> Option<(Range<usize>, String)> {
+    let line = entry_line(entry, today)?;
+    let kept = note_text.trim_end().len();
+    // Under a task the new one joins its list; under anything else a blank line starts one.
+    let gap = match note_text[..kept].rsplit('\n').next() {
+        None | Some("") => "",
+        Some(last) if parse(last).is_some() => "\n",
+        Some(_) => "\n\n",
+    };
+    Some((kept..note_text.len(), format!("{gap}{line}\n")))
+}
+
+/// The note with the task `entry` added at its end (see `add_edit`).
+pub fn add_task(note_text: &str, entry: &str, today: Date) -> Option<String> {
+    let (range, with) = add_edit(note_text, entry, today)?;
+    let mut out = note_text.to_string();
+    out.replace_range(range, &with);
+    Some(out)
+}
+
+/// The task line the quick entry `entry` writes, on one line whatever was pasted. A box typed or
+/// pasted with it is not doubled.
+fn entry_line(entry: &str, today: Date) -> Option<String> {
+    let text = entry.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = parse(&text).map_or(text.as_str(), |p| &text[p.from..p.to]);
+    let words: Vec<String> = text
+        .split(' ')
+        .map(|word| {
+            let named = word
+                .get(..4)
+                .filter(|start| start.eq_ignore_ascii_case("due:"))
+                .map(|_| &word[4..])
+                .or_else(|| word.strip_prefix('@'));
+            let Some(named) = named else {
+                return word.to_string();
+            };
+            let day = named.trim_end_matches([',', ';', '.', ')']);
+            match markdown::day_named(day, today) {
+                Some(date) => format!("due:{}{}", iso(date), &named[day.len()..]),
+                None => word.to_string(),
+            }
+        })
+        .collect();
+    let line = format!("- [ ] {}", words.join(" "));
+    let task = task_of(0, &line)?;
+    if task.title.is_empty() {
+        return None;
+    }
+    Some(match task.due.is_none() && task.repeat.is_none() {
+        true => format!("{line} due:{}", iso(today)),
+        false => line,
+    })
+}
+
 /// Where line `line` (0-based) of the note starts, in bytes.
 pub fn line_start(note_text: &str, line: usize) -> usize {
     note_text.split('\n').take(line).map(|l| l.len() + 1).sum()
@@ -1187,6 +1245,46 @@ mod tests {
 
     fn one(line: &str) -> Task {
         tasks_in(line).remove(0)
+    }
+
+    #[test]
+    fn a_quick_entry_is_added_at_the_end_and_is_due_today() {
+        let add = |note: &str, entry: &str| add_task(note, entry, TODAY);
+        assert_eq!(
+            add("# 20261210\n\n", " Buy  milk ").as_deref(),
+            Some("# 20261210\n\n- [ ] Buy milk due:2026-12-10\n")
+        );
+        assert_eq!(
+            add("", "Buy milk").as_deref(),
+            Some("- [ ] Buy milk due:2026-12-10\n")
+        );
+        // Under a task it joins the list; under text a blank line comes first.
+        assert_eq!(
+            add("- [x] a", "b p1 #home").as_deref(),
+            Some("- [x] a\n- [ ] b p1 #home due:2026-12-10\n")
+        );
+        assert_eq!(
+            add("Some text\n\n\n", "b").as_deref(),
+            Some("Some text\n\n- [ ] b due:2026-12-10\n")
+        );
+        assert_eq!(add("text", "  "), None);
+        assert_eq!(add("text", "- [ ] "), None);
+        assert_eq!(add("text", "p1 #home"), None);
+    }
+
+    #[test]
+    fn a_quick_entry_keeps_its_own_day_or_repeat() {
+        let line = |entry: &str| entry_line(entry, TODAY).unwrap();
+        assert_eq!(line("Call due:tomorrow"), "- [ ] Call due:2026-12-11");
+        assert_eq!(line("Call @Friday, p1"), "- [ ] Call due:2026-12-11, p1");
+        assert_eq!(line("Call due 2027-01-02"), "- [ ] Call due 2027-01-02");
+        assert_eq!(line("Walk every Friday"), "- [ ] Walk every Friday");
+        assert_eq!(line("Ask @ana"), "- [ ] Ask @ana due:2026-12-10");
+        assert_eq!(
+            line("- [ ] Pasted\nline"),
+            "- [ ] Pasted line due:2026-12-10"
+        );
+        assert_eq!(line("é"), "- [ ] é due:2026-12-10");
     }
 
     /// Whether the single task `line` of the note at `path` is picked by `query`.

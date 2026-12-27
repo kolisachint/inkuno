@@ -32,6 +32,24 @@ final class InkunoWalkTests: XCTestCase {
         }
     }
 
+    /// The plus on Tasks opens the quick entry; the task typed there is in the list, and Home has the plus too.
+    func testAddTask() throws {
+        appearance = .light
+        let vault = try makeVaultCopy()
+        let app = launchApp(arguments: ["-InkunoVaultPath", vault.path], theme: .light)
+        expect(app.buttons["home.addTask"], "home add task")
+        shot("30-home-add-task")
+        tap(app.buttons["tab-tasks"], until: app.staticTexts["tasks.title"])
+        app.buttons["tasks.add"].firstMatch.tap()
+        let field = app.textFields["addTask.field"]
+        expect(field, "quick entry field")
+        field.typeText("Buy oat milk p1")
+        shot("31-add-task")
+        app.buttons["addTask.confirm"].tap()
+        expect(app.staticTexts["Buy oat milk"], "the added task in the list")
+        shot("32-task-added")
+    }
+
     /// Every v1 screen in Light, ending with the Dark theme switch and the Trash.
     func testWalkLight() throws {
         appearance = .light

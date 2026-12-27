@@ -55,6 +55,7 @@ actions!(
         OpenSettings,
         ShowHome,
         ShowTasks,
+        AddTask,
         ToggleAssistant,
         AssistantImprove,
         ToggleOutline,
