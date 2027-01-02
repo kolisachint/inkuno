@@ -170,8 +170,9 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::Part;
     use crate::logic::prefs::Prefs;
-    use gpui::{TestAppContext, VisualTestContext, WindowAppearance};
+    use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext, WindowAppearance};
 
     fn reader(cx: &mut TestAppContext) -> (Entity<Reader>, &mut VisualTestContext) {
         cx.update(crate::ui::assets::init_fonts);
@@ -199,6 +200,33 @@ mod tests {
             assert_eq!(editor.markers(), Markers::None);
             assert!(!editor.bar_here);
         });
+    }
+
+    /// A table of a shown note has nothing to add or move: no "+" bars, no handles.
+    #[gpui::test]
+    fn a_shown_table_has_nothing_to_press(cx: &mut TestAppContext) {
+        let (reader, cx) = reader(cx);
+        let text = "| a | b |\n|---|---|\n| 1 | 2 |\n\nAfter.\n";
+        reader.update(cx, |r, cx| r.show(text.into(), Vec::new(), cx));
+        draw(cx);
+        let spots: Vec<Point<Pixels>> = reader.read_with(cx, |r, cx| {
+            let editor = r.editor().read(cx);
+            let handles = [Part::Col(0), Part::Row(1), Part::Corner].map(|p| editor.part_center(p));
+            handles
+                .into_iter()
+                .flatten()
+                .chain(editor.plus_centers())
+                .collect()
+        });
+        assert_eq!(spots.len(), 5);
+        for at in spots {
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+            draw(cx);
+            reader.read_with(cx, |r, cx| assert!(!r.editor().read(cx).table_press_at(at)));
+            cx.simulate_click(at, Modifiers::none());
+            draw(cx);
+        }
+        reader.read_with(cx, |r, cx| assert_eq!(r.text(cx), text));
     }
 
     #[gpui::test]
