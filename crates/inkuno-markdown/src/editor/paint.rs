@@ -881,7 +881,8 @@ impl Editor {
                 if row.opens && row.fold.edges() {
                     self.paint_chip(row, window, cx);
                 }
-                if focused && sel.is_empty() && has_cursor {
+                // A note that only reads has no text cursor: a press there selects, and types nothing.
+                if focused && sel.is_empty() && has_cursor && !self.readonly {
                     let p = row.pos(cursor - row.start);
                     let caret = block(p.x, text_top + p.y + row.lh * 0.14, px(2.), row.lh * 0.72);
                     window.paint_quad(fill(caret, t.accent));
@@ -1253,7 +1254,9 @@ impl Editor {
             let bar = Bounds::new(point(o.x - px(14. * s), top), size(px(2.), height));
             window.paint_quad(fill(bar, t.accent).corner_radii(px(1.)));
         }
-        for (n, (range, frame)) in self.tables.iter().enumerate() {
+        // None in a note that only reads: they add a row or a column.
+        let growing = if self.readonly { &[][..] } else { &self.tables };
+        for (n, (range, frame)) in growing.iter().enumerate() {
             let hover = self.table_hover.filter(|(at, _)| *at == range.start);
             if hover.is_none() && !(focused && (range.start..=range.end).contains(&cursor)) {
                 continue;
@@ -1350,7 +1353,7 @@ impl Editor {
                 })
             };
             for (part, zone) in geo.parts() {
-                if !geo.visible(part, near, pick) {
+                if self.readonly || !geo.visible(part, near, pick) {
                     continue;
                 }
                 if matches!(part, Part::JoinCol(_) | Part::JoinRow(_)) {

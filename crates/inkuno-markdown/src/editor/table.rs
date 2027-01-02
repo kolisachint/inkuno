@@ -169,6 +169,19 @@ impl Editor {
             .map(|(_, zone)| zone.center())
     }
 
+    /// Centers of the first table's two "+" bars, drawn or not.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn plus_centers(&self) -> Vec<Point<Pixels>> {
+        let frame = self.tables.first().map(|t| t.1);
+        frame.map_or(Vec::new(), |f| plus_bars(f).map(|b| b.center()).to_vec())
+    }
+
+    /// Whether a press at `at` would take a handle or a "+" bar of a table.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn table_press_at(&self, at: Point<Pixels>) -> bool {
+        self.plus_at(at).is_some() || self.part_at(at).is_some()
+    }
+
     pub(super) fn is_table_line(&self, line: &Range<usize>) -> bool {
         edits::is_table_line(&self.content, line)
     }
@@ -874,8 +887,11 @@ impl Editor {
     }
 
     /// "+" button under the pointer: (start of the table, 0 for a row or 1
-    /// for a column).
+    /// for a column). None in a note that only reads.
     pub(super) fn plus_at(&self, at: Point<Pixels>) -> Option<(usize, usize)> {
+        if self.readonly {
+            return None;
+        }
         self.tables.iter().find_map(|(range, frame)| {
             Some((
                 range.start,

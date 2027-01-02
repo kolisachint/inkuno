@@ -101,8 +101,12 @@ impl Editor {
         self.hand
     }
 
-    /// The handle under the pointer: (table start, handle). Only visible ones can be grabbed.
+    /// The handle under the pointer: (table start, handle). Only visible ones can be grabbed, and
+    /// none in a note that only reads.
     pub(super) fn part_at(&self, at: Point<Pixels>) -> Option<(usize, Part)> {
+        if self.readonly {
+            return None;
+        }
         self.geos.iter().find_map(|geo| {
             let (near, pick) = (geo.near(at), self.live_pick(geo.start));
             let hit = geo.parts().into_iter().find(|(part, zone)| {
